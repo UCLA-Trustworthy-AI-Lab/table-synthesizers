@@ -189,6 +189,12 @@ def main(args):
         '''
         model.eval()
         with torch.no_grad():
+            # Clamp test categorical indices to valid training ranges.
+            # With small subsets, test splits may contain category values not
+            # seen in training; the embedding lookup would then be out-of-bounds.
+            if X_test_cat.shape[1] > 0 and len(categories) > 0:
+                for _i, _n in enumerate(categories):
+                    X_test_cat[:, _i] = X_test_cat[:, _i].clamp(0, _n - 1)
             Recon_X_num, Recon_X_cat, mu_z, std_z = model(X_test_num, X_test_cat)
 
             val_mse_loss, val_ce_loss, val_kl_loss, val_acc = compute_loss(X_test_num, X_test_cat, Recon_X_num, Recon_X_cat, mu_z, std_z)
