@@ -38,6 +38,7 @@ class TabPFGenSynthesizer(BaseSynthesizer):
         use_tabpfn_refinement: bool = True,
         random_state: Optional[int] = None,
         device: str | torch.device | None = "auto",
+        generate_chunk_size: Optional[int] = None,
         **kwargs,
     ):
         super().__init__(data_info=data_info, **kwargs)
@@ -52,6 +53,11 @@ class TabPFGenSynthesizer(BaseSynthesizer):
         self.random_state = random_state if random_state is not None else self._seed
         self.device = self._infer_device(device)
         self.scaler = StandardScaler()
+        # Rows per generate() chunk; None = single call. Used to bound peak HBM
+        # on wide/tall tables where torch.cdist(n_synth x n_train) exceeds the
+        # GH200 ~95 GiB HBM budget (e.g., 80k x 80k cdist = 25.6 GiB per call,
+        # times SGLD iters + class_mask buffers ~> 75 GiB sustained).
+        self.generate_chunk_size = generate_chunk_size
 
         self.stored_data: Optional[pd.DataFrame] = None
         self.original_dtypes: Optional[pd.Series] = None
@@ -309,18 +315,46 @@ class TabPFGenSynthesizer(BaseSynthesizer):
                 encoded_df[col] = pd.Categorical(encoded_df[col]).codes
         return encoded_df
 
+    def _sample_chunked(self, n_samples: int, condition: Optional[Dict[str, object]] = None) -> pd.DataFrame:
+        """Generate n_samples synthetic rows, chunking if generate_chunk_size is set.
+
+        Each chunk is produced by an independent _generate() call with a
+        distinct derived seed, so chunks are decorrelated rather than being
+        identical copies of the same realization. Between chunks we free
+        GPU memory so peak HBM stays bounded by the chunk size, not n_samples.
+        """
+        n_samples = int(n_samples)
+        chunk = int(self.generate_chunk_size) if self.generate_chunk_size else 0
+        if chunk <= 0 or chunk >= n_samples:
+            return self._generate(n_samples, condition=condition)
+
+        original_random_state = self.random_state
+        base_seed = self.random_state if self.random_state is not None else self._seed
+        base_seed_int = int(base_seed) if base_seed is not None else 0
+        parts = []
+        try:
+            for i, start in enumerate(range(0, n_samples, chunk)):
+                stop = min(start + chunk, n_samples)
+                self.random_state = base_seed_int + i + 1
+                parts.append(self._generate(stop - start, condition=condition))
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+        finally:
+            self.random_state = original_random_state
+        return pd.concat(parts, axis=0, ignore_index=True)
+
     def sample(self, n=None, return_dataframe=False):
         if n is None:
             n = len(self.stored_data) if self.stored_data is not None else 100
 
-        synthetic_df = self._generate(int(n))
+        synthetic_df = self._sample_chunked(int(n))
         if return_dataframe:
             return synthetic_df
         encoded_df = self._encode_for_tensor(synthetic_df)
         return torch.tensor(encoded_df.to_numpy(dtype=float, copy=False), dtype=torch.float32)
 
     def generate(self, n_samples, condition=None):
-        synthetic_df = self._generate(int(n_samples), condition=condition)
+        synthetic_df = self._sample_chunked(int(n_samples), condition=condition)
         synthetic_encoded_df = self._encode_for_tensor(synthetic_df)
         self._last_generated_df = synthetic_df
         self._last_generated_encoded_df = synthetic_encoded_df

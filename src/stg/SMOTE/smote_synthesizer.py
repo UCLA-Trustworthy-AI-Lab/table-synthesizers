@@ -100,18 +100,64 @@ class SMOTESynthesizer(BaseSynthesizer):
                 print(f"Removing {len(rare_categories)} rare categories with < {min_samples_needed} samples")
                 data_for_smote = data_for_smote[~data_for_smote[self.target_column].isin(rare_categories)]
 
-        # Use the sample_smote function with synthetic mode
-        synthetic_df = sample_smote(
-            df=data_for_smote,
-            target=self.target_column,
-            categorical_features=self.categorical_features,
-            eval_type="synthetic",  # Only return synthetic samples
-            k_neighbors=self.k_neighbors,
-            frac_samples=self.frac_samples,
-            is_regression=is_regression,
-            seed=self.random_state if self.random_state is not None else 0,
-            n_samples=n_samples
-        )
+        # SMOTE (from imblearn) requires ≥2 classes for classification. On very small
+        # subsets this can fail for two reasons: (1) the original subset happens to
+        # contain only one class, (2) rare-category pruning removed all but one class.
+        # In either case, synthesize by resampling the stored rows instead of crashing.
+        skip_smote = False
+        skip_reason = None
+        if not is_regression:
+            remaining = (
+                data_for_smote[self.target_column].nunique()
+                if len(data_for_smote) > 0 else 0
+            )
+            if remaining < 2:
+                skip_smote = True
+                skip_reason = (
+                    f"only {remaining} class present in target after optional rare-category "
+                    "pruning; SMOTE cannot oversample"
+                )
+            elif len(data_for_smote) == 0:
+                skip_smote = True
+                skip_reason = "all rows pruned as rare categories"
+
+        if skip_smote:
+            print(f"SMOTE: skipping interpolation ({skip_reason}); "
+                  "falling back to resampled copies of stored rows")
+            fallback_source = data_for_smote if len(data_for_smote) > 0 else self.stored_data
+            synthetic_df = fallback_source.sample(
+                n=n_samples,
+                replace=True,
+                random_state=self.random_state if self.random_state is not None else 0,
+            ).reset_index(drop=True)
+        else:
+            try:
+                synthetic_df = sample_smote(
+                    df=data_for_smote,
+                    target=self.target_column,
+                    categorical_features=self.categorical_features,
+                    eval_type="synthetic",  # Only return synthetic samples
+                    k_neighbors=self.k_neighbors,
+                    frac_samples=self.frac_samples,
+                    is_regression=is_regression,
+                    seed=self.random_state if self.random_state is not None else 0,
+                    n_samples=n_samples
+                )
+            except ValueError as e:
+                # Catch imblearn errors like "needs to have more than 1 class" or
+                # "Expected n_neighbors <= n_samples_fit" that can survive the
+                # pre-flight checks above on pathological subsets.
+                msg = str(e).lower()
+                if "class" in msg or "n_neighbors" in msg or "n_samples" in msg:
+                    print(f"SMOTE: imblearn raised ValueError ({e!r}); "
+                          "falling back to resampled copies of stored rows")
+                    synthetic_df = data_for_smote.sample(
+                        n=n_samples,
+                        replace=True,
+                        random_state=self.random_state if self.random_state is not None else 0,
+                    ).reset_index(drop=True)
+                else:
+                    raise
 
         # Some SMOTE paths can return fewer rows than requested (e.g., class
         # constraints after filtering). Normalize to exact requested size.
