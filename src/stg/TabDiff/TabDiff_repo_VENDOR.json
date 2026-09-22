@@ -1,0 +1,13 @@
+{
+ "upstream": "https://github.com/MinkaiXu/TabDiff",
+ "commit": "5ecdb3356261aea72716cc9a779f31d7ad083bf4",
+ "license": "MIT (TabDiff_repo/LICENSE)",
+ "why": "Previously a gitignored nested clone, so a fresh install of this package had no TabDiff code and the local edits existed on one disk only.",
+ "excluded": [
+  "images/ (demo gif/mp4/jpg, not code)"
+ ],
+ "local_modifications": {
+  "tabdiff/trainer.py": "post-sampling self-evaluation and density plotting wrapped in try/except, so a missing optional dependency (plotly/kaleido) or a metric error cannot fail a completed sampling run; ReduceLROnPlateau verbose= removed (deprecated in torch)",
+  "tabdiff/configs/tabdiff_configs.toml": "reformatted by tomli_w; train.main.batch_size 4096 -> 32 in this canonical file, but stg's TabDiffSynthesizer overrides batch_size (default 4096), epochs and lr in a per-task copy, so this value is not used through the wrapper"
+ }
+}
