@@ -105,6 +105,7 @@ class TabDiffSynthesizer(BaseSynthesizer):
         self._epochs = epochs
         self._batch_size = batch_size
         self._lr = learning_rate
+        self._ckpt_used = None   # set by _generate; reported by run_receipts()
 
         # Reproducibility
         self.random_state = random_state if random_state is not None else self._seed
@@ -332,6 +333,21 @@ class TabDiffSynthesizer(BaseSynthesizer):
     # ------------------------------------------------------------------
     # TOML config patching
     # ------------------------------------------------------------------
+
+    def run_receipts(self) -> dict:
+        """The training budget that ran and the checkpoint sampled from, for the run metadata.
+
+        Checkpoints are tracked from epoch ``epochs // 2`` on (vendored trainer), so the sampled
+        checkpoint's epoch shows where in the second half of training the best loss was reached.
+        """
+        import re as _re
+        m = _re.search(r"_(\d+)\.pt$", self._ckpt_used or "")
+        return {"tabdiff_epochs": self._epochs,
+                "tabdiff_batch_size": self._batch_size,
+                "tabdiff_lr": self._lr,
+                "tabdiff_best_ckpt_after_epoch": self._epochs // 2,
+                "tabdiff_ckpt_used": self._ckpt_used,
+                "tabdiff_ckpt_epoch": int(m.group(1)) if m else None}
 
     def _patch_toml_config(self):
         """Write a per-task TOML config so multiple workers can run in parallel.
@@ -564,6 +580,8 @@ class TabDiffSynthesizer(BaseSynthesizer):
                 f"No checkpoint found in {ckpt_dir}. "
                 f"Training may not have run long enough to save a checkpoint."
             )
+
+        self._ckpt_used = os.path.basename(ckpt_candidates[0])
 
         # Run sampling subprocess
         cmd = [

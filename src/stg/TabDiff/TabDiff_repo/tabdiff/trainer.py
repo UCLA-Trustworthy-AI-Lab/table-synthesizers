@@ -54,6 +54,10 @@ class Trainer:
         self.dataset = dataset
         self.test_dataset = test_dataset
         self.steps = steps
+        # Best / best-EMA checkpoints are tracked only in the second half of training. Upstream
+        # hard-codes epoch 4000, i.e. half of its 8000-epoch default; a fixed 4000 would leave any
+        # shorter run without a checkpoint to sample from (LTM: per-support-size epoch schedule).
+        self.best_ckpt_after_epoch = steps // 2
         self.init_lr = lr
         self.optimizer = torch.optim.AdamW(self.diffusion.parameters(), lr=lr, weight_decay=weight_decay)
         self.ema_decay = ema_decay
@@ -224,7 +228,7 @@ class Trainer:
             update_ema(self.ema_cat_schedule.parameters(), self.diffusion.cat_schedule.parameters(), rate=self.ema_decay)
 
             # Save ckpt base on the best training loss
-            if total_loss < best_loss and self.curr_epoch > 4000:
+            if total_loss < best_loss and self.curr_epoch > self.best_ckpt_after_epoch:
                 best_loss = total_loss
                 to_remove = glob.glob(os.path.join(self.model_save_path, f"best_model_*"))
                 if to_remove:
@@ -251,7 +255,7 @@ class Trainer:
             }
             
             # Save the best ema ckpt
-            if ema_total_loss < best_ema_loss and self.curr_epoch > 4000:
+            if ema_total_loss < best_ema_loss and self.curr_epoch > self.best_ckpt_after_epoch:
                 best_ema_loss = ema_total_loss
                 to_remove = glob.glob(os.path.join(self.model_save_path, f"best_ema_model_*"))
                 if to_remove:
