@@ -156,6 +156,18 @@ class TabSynFixedSynthesizer(BaseSynthesizer):
         # Resolved TabSyn source dir (lazily set on first use)
         self._tabsyn_dir: Optional[str] = None
 
+    def run_receipts(self) -> dict:
+        """The training budget that actually ran, for the caller's run metadata.
+
+        Explicit ``vae_epochs`` / ``diffusion_epochs`` take precedence over ``epochs``, so a
+        caller's ``epochs`` alone does not show what trained. Diffusion early-stops after 500
+        epochs without improvement (official TabSyn), so its budget is an upper bound.
+        """
+        return {"tabsyn_vae_epochs": self.vae_epochs,
+                "tabsyn_diffusion_epochs_max": self.diffusion_epochs,
+                "tabsyn_diffusion_patience": 500,
+                "tabsyn_fast_path": bool(self._bootstrap_sampling)}
+
     # ------------------------------------------------------------------ #
     # sklearn-style aliases
     # ------------------------------------------------------------------ #
