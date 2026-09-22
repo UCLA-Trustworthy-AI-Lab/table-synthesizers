@@ -103,6 +103,15 @@ except ImportError:
     TABSYN_AVAILABLE = False
     logging.getLogger(__name__).warning("TabSyn not available due to missing dependencies")
 
+# TabSynFixed: TabSyn with correct categorical metadata and a balanced VAE loss. Kept as its
+# own model so "TabSyn" keeps meaning the stock wrapper.
+try:
+    from .TabSyn.tabsyn_fixed_synthesizer import TabSynFixedSynthesizer
+    TABSYN_FIXED_AVAILABLE = True
+except ImportError:
+    TABSYN_FIXED_AVAILABLE = False
+    logging.getLogger(__name__).warning("TabSynFixed not available due to missing dependencies")
+
 try:
     from .LTM_VAE import LTMVAESynthesizer
     LTM_VAE_AVAILABLE = True
@@ -170,6 +179,9 @@ if AUTODIFF_AVAILABLE:
 
 if TABSYN_AVAILABLE:
     DEFAULT_MODELS["TabSyn"] = TabSynSynthesizer
+
+if TABSYN_FIXED_AVAILABLE:
+    DEFAULT_MODELS["TabSynFixed"] = TabSynFixedSynthesizer
 
 if LTM_VAE_AVAILABLE:
     DEFAULT_MODELS["LTM_VAE"] = LTMVAESynthesizer
