@@ -457,8 +457,14 @@ class TabDiffSynthesizer(BaseSynthesizer):
             c for c in train_data.columns if not pd.api.types.is_numeric_dtype(train_data[c])
         ]
 
-        if batch_size is not None:
-            self._batch_size = batch_size
+        # `batch_size` here is the generic DataLoader size every stg caller passes
+        # (TableSynthesizer.fit defaults it to 32); it must not replace TabDiff's training batch
+        # size, which comes from the constructor (default 4096, upstream TabDiff's own value).
+        # Letting it through trained every run at batch 32: 128x the optimizer steps per epoch on
+        # large tables and not upstream's configuration.
+        if batch_size is not None and batch_size != self._batch_size:
+            logger.info("[TabDiff][train] ignoring DataLoader batch_size=%s; training batch_size=%s "
+                        "(set it via the constructor)", batch_size, self._batch_size)
 
         # Fast path for tests
         if self._epochs <= 1:
