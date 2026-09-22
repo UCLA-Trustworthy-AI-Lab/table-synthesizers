@@ -9,6 +9,7 @@
  "local_modifications": {
   "tabdiff/trainer.py": "post-sampling self-evaluation and density plotting wrapped in try/except, so a missing optional dependency (plotly/kaleido) or a metric error cannot fail a completed sampling run; ReduceLROnPlateau verbose= removed (deprecated in torch)",
   "tabdiff/configs/tabdiff_configs.toml": "reformatted by tomli_w; train.main.batch_size 4096 -> 32 in this canonical file, but stg's TabDiffSynthesizer overrides batch_size (default 4096), epochs and lr in a per-task copy, so this value is not used through the wrapper",
-  "main.py + tabdiff/main.py": "--config_path argument: the training config is read from the given TOML instead of the hard-coded tabdiff/configs/tabdiff_configs.toml. stg's TabDiffSynthesizer writes a per-task TOML (epochs, batch_size, lr) and passes it; without this argument upstream main.py exits with 'unrecognized arguments' and no TabDiff run can start."
+  "main.py + tabdiff/main.py": "--config_path argument: the training config is read from the given TOML instead of the hard-coded tabdiff/configs/tabdiff_configs.toml. stg's TabDiffSynthesizer writes a per-task TOML (epochs, batch_size, lr) and passes it; without this argument upstream main.py exits with 'unrecognized arguments' and no TabDiff run can start.",
+  "tabdiff/trainer.py (checkpoint threshold)": "best_model / best_ema_model checkpoints are tracked after epoch steps//2 instead of the hard-coded 4000 (= half of the upstream 8000-epoch default, so identical at 8000). With a fixed 4000, any run of <= 4000 epochs never writes a checkpoint and the wrapper cannot sample; LTM trains TabDiff on a per-support-size epoch schedule."
  }
 }
