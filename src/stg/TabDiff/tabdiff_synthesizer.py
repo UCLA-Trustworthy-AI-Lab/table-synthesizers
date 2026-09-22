@@ -134,6 +134,10 @@ class TabDiffSynthesizer(BaseSynthesizer):
     # Repo management
     # ------------------------------------------------------------------
 
+    # The sample-CSV recovery below used to be monkeypatched in by the LTM repo
+    # (baseline/synthesizers.py), which checks this flag and skips its own patch.
+    _ltm_csv_patch = True
+
     def _get_repo_dir(self) -> str:
         """Return absolute path to the cloned TabDiff repo."""
         return os.path.join(os.path.dirname(os.path.abspath(__file__)), _REPO_DIRNAME)
@@ -597,6 +601,12 @@ class TabDiffSynthesizer(BaseSynthesizer):
         synthetic_df = pd.read_csv(csv_candidates[0])
         logger.info("[TabDiff][sample] Read %d rows from %s", len(synthetic_df), csv_candidates[0])
 
+        # Official TabDiff writes the generated rows (samples*.csv) and SDMetrics detail tables
+        # (columns such as "Metric", "Score") under the same result tree, so the newest CSV can
+        # be a metrics table. That wrote metric tables as "samples" for two TabStruct tables.
+        if not self._is_valid_sample_frame(synthetic_df):
+            synthetic_df = self._recover_sample_frame(result_dir)
+
         # Restore original column names
         if self.stored_data is not None and synthetic_df.shape[1] == len(self.stored_data.columns):
             synthetic_df.columns = self.stored_data.columns
@@ -616,6 +626,37 @@ class TabDiffSynthesizer(BaseSynthesizer):
                     synthetic_df[col] = val
 
         return synthetic_df
+
+    # Columns of the SDMetrics detail tables TabDiff saves next to its samples.
+    _METRIC_TABLE_COLUMNS = {"Metric", "Score", "Column 1", "Column 2"}
+
+    def _is_valid_sample_frame(self, df: pd.DataFrame) -> bool:
+        """A generated-sample table: the training schema's width, and not a metrics table."""
+        if self.stored_data is None:
+            return True
+        if df.shape[1] != len(self.stored_data.columns):
+            return False
+        return not self._METRIC_TABLE_COLUMNS.intersection(set(map(str, df.columns)))
+
+    def _recover_sample_frame(self, result_dir: str) -> pd.DataFrame:
+        """Newest samples.csv / samples_*.csv under ``result_dir`` that is a valid sample table."""
+        if self.stored_data is None:
+            raise RuntimeError("TabDiff returned a non-sample CSV and no stored schema is available")
+        candidates = []
+        for pattern in ("samples.csv", "samples_*.csv"):
+            candidates.extend(glob.glob(os.path.join(result_dir, "**", pattern), recursive=True))
+        for path in sorted(set(candidates), key=os.path.getmtime, reverse=True):
+            try:
+                candidate = pd.read_csv(path)
+            except Exception:
+                continue
+            if self._is_valid_sample_frame(candidate):
+                logger.info("[TabDiff][sample] Recovered generated samples from %s", path)
+                return candidate
+        raise RuntimeError(
+            "TabDiff sampling completed, but no generated sample CSV with the expected "
+            f"{len(self.stored_data.columns)} columns was found under {result_dir}"
+        )
 
     def _encode_for_tensor(self, df: pd.DataFrame) -> pd.DataFrame:
         encoded_df = df.copy()
