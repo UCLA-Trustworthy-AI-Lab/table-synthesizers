@@ -14,15 +14,26 @@ killing the checker.
 Usage:
     python scripts/env_check.py [--json out.json] [--strict] [--expect-cuda]
                                 [--expect-models Identity,CTGAN] [--timeout 300]
+                                [-v | -vv | --debug]
+
+    -v        print each probe with its timing, and the full traceback of any
+              probe that fails (the table keeps a one-line summary)
+    -vv/--debug  also print every probe's source and full output, the
+              interpreter/paths/GPU environment variables, and run probes with
+              PYTHONFAULTHANDLER=1 (Python stack on segfault/abort) and
+              CUDA_LAUNCH_BLOCKING=1 (CUDA errors at the failing call)
+Verbose output goes to stderr, so stdout stays the result table.
 
 Exit code: 0 if nothing FAILed (with --strict, nothing WARNed either), else 1.
 """
 
 import argparse
 import json
+import os
 import platform
 import subprocess
 import sys
+import time
 
 PASS, WARN, FAIL, INFO = "PASS", "WARN", "FAIL", "INFO"
 
@@ -42,26 +53,87 @@ MODULES = [
 ]
 
 
-def probe(code, timeout=300):
-    """Run ``code`` in a fresh interpreter; it must print one JSON value as its
-    last stdout line. Returns (value, None) on success or (None, error)."""
-    try:
-        proc = subprocess.run(
-            [sys.executable, "-c", code], capture_output=True, text=True, timeout=timeout
-        )
-    except subprocess.TimeoutExpired:
-        return None, f"timed out after {timeout}s"
-    lines = [line for line in proc.stdout.splitlines() if line.strip()]
-    if proc.returncode != 0 or not lines:
-        err = proc.stderr.strip().splitlines()
-        tail = err[-1] if err else f"exit code {proc.returncode}"
-        if proc.returncode < 0:
-            tail = f"killed by signal {-proc.returncode}: {tail}"
+VERBOSITY = 0  # 0 quiet, 1 verbose (-v), 2 debug (-vv / --debug)
+PROBE_LOG = []  # per-probe details, written to --json when verbose
+
+# Debug mode must never change outcomes. Not TORCH_SHOW_CPP_STACKTRACES: with
+# torch 2.2.2 on macOS x86 it segfaults on any raised torch exception.
+DEBUG_ENV = {"PYTHONFAULTHANDLER": "1", "CUDA_LAUNCH_BLOCKING": "1"}
+DEBUG_SHOWN_VARS = ["PYTHONPATH", "VIRTUAL_ENV", "PATH", "LD_LIBRARY_PATH",
+                    "CUDA_VISIBLE_DEVICES", "NVIDIA_VISIBLE_DEVICES",
+                    "NVIDIA_DRIVER_CAPABILITIES", "CUDA_HOME", "OMP_NUM_THREADS"]
+
+
+def _say(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+def _indent(text, prefix="    | "):
+    return "\n".join(prefix + line for line in str(text).rstrip().splitlines())
+
+
+def _text(stream):
+    # TimeoutExpired may carry bytes even when text=True was requested.
+    if isinstance(stream, bytes):
+        return stream.decode(errors="replace")
+    return stream or ""
+
+
+def _summarize(returncode, stdout, stderr):
+    """(value, error) from a finished probe's exit code and output."""
+    lines = [line for line in stdout.splitlines() if line.strip()]
+    if returncode != 0 or not lines:
+        err = stderr.strip().splitlines()
+        fatal = [line for line in err if line.startswith("Fatal Python error")]
+        tail = fatal[0] if fatal else err[-1] if err else f"exit code {returncode}"
+        if returncode < 0:
+            tail = f"killed by signal {-returncode}: {tail}"
         return None, tail
     try:
         return json.loads(lines[-1]), None
     except json.JSONDecodeError:
         return None, f"unparseable probe output: {lines[-1][:200]}"
+
+
+def probe(code, timeout=300, label=None):
+    """Run ``code`` in a fresh interpreter; it must print one JSON value as its
+    last stdout line. Returns (value, None) on success or (None, error)."""
+    label = label or code.strip().splitlines()[0][:60]
+    env = dict(os.environ, **DEBUG_ENV) if VERBOSITY >= 2 else None
+    if VERBOSITY >= 2:
+        _say(f"[probe] {label}\n{_indent(code, '    > ')}")
+    start = time.monotonic()
+    try:
+        proc = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                              text=True, timeout=timeout, env=env)
+        returncode, stdout, stderr = proc.returncode, proc.stdout, proc.stderr
+        value, err = _summarize(returncode, stdout, stderr)
+    except subprocess.TimeoutExpired as exc:
+        returncode, stdout, stderr = None, _text(exc.stdout), _text(exc.stderr)
+        value, err = None, f"timed out after {timeout}s"
+    seconds = time.monotonic() - start
+
+    if VERBOSITY >= 1:
+        PROBE_LOG.append({"label": label, "exit_code": returncode, "seconds": round(seconds, 2),
+                          "error": err, "stdout": stdout, "stderr": stderr})
+        _say(f"[probe] {label}: {'ok' if err is None else 'FAILED'} in {seconds:.1f}s"
+             f" (exit {returncode})")
+        if VERBOSITY >= 2 and stdout.strip():
+            _say(f"  stdout:\n{_indent(stdout)}")
+        if stderr.strip() and (err is not None or VERBOSITY >= 2):
+            _say(f"  stderr:\n{_indent(stderr)}")
+    return value, err
+
+
+def debug_header():
+    lines = [f"[debug] interpreter: {sys.executable}",
+             f"[debug] python:      {sys.version.splitlines()[0]}",
+             f"[debug] platform:    {platform.platform()}",
+             f"[debug] cwd:         {os.getcwd()}",
+             f"[debug] probes run with: {' '.join(f'{k}={v}' for k, v in DEBUG_ENV.items())}"]
+    lines += [f"[debug] env {name}={os.environ[name]}" for name in DEBUG_SHOWN_VARS
+              if name in os.environ]
+    return "\n".join(lines)
 
 
 def check_python():
@@ -76,7 +148,7 @@ def check_imports(modules=MODULES, timeout=300):
     for name, required in modules:
         value, err = probe(
             f"import json, {name} as m; print(json.dumps(getattr(m, '__version__', '?')))",
-            timeout,
+            timeout, label=f"import {name}",
         )
         if err is None:
             results.append((f"import {name}", PASS, str(value)))
@@ -117,7 +189,7 @@ print(json.dumps(rows))
 
 
 def check_declared_requirements(timeout=300):
-    rows, err = probe(_REQUIREMENTS_PROBE, timeout)
+    rows, err = probe(_REQUIREMENTS_PROBE, timeout, label="declared requirements")
     if err is not None:
         return [("declared requirements", WARN, f"could not evaluate: {err}")]
     results = []
@@ -144,7 +216,7 @@ print(json.dumps('round trip ok'))
 
 
 def check_parquet(timeout=300):
-    value, err = probe(_PARQUET_PROBE, timeout)
+    value, err = probe(_PARQUET_PROBE, timeout, label="parquet round trip")
     return [("parquet (pyarrow)", PASS if err is None else FAIL, value if err is None else err)]
 
 
@@ -193,7 +265,7 @@ def _arch_support(capability, arch_list):
 
 
 def check_torch(expect_cuda=False, timeout=300):
-    info, err = probe(_TORCH_PROBE, timeout)
+    info, err = probe(_TORCH_PROBE, timeout, label="torch device")
     if err is not None:
         return [("torch device", FAIL, err)]
     results = [("torch", PASS, f"{info['version']} (built for CUDA {info['built_cuda']})"),
@@ -235,7 +307,7 @@ print(json.dumps({'models': sorted(ts.DEFAULT_MODELS), 'flags': flags}))
 
 
 def check_registry(expect_models=(), timeout=300):
-    info, err = probe(_REGISTRY_PROBE, timeout)
+    info, err = probe(_REGISTRY_PROBE, timeout, label="model registry")
     if err is not None:
         return [("model registry", FAIL, err)]
     models = info["models"]
@@ -265,7 +337,7 @@ print(json.dumps('Identity fit/sample ok'))
 
 
 def check_smoke(timeout=300):
-    value, err = probe(_SMOKE_PROBE, timeout)
+    value, err = probe(_SMOKE_PROBE, timeout, label="stg smoke")
     return [("stg smoke", PASS if err is None else FAIL, value if err is None else err)]
 
 
@@ -274,7 +346,7 @@ def exit_code(results, strict=False):
     return 1 if any(status in failing for _, status, _ in results) else 0
 
 
-def main(argv=None):
+def build_parser():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--json", help="also write results to this JSON file")
     parser.add_argument("--strict", action="store_true", help="treat WARN as failure")
@@ -283,7 +355,20 @@ def main(argv=None):
     parser.add_argument("--expect-models", default="",
                         help="comma-separated model names that must be available")
     parser.add_argument("--timeout", type=int, default=300, help="seconds per probe")
-    args = parser.parse_args(argv)
+    parser.add_argument("-v", "--verbose", action="count", default=0,
+                        help="-v: probe timings and full tracebacks on failure; "
+                             "-vv: debug (probe source, all output, environment)")
+    parser.add_argument("--debug", dest="verbose", action="store_const", const=2,
+                        help="same as -vv")
+    return parser
+
+
+def main(argv=None):
+    global VERBOSITY
+    args = build_parser().parse_args(argv)
+    VERBOSITY = args.verbose
+    if VERBOSITY >= 2:
+        _say(debug_header())
     expect_models = [m.strip() for m in args.expect_models.split(",") if m.strip()]
 
     results = []
@@ -308,7 +393,8 @@ def main(argv=None):
             json.dump({"platform": {"machine": platform.machine(), "system": platform.system(),
                                     "python": platform.python_version()},
                        "results": [{"check": n, "status": s, "detail": d} for n, s, d in results],
-                       "counts": counts, "exit_code": code}, fh, indent=2)
+                       "counts": counts, "exit_code": code,
+                       **({"probes": PROBE_LOG} if VERBOSITY >= 1 else {})}, fh, indent=2)
     return code
 
 

@@ -59,3 +59,69 @@ def test_exit_code_fails_only_on_fail_unless_strict():
     assert env_check.exit_code(warn_only) == 0
     assert env_check.exit_code(warn_only, strict=True) == 1
     assert env_check.exit_code([("c", env_check.FAIL, "")]) == 1
+
+
+# --- Verbose / debug output ---------------------------------------------------
+
+_FAILING = "def inner():\n    raise ValueError('boom')\ninner()"
+
+
+def test_quiet_probe_writes_nothing_to_stderr(capsys, monkeypatch):
+    monkeypatch.setattr(env_check, "VERBOSITY", 0)
+    env_check.probe(_FAILING, label="quiet")
+    assert capsys.readouterr().err == ""
+
+
+def test_verbose_failed_probe_prints_full_traceback(capsys, monkeypatch):
+    monkeypatch.setattr(env_check, "VERBOSITY", 1)
+    _, err = env_check.probe(_FAILING, label="failing probe")
+    out = capsys.readouterr().err
+    assert err == "ValueError: boom"  # the result line stays a one-line summary
+    assert "failing probe" in out
+    assert "Traceback (most recent call last)" in out
+    assert "in inner" in out
+
+
+def test_verbose_successful_probe_prints_label_and_timing_only(capsys, monkeypatch):
+    monkeypatch.setattr(env_check, "VERBOSITY", 1)
+    env_check.probe("print(1)", label="fine probe")
+    out = capsys.readouterr().err
+    assert "fine probe" in out and "ok" in out
+    assert "print(1)" not in out  # source is debug-only
+
+
+def test_debug_prints_probe_source_and_output(capsys, monkeypatch):
+    monkeypatch.setattr(env_check, "VERBOSITY", 2)
+    env_check.probe("print('noise'); print(1)", label="debug probe")
+    out = capsys.readouterr().err
+    assert "print('noise')" in out  # source
+    assert "noise" in out.split("print('noise')", 1)[1]  # stdout, after the source
+
+
+def test_debug_enables_faulthandler_in_probes(monkeypatch):
+    monkeypatch.delenv("PYTHONFAULTHANDLER", raising=False)
+    code = "import json, os; print(json.dumps(os.environ.get('PYTHONFAULTHANDLER')))"
+    monkeypatch.setattr(env_check, "VERBOSITY", 0)
+    assert env_check.probe(code)[0] is None
+    monkeypatch.setattr(env_check, "VERBOSITY", 2)
+    assert env_check.probe(code)[0] == "1"
+
+
+@pytest.mark.parametrize("argv, level", [([], 0), (["-v"], 1), (["-vv"], 2), (["--debug"], 2)])
+def test_verbosity_flags(argv, level):
+    assert env_check.build_parser().parse_args(argv).verbose == level
+
+
+def test_debug_env_does_not_set_torch_cpp_stacktraces():
+    # TORCH_SHOW_CPP_STACKTRACES=1 makes torch 2.2.2 (macOS x86) segfault on any
+    # raised torch exception, which turned the MPS float64 WARN into a FAIL.
+    # Debug mode must never change check outcomes.
+    assert "TORCH_SHOW_CPP_STACKTRACES" not in env_check.DEBUG_ENV
+
+
+def test_crash_summary_uses_fatal_error_line(monkeypatch):
+    monkeypatch.setattr(env_check, "VERBOSITY", 2)  # faulthandler on: long stderr
+    code = "import os, json, numpy; os.abort()"  # numpy adds an 'Extension modules' line
+    _, err = env_check.probe(code)
+    assert err.startswith("killed by signal")
+    assert "Fatal Python error" in err
