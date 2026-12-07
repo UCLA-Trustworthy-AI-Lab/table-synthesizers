@@ -19,7 +19,7 @@ Dependencies are split into four tiers. Install only what you need:
 
 ```bash
 # Clone the repository
-git clone https://github.com/ohsono/table-synthesizers.git
+git clone https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers.git
 cd table-synthesizers
 
 # Base only (Identity, CART, DPCART, SMOTE, AIM - no torch needed)
