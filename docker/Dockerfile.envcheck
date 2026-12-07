@@ -1,0 +1,26 @@
+# =============================================================================
+# Environment check image
+# =============================================================================
+# A thin layer over one of the project images (Dockerfile.base, .gpu or
+# .synthcity), so the check validates exactly the environment CI and the GPU
+# hosts run in, without a second copy of the install steps.
+#
+# Easiest:  scripts/envcheck.sh base|gpu|synthcity   (builds both, then runs)
+#
+# By hand:
+#   docker build -f docker/Dockerfile.gpu -t stg-gpu:local .
+#   docker build -f docker/Dockerfile.envcheck --build-arg BASE_IMAGE=stg-gpu:local \
+#       -t stg-envcheck:gpu .
+#   docker run --rm --gpus all stg-envcheck:gpu --expect-cuda
+#
+# Arguments after the image name go to scripts/env_check.py (--json, --strict,
+# --expect-cuda, --expect-models). Exit code is non-zero when a check FAILs.
+# =============================================================================
+ARG BASE_IMAGE=stg-base:local
+FROM ${BASE_IMAGE}
+
+WORKDIR /app
+COPY scripts/env_check.py scripts/env_check.py
+
+ENTRYPOINT ["python", "scripts/env_check.py"]
+CMD []

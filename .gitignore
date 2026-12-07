@@ -312,3 +312,6 @@ docs/*.md
 
 # Extra config presets
 !config/default_*.json
+
+# Environment check results (scripts/envcheck.sh)
+envcheck-results/
