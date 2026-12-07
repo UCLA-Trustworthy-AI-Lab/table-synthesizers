@@ -116,7 +116,9 @@ def probe(code, timeout=300, label=None):
     if VERBOSITY >= 1:
         PROBE_LOG.append({"label": label, "exit_code": returncode, "seconds": round(seconds, 2),
                           "error": err, "stdout": stdout, "stderr": stderr})
-        _say(f"[probe] {label}: {'ok' if err is None else 'FAILED'} in {seconds:.1f}s"
+        # "error", not FAILED: the check decides PASS/WARN/FAIL (an optional
+        # module that fails to import is only a WARN).
+        _say(f"[probe] {label}: {'ok' if err is None else 'error'} in {seconds:.1f}s"
              f" (exit {returncode})")
         if VERBOSITY >= 2 and stdout.strip():
             _say(f"  stdout:\n{_indent(stdout)}")

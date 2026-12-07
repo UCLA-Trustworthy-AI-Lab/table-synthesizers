@@ -125,3 +125,14 @@ def test_crash_summary_uses_fatal_error_line(monkeypatch):
     _, err = env_check.probe(code)
     assert err.startswith("killed by signal")
     assert "Fatal Python error" in err
+
+
+def test_verbose_probe_line_says_error_not_failed(capsys, monkeypatch):
+    # The probe line reports whether the probe raised; the check decides
+    # PASS/WARN/FAIL. An optional module's missing import is a WARN in the
+    # table, so the probe line must not say FAILED.
+    monkeypatch.setattr(env_check, "VERBOSITY", 1)
+    env_check.check_imports([("also_not_a_module_xyz", False)])
+    out = capsys.readouterr().err
+    assert "import also_not_a_module_xyz: error in" in out
+    assert "FAILED" not in out
