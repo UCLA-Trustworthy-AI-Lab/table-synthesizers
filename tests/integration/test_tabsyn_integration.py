@@ -52,7 +52,7 @@ def test_TabSyn_dataframe_support():
     df = create_test_dataframe()
     
     # Configuration for TabSyn
-    config = {"dataset_name": "test_tabsyn_df"}
+    config = {"dataset_name": "test_tabsyn_df", "epochs": 2}  # default 1000; <= 1 skips training
     
     # Initialize synthesizer
     init_t = time.time(); print("[TEST][TabSyn] creating synthesizer...", flush=True)
@@ -99,7 +99,7 @@ def test_TabSyn_different_data_types():
         'binary_col': np.random.choice([0, 1], 40)
     })
     
-    config = {"dataset_name": "test_tabsyn_mixed"}
+    config = {"dataset_name": "test_tabsyn_mixed", "epochs": 2}  # default 1000; <= 1 skips training
     init_t = time.time(); print("[TEST][TabSyn] creating synthesizer (mixed types)...", flush=True)
     synthesizer = TableSynthesizer('TabSyn', config)
     print(f"[TEST][TabSyn] synthesizer created in {time.time()-init_t:.2f}s", flush=True)

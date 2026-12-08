@@ -238,7 +238,7 @@ def get_realistic_test_config(dataset_name, model_name):
     # Note: CTGAN appears to not be registered, so focusing on available models
     base_configs = {
         'Identity': {"epochs": 1, "batch_size": 32},
-        'TabDDPM': {"epochs": 10, "batch_size": 64, "num_timesteps": 100},
+        'TabDDPM': {"steps": 100, "batch_size": 64, "num_timesteps": 100},  # TabDDPM reads steps, not epochs (default 10000)
         'TVAE': {"epochs": 10, "batch_size": 128},
         #'CTGAN': {"epochs": 1, "batch_size": 128, "pac": 1},  # Minimal config for GPU testing
         'SMOTE': {"k_neighbors": 5, "random_state": 42},
