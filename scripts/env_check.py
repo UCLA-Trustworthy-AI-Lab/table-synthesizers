@@ -204,14 +204,22 @@ def check_declared_requirements(timeout=300):
     return results
 
 
+# Read back by path with pyarrow's own file system, not through a Python file
+# object. If a pyarrow worker thread holds the last reference to a Python file
+# wrapper (BytesIO, or the handle pandas opens), it can release it after the
+# interpreter starts to shut down. CPython then exits that thread and
+# libstdc++ aborts ("terminate called without an active exception", signal 6).
+# On a DGX Spark this hit about 6% of BytesIO round trips, after the output
+# was already printed. The multithreaded reader stays under test.
 _PARQUET_PROBE = r"""
-import io, json
+import json, os, tempfile
 import pandas as pd
+import pyarrow.parquet as pq
 df = pd.DataFrame({'a': [1, 2], 'b': ['x', 'y']})
-buf = io.BytesIO()
-df.to_parquet(buf, engine='pyarrow', index=False)
-buf.seek(0)
-back = pd.read_parquet(buf, engine='pyarrow')
+with tempfile.TemporaryDirectory() as d:
+    path = os.path.join(d, 'probe.parquet')
+    df.to_parquet(path, engine='pyarrow', index=False)
+    back = pq.read_table(path).to_pandas()
 assert back.equals(df), back
 print(json.dumps('round trip ok'))
 """
