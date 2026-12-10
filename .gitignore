@@ -17,6 +17,8 @@ src/stg/TabDiff/TabDiff_repo/
 
 # vscode
 .vscode/
+# vscode workspace
+*.code-workspace
 
 # wandb
 wandb/
@@ -98,7 +100,6 @@ src/stg/TabSyn/data/test_tabsyn_df/*
 *.pt
 src/stg/TabSyn/tabsyn/vae/ckpt/*
 src/stg/TabSyn/synthetic/*
-
 
 # csv file
 *.csv
@@ -281,7 +282,6 @@ fix_*.py
 # TabSyn data
 src/stg/TabSyn/data/*
 
-
 # Model outputs - standardized under data/ directory
 data/SMOTE/*
 !data/SMOTE/.gitkeep
@@ -315,3 +315,6 @@ docs/*.md
 
 # Environment check results (scripts/envcheck.sh)
 envcheck-results/
+
+# Lavish Editor review artifacts (local-only, not committed)
+.lavish/

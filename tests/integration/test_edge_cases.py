@@ -97,10 +97,19 @@ N_SAMPLES = 10  # keep small for speed
 # Apply edge_case marker to all tests in this module
 pytestmark = pytest.mark.edge_case
 
-# Fast CI configs for slow models (overridden only when caller doesn't specify)
+# Fast CI configs for slow models (overridden only when caller doesn't specify).
+# Edge-case tests check that a model accepts a data shape and returns samples,
+# not sample quality, so a few training iterations are enough. Each model runs
+# against every edge-case data shape, so default training lengths multiply.
 _FAST_CI_CONFIG = {
     "GREAT": {"n_iter": 1},   # default 100 LLM epochs is too slow for CI
     "NFlow": {"n_iter": 5},   # default 1000 flow iterations is too slow for CI
+    "CTGAN": {"epochs": 5},       # default 300
+    "PATECTGAN": {"epochs": 5},   # default 300; about 110 s per test on 4 CPUs
+    "TVAE": {"epochs": 5},        # default 300
+    "TabDDPM": {"steps": 50, "num_timesteps": 50},  # defaults 10000 / 1000; about 190 s per test
+    "AutoDiff": {"n_epochs": 5, "diff_n_epochs": 5},  # defaults 2000 / 2000; over 230 s per test
+    "TabSyn": {"epochs": 2},  # default 1000; epochs <= 1 skips training entirely
 }
 
 
@@ -513,7 +522,7 @@ class TestTensorOutput:
 
     @pytest.mark.parametrize("model", _parametrize_all())
     def test_tensor_shape_and_dtype(self, model, df):
-        config = {}
+        config = dict(_FAST_CI_CONFIG.get(model, {}))
         synth = TableSynthesizer(model, config)
         synth.fit(df)
         tensor = synth.sample(n=N_SAMPLES)

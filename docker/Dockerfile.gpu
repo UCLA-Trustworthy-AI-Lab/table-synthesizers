@@ -15,6 +15,11 @@
 # ───────────────────────────────────────────────────────────────────────────────
 
 ARG CUDA_VERSION=13.0
+# Python comes from uv (python-build-standalone), not apt: Ubuntu 22.04's
+# python3.11 package is 3.11.0rc1, which lacks sys.get_int_max_str_digits, so
+# `import torch._dynamo` fails (and later imports report "Duplicate dispatch
+# rule for <built-in function intern>"). uv installs the newest 3.11 patch.
+ARG PYTHON_VERSION=3.11
 
 # ── Stage 1: builder ───────────────────────────────────────────────────────────
 # cuda:base is ~400 MB vs cuda:runtime (~2 GB with NCCL/cuDNN headers)
@@ -24,22 +29,25 @@ FROM nvidia/cuda:${CUDA_VERSION}.1-base-ubuntu22.04 AS builder
 
 WORKDIR /app
 
-# Build-time deps: Python + compiler tools (NOT carried into runtime)
+# Build-time deps: compiler tools (NOT carried into runtime)
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-    python3.11 python3.11-venv python3.11-dev python3-pip \
     git build-essential && \
-    update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1 && \
-    update-alternatives --install /usr/bin/python  python  /usr/bin/python3.11 1 && \
     rm -rf /var/lib/apt/lists/*
 
 # uv binary (tiny, ~10 MB)
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
-# Create a virtualenv so packages land at a predictable path (/opt/venv)
-# regardless of Ubuntu's dist-packages vs site-packages layout.
-# --copies avoids symlinks → venv is self-contained when copied to runtime.
-RUN python3.11 -m venv --copies /opt/venv
+# Install a final CPython at a fixed path; the runtime stage copies it as is.
+ARG PYTHON_VERSION
+ENV UV_PYTHON_INSTALL_DIR=/opt/python \
+    UV_PYTHON_PREFERENCE=only-managed
+RUN uv python install ${PYTHON_VERSION}
+
+# Create a virtualenv so packages land at a predictable path (/opt/venv).
+# Its interpreter links into /opt/python, which is copied to the same path in
+# the runtime stage.
+RUN uv venv --python ${PYTHON_VERSION} /opt/venv
 ENV PATH="/opt/venv/bin:$PATH" \
     VIRTUAL_ENV="/opt/venv"
 
@@ -92,23 +100,24 @@ FROM nvidia/cuda:${CUDA_VERSION}.1-base-ubuntu22.04 AS runtime
 
 WORKDIR /app
 
-# Runtime deps only: Python + libgomp (OpenMP for scikit-learn/torch)
+# Runtime deps only: libgomp (OpenMP for scikit-learn/torch)
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-    python3.11 python3.11-venv \
     libgomp1 && \
-    update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1 && \
-    update-alternatives --install /usr/bin/python  python  /usr/bin/python3.11 1 && \
     rm -rf /var/lib/apt/lists/*
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
-# Copy the complete virtualenv from builder (includes pytest, torch, all deps)
+# Copy the uv-managed Python and the complete virtualenv from builder
+# (includes pytest, torch, all deps). Both keep their builder paths.
+COPY --from=builder /opt/python /opt/python
 COPY --from=builder /opt/venv /opt/venv
 
 # Activate the venv for all subsequent RUN/CMD/ENTRYPOINT calls
 ENV PATH="/opt/venv/bin:$PATH" \
-    VIRTUAL_ENV="/opt/venv"
+    VIRTUAL_ENV="/opt/venv" \
+    UV_PYTHON_INSTALL_DIR=/opt/python \
+    UV_PYTHON_PREFERENCE=only-managed
 
 COPY --from=builder /app/src          src/
 COPY --from=builder /app/setup.cfg    ./
