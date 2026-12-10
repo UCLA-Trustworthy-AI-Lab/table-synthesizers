@@ -596,6 +596,11 @@ class TabDiffSynthesizer(BaseSynthesizer):
             "--dataname", self.dataset_name,
             "--mode", "test",
             "--no_wandb",
+            # Seed sampling the same way as training, so equal seeds give equal samples
+            "--deterministic",
+            # Save the samples only; upstream's metric suite and density plots
+            # took about 40 s for each sample() call and their results are not used
+            "--no_eval",
             "--ckpt_path", ckpt_candidates[0],
             "--num_samples_to_generate", str(n_samples),
         ]
