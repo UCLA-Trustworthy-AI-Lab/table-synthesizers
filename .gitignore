@@ -17,6 +17,8 @@ src/stg/TabDiff/TabDiff_repo/
 
 # vscode
 .vscode/
+# vscode workspace
+*.code-workspace
 
 # wandb
 wandb/

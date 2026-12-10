@@ -400,9 +400,11 @@ class BaseSynthesizer:
     # Encode the DataFrame
     encoded_df, data_info = self._encode_dataframe(df)
     
-    # Store data_info if not already set
-    if self.data_info is None:
+    # Derive data_info from the data unless the caller supplied it; a derived
+    # data_info is replaced on refit so it always matches the current schema.
+    if self.data_info is None or getattr(self, '_data_info_is_derived', False):
         self.data_info = data_info
+        self._data_info_is_derived = True
     
     # Convert to tensor
     tensor_data = torch.tensor(encoded_df.values, dtype=torch.float32)
@@ -416,6 +418,8 @@ class BaseSynthesizer:
   
   def _encode_dataframe(self, df):
     """Encode DataFrame using default or custom encoding methods"""
+    # Every fit starts clean: no encoder from an earlier schema may survive.
+    self.encoders = {}
     if hasattr(self, '_custom_encode_dataframe'):
         return self._custom_encode_dataframe(df)
     else:
@@ -460,7 +464,9 @@ class BaseSynthesizer:
         for i, feature_name in enumerate(feature_names):
             encoded_df[feature_name] = encoded_data[:, i]
         
-        self.encoders[col] = {'type': 'onehot', 'encoder': encoder}
+        # Training frequency per category (encoder order) breaks ties on decode.
+        self.encoders[col] = {'type': 'onehot', 'encoder': encoder,
+                              'frequencies': encoded_data.mean(axis=0)}
         
         # Calculate empirical distribution
         empirical_dist = df[col].value_counts(normalize=True).values.tolist()
@@ -475,6 +481,9 @@ class BaseSynthesizer:
         start_idx += len(feature_names)
     
     data_info['encoded_width'] = encoded_df.shape[1]
+    # Remembered so decode_samples can restore the input's schema.
+    self._column_order = df.columns.tolist()
+    self._column_dtypes = df.dtypes.to_dict()
     self.encoded_data = encoded_df
     self.feature_names = encoded_df.columns.tolist()
     
@@ -506,10 +515,25 @@ class BaseSynthesizer:
             feature_names = encoder.get_feature_names_out([original_col])
             
             if all(fn in encoded_df.columns for fn in feature_names):
-                encoded_cols_data = encoded_df[feature_names].values
-                decoded_values = encoder.inverse_transform(encoded_cols_data).flatten()
-                decoded_df[original_col] = decoded_values
-    
+                # Nearest category = largest value. Ties (including all-zero
+                # rows, which sklearn decodes to None) go to the category that
+                # was most frequent in training.
+                block = encoded_df[feature_names].to_numpy(dtype=float)
+                freq = encoder_info.get('frequencies', np.zeros(block.shape[1]))
+                is_best = block >= block.max(axis=1, keepdims=True)
+                idx = np.where(is_best, freq, -np.inf).argmax(axis=1)
+                decoded_df[original_col] = encoder.categories_[0][idx]
+
+    # Restore integer dtypes: generators emit continuous values, so round first.
+    for col, dtype in getattr(self, '_column_dtypes', {}).items():
+        if col in decoded_df.columns and pd.api.types.is_integer_dtype(dtype):
+            decoded_df[col] = decoded_df[col].astype(float).round().astype(dtype)
+
+    # Restore the input's column order.
+    column_order = getattr(self, '_column_order', None)
+    if column_order:
+        decoded_df = decoded_df[[c for c in column_order if c in decoded_df.columns]]
+
     return decoded_df
         
   def get_state(self):
