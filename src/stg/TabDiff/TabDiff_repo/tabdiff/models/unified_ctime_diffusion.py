@@ -219,7 +219,9 @@ class UnifiedCtimeDiffusion(torch.nn.Module):
         num_generated = 0
         while num_generated < num_samples:
             print(f"Samples left to generate: {num_samples-num_generated}")
-            sample = self.sample(b)
+            # stg: generate only the rows still needed (upstream always made a full
+            # batch, 10000 rows by default, even for a request of 50 rows)
+            sample = self.sample(min(b, num_samples - num_generated))
             mask_nan = torch.any(sample.isnan(), dim=1)
             if keep_nan_samples:
                 # If the sample instances that contains Nan are decided to be kept, the row with Nan will be foreced to all zeros

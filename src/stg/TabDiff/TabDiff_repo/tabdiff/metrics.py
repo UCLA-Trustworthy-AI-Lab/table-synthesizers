@@ -3,8 +3,6 @@ import numpy as np
 import torch
 import pandas as pd
 # Metrics
-from eval.mle.mle import get_evaluator
-from eval.visualize_density import plot_density
 from sdmetrics.reports.single_table import QualityReport, DiagnosticReport
 from sdmetrics.single_table import LogisticDetection
 from sklearn.preprocessing import OneHotEncoder
@@ -90,6 +88,7 @@ class TabMetrics(object):
 
         task_type = info['task_type']
 
+        from eval.mle.mle import get_evaluator  # stg: xgboost and prdc load only here
         evaluator = get_evaluator(task_type)
 
         if task_type == 'regression':
@@ -246,6 +245,7 @@ class TabMetrics(object):
         
     
     def plot_density(self, syn_data):
+        from eval.visualize_density import plot_density  # stg: plotly loads only here
         syn_data_cp = deepcopy(syn_data)
         real_data = pd.read_csv(self.real_data_path)
         info = deepcopy(self.info)

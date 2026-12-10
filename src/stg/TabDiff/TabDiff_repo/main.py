@@ -13,6 +13,7 @@ if __name__ == '__main__':
     parser.add_argument('--config_path', type=str, default=None, help='TOML config to use instead of tabdiff/configs/tabdiff_configs.toml (stg writes one per task)')
     parser.add_argument('--debug', action='store_true', help='Enable debug mode')
     parser.add_argument('--no_wandb', action='store_true', help='disable wandb')
+    parser.add_argument('--no_eval', action='store_true', help='test mode: save the samples only; skip the metric suite and density plots (stg sets this)')
     parser.add_argument('--exp_name', type=str, default=None, help='Experiment name, used to name log directories and the wandb run name')
     parser.add_argument('--deterministic', action='store_true', help='Whether to make the entire process deterministic, i.e., fix global random seeds')
     

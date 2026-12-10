@@ -17,13 +17,21 @@ from torch.utils.data import DataLoader
 import argparse
 import warnings
 
-import wandb
 
 from copy import deepcopy
 
 from utils_train import TabDiffDataset
 
 warnings.filterwarnings('ignore')
+
+
+class _NullLogger:
+    """stg: stand-in for a disabled wandb run."""
+    def define_metric(self, *args, **kwargs):
+        pass
+
+    def log(self, *args, **kwargs):
+        pass
 
 
 def main(args):
@@ -232,12 +240,18 @@ def main(args):
     ## Enable Wandb
     project_name = f"tabdiff_{dataname}"
     raw_config['project_name'] = project_name
-    logger = wandb.init(
-        project=raw_config['project_name'], 
-        name=exp_name,
-        config=raw_config,
-        mode='disabled' if args.debug or args.no_wandb else 'online',
-    )
+    if args.debug or args.no_wandb:
+        # stg: no wandb import when logging is off (the Trainer calls only
+        # define_metric and log on the logger)
+        logger = _NullLogger()
+    else:
+        import wandb
+        logger = wandb.init(
+            project=raw_config['project_name'], 
+            name=exp_name,
+            config=raw_config,
+            mode='online',
+        )
 
     ## Load Trainer
     sample_batch_size = raw_config['sample']['batch_size']
@@ -274,6 +288,7 @@ def main(args):
                 args.w_cat,
             )
         else:
+            trainer.skip_eval = getattr(args, 'no_eval', False)  # stg
             trainer.test()
     else:
         ## Save config

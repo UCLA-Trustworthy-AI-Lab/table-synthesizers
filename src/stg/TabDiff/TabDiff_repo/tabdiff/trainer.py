@@ -419,6 +419,10 @@ class Trainer:
             f"Samples are saved at {path}"
         )
         
+        # stg: with --no_eval the caller needs only samples.csv
+        if getattr(self, 'skip_eval', False):
+            return {}, {}, syn_df
+
         # Compute evaluation metrics on the sample
         out_metrics, extras = {}, {}
         try:
@@ -594,8 +598,12 @@ def split_num_cat_target(syn_data, info, num_inverse, int_inverse, cat_inverse):
     syn_num = syn_data[:, :n_num_feat]
     syn_cat = syn_data[:, n_num_feat:]
 
-    syn_num = num_inverse(syn_num).astype(np.float32)
-    syn_num = int_inverse(syn_num).astype(np.float32)
+    if n_num_feat == 0:
+        # stg: with no numeric columns num_inverse is the identity and returns a Tensor
+        syn_num = np.zeros((syn_data.shape[0], 0), dtype=np.float32)
+    else:
+        syn_num = num_inverse(syn_num).astype(np.float32)
+        syn_num = int_inverse(syn_num).astype(np.float32)
     syn_cat = cat_inverse(syn_cat)
 
 
