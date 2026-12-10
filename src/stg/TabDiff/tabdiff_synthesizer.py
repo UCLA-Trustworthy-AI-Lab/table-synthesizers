@@ -105,6 +105,7 @@ class TabDiffSynthesizer(BaseSynthesizer):
         self._epochs = epochs
         self._batch_size = batch_size
         self._lr = learning_rate
+        self._ckpt_used = None   # set by _generate; reported by run_receipts()
 
         # Reproducibility
         self.random_state = random_state if random_state is not None else self._seed
@@ -133,6 +134,10 @@ class TabDiffSynthesizer(BaseSynthesizer):
     # ------------------------------------------------------------------
     # Repo management
     # ------------------------------------------------------------------
+
+    # The sample-CSV recovery below used to be monkeypatched in by the LTM repo
+    # (baseline/synthesizers.py), which checks this flag and skips its own patch.
+    _ltm_csv_patch = True
 
     def _get_repo_dir(self) -> str:
         """Return absolute path to the cloned TabDiff repo."""
@@ -329,6 +334,21 @@ class TabDiffSynthesizer(BaseSynthesizer):
     # TOML config patching
     # ------------------------------------------------------------------
 
+    def run_receipts(self) -> dict:
+        """The training budget that ran and the checkpoint sampled from, for the run metadata.
+
+        Checkpoints are tracked from epoch ``epochs // 2`` on (vendored trainer), so the sampled
+        checkpoint's epoch shows where in the second half of training the best loss was reached.
+        """
+        import re as _re
+        m = _re.search(r"_(\d+)\.pt$", self._ckpt_used or "")
+        return {"tabdiff_epochs": self._epochs,
+                "tabdiff_batch_size": self._batch_size,
+                "tabdiff_lr": self._lr,
+                "tabdiff_best_ckpt_after_epoch": self._epochs // 2,
+                "tabdiff_ckpt_used": self._ckpt_used,
+                "tabdiff_ckpt_epoch": int(m.group(1)) if m else None}
+
     def _patch_toml_config(self):
         """Write a per-task TOML config so multiple workers can run in parallel.
 
@@ -437,8 +457,14 @@ class TabDiffSynthesizer(BaseSynthesizer):
             c for c in train_data.columns if not pd.api.types.is_numeric_dtype(train_data[c])
         ]
 
-        if batch_size is not None:
-            self._batch_size = batch_size
+        # `batch_size` here is the generic DataLoader size every stg caller passes
+        # (TableSynthesizer.fit defaults it to 32); it must not replace TabDiff's training batch
+        # size, which comes from the constructor (default 4096, upstream TabDiff's own value).
+        # Letting it through trained every run at batch 32: 128x the optimizer steps per epoch on
+        # large tables and not upstream's configuration.
+        if batch_size is not None and batch_size != self._batch_size:
+            logger.info("[TabDiff][train] ignoring DataLoader batch_size=%s; training batch_size=%s "
+                        "(set it via the constructor)", batch_size, self._batch_size)
 
         # Fast path for tests
         if self._epochs <= 1:
@@ -561,6 +587,8 @@ class TabDiffSynthesizer(BaseSynthesizer):
                 f"Training may not have run long enough to save a checkpoint."
             )
 
+        self._ckpt_used = os.path.basename(ckpt_candidates[0])
+
         # Run sampling subprocess
         cmd = [
             sys.executable,
@@ -568,6 +596,11 @@ class TabDiffSynthesizer(BaseSynthesizer):
             "--dataname", self.dataset_name,
             "--mode", "test",
             "--no_wandb",
+            # Seed sampling the same way as training, so equal seeds give equal samples
+            "--deterministic",
+            # Save the samples only; upstream's metric suite and density plots
+            # took about 40 s for each sample() call and their results are not used
+            "--no_eval",
             "--ckpt_path", ckpt_candidates[0],
             "--num_samples_to_generate", str(n_samples),
         ]
@@ -597,6 +630,12 @@ class TabDiffSynthesizer(BaseSynthesizer):
         synthetic_df = pd.read_csv(csv_candidates[0])
         logger.info("[TabDiff][sample] Read %d rows from %s", len(synthetic_df), csv_candidates[0])
 
+        # Official TabDiff writes the generated rows (samples*.csv) and SDMetrics detail tables
+        # (columns such as "Metric", "Score") under the same result tree, so the newest CSV can
+        # be a metrics table. That wrote metric tables as "samples" for two TabStruct tables.
+        if not self._is_valid_sample_frame(synthetic_df):
+            synthetic_df = self._recover_sample_frame(result_dir)
+
         # Restore original column names
         if self.stored_data is not None and synthetic_df.shape[1] == len(self.stored_data.columns):
             synthetic_df.columns = self.stored_data.columns
@@ -616,6 +655,37 @@ class TabDiffSynthesizer(BaseSynthesizer):
                     synthetic_df[col] = val
 
         return synthetic_df
+
+    # Columns of the SDMetrics detail tables TabDiff saves next to its samples.
+    _METRIC_TABLE_COLUMNS = {"Metric", "Score", "Column 1", "Column 2"}
+
+    def _is_valid_sample_frame(self, df: pd.DataFrame) -> bool:
+        """A generated-sample table: the training schema's width, and not a metrics table."""
+        if self.stored_data is None:
+            return True
+        if df.shape[1] != len(self.stored_data.columns):
+            return False
+        return not self._METRIC_TABLE_COLUMNS.intersection(set(map(str, df.columns)))
+
+    def _recover_sample_frame(self, result_dir: str) -> pd.DataFrame:
+        """Newest samples.csv / samples_*.csv under ``result_dir`` that is a valid sample table."""
+        if self.stored_data is None:
+            raise RuntimeError("TabDiff returned a non-sample CSV and no stored schema is available")
+        candidates = []
+        for pattern in ("samples.csv", "samples_*.csv"):
+            candidates.extend(glob.glob(os.path.join(result_dir, "**", pattern), recursive=True))
+        for path in sorted(set(candidates), key=os.path.getmtime, reverse=True):
+            try:
+                candidate = pd.read_csv(path)
+            except Exception:
+                continue
+            if self._is_valid_sample_frame(candidate):
+                logger.info("[TabDiff][sample] Recovered generated samples from %s", path)
+                return candidate
+        raise RuntimeError(
+            "TabDiff sampling completed, but no generated sample CSV with the expected "
+            f"{len(self.stored_data.columns)} columns was found under {result_dir}"
+        )
 
     def _encode_for_tensor(self, df: pd.DataFrame) -> pd.DataFrame:
         encoded_df = df.copy()

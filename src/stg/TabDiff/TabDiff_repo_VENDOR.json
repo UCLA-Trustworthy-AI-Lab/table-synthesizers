@@ -1,0 +1,19 @@
+{
+ "upstream": "https://github.com/MinkaiXu/TabDiff",
+ "commit": "5ecdb3356261aea72716cc9a779f31d7ad083bf4",
+ "license": "MIT (TabDiff_repo/LICENSE)",
+ "why": "Previously a gitignored nested clone, so a fresh install of this package had no TabDiff code and the local edits existed on one disk only.",
+ "excluded": [
+  "images/ (demo gif/mp4/jpg, not code)"
+ ],
+ "local_modifications": {
+  "tabdiff/trainer.py": "post-sampling self-evaluation and density plotting wrapped in try/except, so a missing optional dependency (plotly/kaleido) or a metric error cannot fail a completed sampling run; ReduceLROnPlateau verbose= removed (deprecated in torch)",
+  "tabdiff/configs/tabdiff_configs.toml": "reformatted by tomli_w; train.main.batch_size 4096 -> 32 in this canonical file, but stg's TabDiffSynthesizer overrides batch_size (default 4096), epochs and lr in a per-task copy, so this value is not used through the wrapper",
+  "main.py + tabdiff/main.py": "--config_path argument: the training config is read from the given TOML instead of the hard-coded tabdiff/configs/tabdiff_configs.toml. stg's TabDiffSynthesizer writes a per-task TOML (epochs, batch_size, lr) and passes it; without this argument upstream main.py exits with 'unrecognized arguments' and no TabDiff run can start.",
+  "tabdiff/trainer.py (checkpoint threshold)": "best_model / best_ema_model checkpoints are tracked after epoch steps//2 instead of the hard-coded 4000 (= half of the upstream 8000-epoch default, so identical at 8000). With a fixed 4000, any run of <= 4000 epochs never writes a checkpoint and the wrapper cannot sample; LTM trains TabDiff on a per-support-size epoch schedule.",
+  "tabdiff/models/unified_ctime_diffusion.py (sample batch size)": "sample_all() generates min(batch_size, rows still needed) for each batch. Upstream always generated a full [sample] batch_size (10000) and cut the result, so a request for 50 rows took about 48 s on CPU instead of about 4 s.",
+  "main.py + tabdiff/main.py + tabdiff/trainer.py (--no_eval)": "--no_eval argument: test mode saves samples.csv and skips the metric suite (density, MLE, C2ST) and the density plots. stg's TabDiffSynthesizer passes it, because it reads only the samples.",
+  "tabdiff/main.py + tabdiff/metrics.py (lazy imports)": "wandb is imported only when logging is on (a no-op logger replaces it for --no_wandb/--debug). eval.mle.mle (xgboost, prdc) and eval.visualize_density (plotly) are imported only inside the metric that uses them. Training and sampling through stg then need none of these packages.",
+  "tabdiff/trainer.py (categorical-only tables)": "split_num_cat_target() returns an empty float32 array for the numeric part when the table has no numeric columns. Upstream called .astype on the Tensor that the identity num_inverse returns and crashed."
+ }
+}

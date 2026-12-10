@@ -110,6 +110,7 @@ _FAST_CI_CONFIG = {
     "TabDDPM": {"steps": 50, "num_timesteps": 50},  # defaults 10000 / 1000; about 190 s per test
     "AutoDiff": {"n_epochs": 5, "diff_n_epochs": 5},  # defaults 2000 / 2000; over 230 s per test
     "TabSyn": {"epochs": 2},  # default 1000; epochs <= 1 skips training entirely
+    "TabDiff": {"epochs": 10},  # default 8000; checkpoints start at epochs // 2
 }
 
 
