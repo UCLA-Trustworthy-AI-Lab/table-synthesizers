@@ -1,17 +1,21 @@
 # Keep build context minimal for fast Docker builds
+#
+# NOTE: unlike .gitignore, .dockerignore patterns are anchored at the context
+# root: `*.pt` only matches ./model.pt, not src/a/model.pt. Prefix with `**/`
+# to match at any depth. Everything under src/ is COPY'd into the images.
 # ─── Python artifacts ──────────────────────────────────────────────────────────
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-*.egg-info/
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.pyd
+**/*.egg-info/
 .eggs/
 dist/
 build/
 *.egg
 
 # ─── Test outputs / coverage ──────────────────────────────────────────────────
-.pytest_cache/
+**/.pytest_cache/
 .coverage
 htmlcov/
 coverage.xml
@@ -24,8 +28,8 @@ env/
 ENV/
 
 # ─── Notebooks (not needed in image) ─────────────────────────────────────────
-*.ipynb
-.ipynb_checkpoints/
+**/*.ipynb
+**/.ipynb_checkpoints/
 
 # ─── Docs and markdown ────────────────────────────────────────────────────────
 docs/
@@ -34,17 +38,23 @@ docs/
 
 # ─── Workspace ────────────────────────────────────────────────────────────────
 workspace/
-checkpoints/
+**/checkpoints/
+# Leftover model checkpoints from local runs (e.g. src/stg/TabSyn/tabsyn/ckpt/)
+**/ckpt/
 
 # ─── Data / model outputs ────────────────────────────────────────────────────
 data/
 datasets/
 dataset/
-outputs/
+**/outputs/
 *.csv
 *.parquet
-*.pt
-*.pth
+# CSV/Parquet only under src/: integration tests keep datasets in
+# tests/integration/test_data/sandbox_datasets/
+src/**/*.csv
+src/**/*.parquet
+**/*.pt
+**/*.pth
 
 # ─── Git / IDE ────────────────────────────────────────────────────────────────
 .git/

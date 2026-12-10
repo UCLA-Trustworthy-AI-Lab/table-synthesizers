@@ -8,12 +8,29 @@ import torch
 from ..base import BaseSynthesizer
 
 try:
-    from sdv.metadata import SingleTableMetadata
+    import sdv
+    from sdv.metadata import Metadata
     from sdv.single_table import GaussianCopulaSynthesizer as SDVGaussianCopulaSynthesizer
 
     SDV_AVAILABLE = True
+    # sdv 2.x single-table synthesizers take and return {table_name: DataFrame};
+    # sdv 1.x takes and returns a plain DataFrame.
+    _SDV_TABLE_DICT_IO = int(sdv.__version__.split(".")[0]) >= 2
 except ImportError:
     SDV_AVAILABLE = False
+    _SDV_TABLE_DICT_IO = False
+
+_TABLE_NAME = "table"
+
+
+def _to_sdv(df: pd.DataFrame):
+    return {_TABLE_NAME: df} if _SDV_TABLE_DICT_IO else df
+
+
+def _from_sdv(result) -> pd.DataFrame:
+    if isinstance(result, dict):
+        return result[_TABLE_NAME]
+    return result
 
 
 class GaussianCopulaSynthesizer(BaseSynthesizer):
@@ -40,7 +57,7 @@ class GaussianCopulaSynthesizer(BaseSynthesizer):
 
         super().__init__(data_info=data_info, **kwargs)
         self.model: Optional[SDVGaussianCopulaSynthesizer] = None
-        self.metadata: Optional[SingleTableMetadata] = None
+        self.metadata: Optional[Metadata] = None
         self.stored_data: Optional[pd.DataFrame] = None
 
     def fit(self, data):
@@ -53,11 +70,12 @@ class GaussianCopulaSynthesizer(BaseSynthesizer):
         self.start_threading()
         self.stored_data = train_data.copy()
 
-        self.metadata = SingleTableMetadata()
-        self.metadata.detect_from_dataframe(data=train_data)
+        # detect_from_dataframes exists in sdv 1.34 (our minimum) and 2.x; the singular
+        # detect_from_dataframe and SingleTableMetadata are gone in sdv 2.x.
+        self.metadata = Metadata.detect_from_dataframes(data={_TABLE_NAME: train_data})
 
         self.model = SDVGaussianCopulaSynthesizer(self.metadata, **self._sdv_kwargs)
-        self.model.fit(train_data)
+        self.model.fit(_to_sdv(train_data))
 
         self.stop_threading()
 
@@ -71,15 +89,15 @@ class GaussianCopulaSynthesizer(BaseSynthesizer):
             from sdv.sampling import Condition
 
             cond = Condition(num_rows=n_samples, column_values=condition)
-            sampled = self.model.sample_from_conditions([cond])
+            sampled = _from_sdv(self.model.sample_from_conditions([cond]))
             if sampled is None or len(sampled) == 0:
                 raise RuntimeError("No rows returned from conditional sampling")
             if len(sampled) < n_samples:
-                extra = self.model.sample(num_rows=n_samples - len(sampled))
+                extra = _from_sdv(self.model.sample(num_rows=n_samples - len(sampled)))
                 sampled = pd.concat([sampled, extra], ignore_index=True)
             sampled = sampled.head(n_samples)
         except Exception:
-            sampled = self.model.sample(num_rows=n_samples)
+            sampled = _from_sdv(self.model.sample(num_rows=n_samples))
             for col, val in condition.items():
                 if col in sampled.columns:
                     sampled[col] = val
@@ -93,7 +111,7 @@ class GaussianCopulaSynthesizer(BaseSynthesizer):
         if condition:
             synthetic_df = self._sample_with_condition(n_samples, condition)
         else:
-            synthetic_df = self.model.sample(num_rows=n_samples)
+            synthetic_df = _from_sdv(self.model.sample(num_rows=n_samples))
 
         if self.stored_data is not None:
             synthetic_df = synthetic_df[self.stored_data.columns]
