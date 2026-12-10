@@ -1,3 +1,5 @@
+import importlib.util
+
 import pandas as pd
 import pytest
 
@@ -9,6 +11,14 @@ try:
 except ImportError:
     SDV_AVAILABLE = False
     GaussianCopulaSynthesizer = None
+
+
+@pytest.mark.skipif(importlib.util.find_spec("sdv") is None, reason="sdv not installed")
+def test_sdv_installed_means_available():
+    # The wrapper's import guard turns any ImportError into SDV_AVAILABLE = False,
+    # which silently skips every test below. sdv 2.x removed SingleTableMetadata,
+    # so the guard reported an installed sdv as missing.
+    assert SDV_AVAILABLE, "sdv is installed, but the GaussianCopula wrapper failed to import it"
 
 
 @pytest.mark.skipif(not SDV_AVAILABLE, reason="sdv not installed")
