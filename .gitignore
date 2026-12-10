@@ -101,6 +101,7 @@ src/stg/TabSyn/data/test_tabsyn_df/*
 src/stg/TabSyn/tabsyn/vae/ckpt/*
 src/stg/TabSyn/synthetic/*
 
+
 # csv file
 *.csv
 
@@ -282,6 +283,7 @@ fix_*.py
 # TabSyn data
 src/stg/TabSyn/data/*
 
+
 # Model outputs - standardized under data/ directory
 data/SMOTE/*
 !data/SMOTE/.gitkeep
@@ -313,8 +315,8 @@ docs/*.md
 # Extra config presets
 !config/default_*.json
 
-# Environment check results (scripts/envcheck.sh)
-envcheck-results/
-
 # Lavish Editor review artifacts (local-only, not committed)
 .lavish/
+
+# Environment check results (scripts/envcheck.sh)
+envcheck-results/
