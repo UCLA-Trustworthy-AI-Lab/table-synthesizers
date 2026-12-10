@@ -317,3 +317,6 @@ docs/*.md
 
 # Lavish Editor review artifacts (local-only, not committed)
 .lavish/
+
+# Environment check results (scripts/envcheck.sh)
+envcheck-results/
