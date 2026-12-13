@@ -78,6 +78,13 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     "ema-pytorch>=0.7.0" \
     "boto3>=1.26.0"
 
+# 3b. AIM backend (smartnoise-synth). The override file drops pac-synth, which
+#     AIM does not use and which has no Linux aarch64 wheel.
+COPY requirements-aim.txt requirements-aim-overrides.txt ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv pip install -r requirements-aim.txt \
+    --override requirements-aim-overrides.txt
+
 # 4. Copy source and install package
 COPY src/ src/
 COPY setup.cfg pyproject.toml ./

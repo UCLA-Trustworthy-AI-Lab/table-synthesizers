@@ -1,0 +1,10 @@
+# AIM synthesizer (src/stg/AIM). smartnoise-synth brings mbi (private-pgm on
+# PyPI), opendp, opacus and jax.
+#
+# Install with the override file, which drops pac-synth:
+#   uv pip install -r requirements-aim.txt --override requirements-aim-overrides.txt
+smartnoise-synth>=1.0.8,<1.1
+# Same NumPy pin as setup.cfg. Without it, uv can pick jax/ml-dtypes releases
+# that need NumPy 2; a later `uv pip install -e .` then puts NumPy 1.x back and
+# jax fails with "numpy._core.multiarray failed to import".
+numpy>=1.26.4,<2.0.0
