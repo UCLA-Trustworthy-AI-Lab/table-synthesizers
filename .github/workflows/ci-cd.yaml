@@ -72,7 +72,7 @@ jobs:
       contents: read
       packages: read
     if: |
-      github.event_name == 'pull_request' ||
+      github.event_name == 'pull_request' || github.ref == 'refs/heads/main' ||
       (github.event_name == 'push' && needs.detect-changes.outputs.has_model_changes == 'true')
     steps:
       - uses: actions/checkout@v4
@@ -93,14 +93,14 @@ jobs:
             docker buildx build -f docker/Dockerfile.base -t "$IMAGE" --load .
           fi
       - name: Run targeted unit tests in Docker (push)
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
         run: |
           docker run --rm -v ${{ github.workspace }}:/app -w /app \
             -e CHANGED_MODELS="${{ needs.detect-changes.outputs.models_changed }}" \
             "$IMAGE" \
             bash -c "python tests/run_changed_models.py"
-      - name: Run full unit tests in Docker (PR)
-        if: github.event_name == 'pull_request'
+      - name: Run full unit tests in Docker (PR and main)
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
         run: |
           docker run --rm -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
             bash -c "pytest tests/unit/ \
@@ -109,7 +109,23 @@ jobs:
               --ignore-glob='**/test_great.py' \
               --ignore-glob='**/test_nflow.py' \
               --ignore-glob='**/test_smote.py' \
-              -v --tb=short"
+              --junitxml=reports/unit.xml -v --tb=short"
+      - name: Record image versions (unit)
+        if: ${{ !cancelled() }}
+        run: |
+          docker run --rm -e IMAGE="$IMAGE" -v ${{ github.workspace }}:/app -w /app "$IMAGE" python -c "
+          import json, os, platform, torch
+          os.makedirs('reports', exist_ok=True)
+          json.dump({'image': os.environ['IMAGE'], 'python': platform.python_version(), 'torch': torch.__version__},
+                    open('reports/unit-env.json', 'w'))
+          " || true
+      - name: Upload test report (unit)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-unit
+          path: reports/unit*
+          if-no-files-found: ignore
 
   # ─────────────────────────────────────────────────────────────
   # 3. Integration tests (PR only)
@@ -121,7 +137,8 @@ jobs:
     permissions:
       contents: read
       packages: read
-    if: github.event_name == 'pull_request'
+    # Also on main: docs/MODEL_STATUS.md reports every stage.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v4
       - name: Setup Sandbox Datasets
@@ -148,7 +165,23 @@ jobs:
             bash -c "pytest tests/integration/ \
               --ignore-glob='**/test_edge_cases.py' \
               --ignore-glob='**/test_aim_integration.py' \
-              -v --tb=short"
+              --junitxml=reports/integration.xml -v --tb=short"
+      - name: Record image versions (integration)
+        if: ${{ !cancelled() }}
+        run: |
+          docker run --rm -e IMAGE="$IMAGE" -v ${{ github.workspace }}:/app -w /app "$IMAGE" python -c "
+          import json, os, platform, torch
+          os.makedirs('reports', exist_ok=True)
+          json.dump({'image': os.environ['IMAGE'], 'python': platform.python_version(), 'torch': torch.__version__},
+                    open('reports/integration-env.json', 'w'))
+          " || true
+      - name: Upload test report (integration)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-integration
+          path: reports/integration*
+          if-no-files-found: ignore
 
   # ─────────────────────────────────────────────────────────────
   # 4. Edge case tests (PR only)
@@ -160,7 +193,8 @@ jobs:
     permissions:
       contents: read
       packages: read
-    if: github.event_name == 'pull_request'
+    # Also on main: docs/MODEL_STATUS.md reports every stage.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v4
       - name: Setup Sandbox Datasets
@@ -184,7 +218,23 @@ jobs:
       - name: Run edge case tests in Docker
         run: |
           docker run --rm -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
-            bash -c "pytest tests/integration/test_edge_cases.py -v --tb=short"
+            bash -c "pytest tests/integration/test_edge_cases.py --junitxml=reports/edge.xml -v --tb=short"
+      - name: Record image versions (edge cases)
+        if: ${{ !cancelled() }}
+        run: |
+          docker run --rm -e IMAGE="$IMAGE" -v ${{ github.workspace }}:/app -w /app "$IMAGE" python -c "
+          import json, os, platform, torch
+          os.makedirs('reports', exist_ok=True)
+          json.dump({'image': os.environ['IMAGE'], 'python': platform.python_version(), 'torch': torch.__version__},
+                    open('reports/edge-env.json', 'w'))
+          " || true
+      - name: Upload test report (edge cases)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-edge
+          path: reports/edge*
+          if-no-files-found: ignore
 
   # ─────────────────────────────────────────────────────────────
   # 5. GPU tests (PR only, CPU fallback)
@@ -196,7 +246,8 @@ jobs:
     permissions:
       contents: read
       packages: read
-    if: github.event_name == 'pull_request'
+    # Also on main: docs/MODEL_STATUS.md reports every stage.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v4
       - name: Setup Sandbox Datasets
@@ -226,4 +277,85 @@ jobs:
               --ignore-glob='**/test_great.py' \
               --ignore-glob='**/test_nflow.py' \
               --ignore-glob='**/test_smote.py' \
-              -v --tb=short"
+              --junitxml=reports/gpu.xml -v --tb=short"
+      - name: Record image versions (GPU)
+        if: ${{ !cancelled() }}
+        run: |
+          docker run --rm -e IMAGE="$IMAGE" -v ${{ github.workspace }}:/app -w /app "$IMAGE" python -c "
+          import json, os, platform, torch
+          os.makedirs('reports', exist_ok=True)
+          json.dump({'image': os.environ['IMAGE'], 'python': platform.python_version(), 'torch': torch.__version__},
+                    open('reports/gpu-env.json', 'w'))
+          " || true
+      - name: Upload test report (GPU)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-gpu
+          path: reports/gpu*
+          if-no-files-found: ignore
+
+  # ─────────────────────────────────────────────────────────────
+  # 6. Model status doc (main only)
+  #    Reads the JUnit reports of the test stages and the latest
+  #    GHCR publish run, then commits docs/MODEL_STATUS.md.
+  # ─────────────────────────────────────────────────────────────
+  model-status:
+    name: Update Model Status Doc
+    needs: [unit-tests, integration-tests, edge-case-tests, gpu-tests]
+    # Run when stages fail too, so the doc shows the failures.
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # commit docs/MODEL_STATUS.md
+      actions: read     # read the publish workflow's runs
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download test reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: report-*
+          path: reports
+          merge-multiple: true
+      - name: Read the latest GHCR publish run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p reports
+          python3 - <<'PY'
+          import json, re, subprocess
+          def gh(*args):
+              return json.loads(subprocess.check_output(["gh", *args]))
+          runs = gh("run", "list", "--workflow", "publish-images.yaml", "--branch", "main",
+                    "--limit", "1", "--json", "databaseId,headSha,status,conclusion,url")
+          if runs:
+              run = runs[0]
+              jobs = gh("run", "view", str(run["databaseId"]), "--json", "jobs")["jobs"]
+              tiers = {}
+              for job in jobs:
+                  m = re.search(r"\((\w+)\)", job["name"])
+                  if m:
+                      tiers[m.group(1)] = job["conclusion"] or job["status"]
+              json.dump({"status": run["status"], "conclusion": run["conclusion"],
+                         "head_sha": run["headSha"], "url": run["url"], "jobs": tiers},
+                        open("reports/publish.json", "w"))
+          PY
+      - name: Write docs/MODEL_STATUS.md
+        run: |
+          python3 scripts/model_status.py reports --sha "$GITHUB_SHA" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Commit the doc
+        run: |
+          if [ -z "$(git status --porcelain -- docs/MODEL_STATUS.md)" ]; then
+            echo "No change"; exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/MODEL_STATUS.md
+          git commit -m "docs: update MODEL_STATUS.md for ${GITHUB_SHA::7} [skip ci]"
+          # Another merge can land while this job runs; rebase and retry.
+          for attempt in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep $((attempt * 10))
+          done
+          exit 1

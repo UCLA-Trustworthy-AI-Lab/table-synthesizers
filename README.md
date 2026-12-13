@@ -432,6 +432,10 @@ table-synthesizers/
 
 ## Testing
 
+CI tests every model after each merge to main and writes the results to
+[docs/MODEL_STATUS.md](docs/MODEL_STATUS.md): test status for each stage, the
+image versions, and the GHCR publish result.
+
 ```bash
 # Run all tests
 pytest tests/ -v
