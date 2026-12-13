@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write docs/MODEL_STATUS.md: CI test status for each model.
 
-CI calls this on every push to main after the test stages finish. Input is
+CI calls this on main after the test stages finish. Input is
 a directory of pytest JUnit XML reports and small JSON files:
 
   <stage>.xml        pytest --junitxml output; stage is unit, integration,
@@ -11,8 +11,13 @@ a directory of pytest JUnit XML reports and small JSON files:
   publish.json       the latest "Publish Images to GHCR" run on main:
                      {"conclusion", "head_sha", "url", "jobs": {tier: result}}
 
+The doc is rendered from docs/model_status.json. A run with --scope models
+replaces only the rows of the models it tested; other rows keep their last
+result.
+
 Usage:
   python scripts/model_status.py REPORTS_DIR --sha SHA --run-url URL \
+      [--scope full|models --models A,B] [--state docs/model_status.json] \
       [--out docs/MODEL_STATUS.md]
 """
 
@@ -21,11 +26,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
+import sys
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Dict, List, Optional
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests"))
+import model_map  # noqa: E402  (tests/model_map.py: one map for CI selection and this doc)
 
 # Models in README.md order, then registered models the README does not list.
 README_MODELS = [
@@ -48,34 +57,6 @@ IMAGES = {
     "BayesianNetwork": "synthcity", "GREAT": "synthcity",
 }
 
-# Test modules that test one model. Exact module names only: substring
-# matches would give PATECTGAN tests to CTGAN and DPCART tests to CART.
-MODULE_MODEL = {
-    "test_identity_integration": "Identity", "test_identity_unit": "Identity",
-    "test_ctgan": "CTGAN", "test_ctgan_integration": "CTGAN",
-    "test_patectgan": "PATECTGAN", "test_patectgan_integration": "PATECTGAN",
-    "test_tvae": "TVAE", "test_tvae_integration": "TVAE",
-    "test_cart": "CART", "test_cart_integration": "CART",
-    "test_dpcart": "DPCART", "test_dpcart_integration": "DPCART",
-    "test_smote": "SMOTE", "test_smote_integration": "SMOTE",
-    "test_aim": "AIM", "test_aim_integration": "AIM",
-    "test_tabddpm": "TabDDPM", "test_tabddpm_integration": "TabDDPM",
-    "test_autodiff": "AutoDiff", "test_autodiff_integration": "AutoDiff",
-    "test_tabsyn": "TabSyn", "test_tabsyn_integration": "TabSyn", "test_tabsyn_fixed": "TabSyn",
-    "test_ltm_vae": "LTM_VAE",
-    "test_arf": "ARF", "test_arf_integration": "ARF",
-    "test_nflow": "NFlow", "test_nflow_integration": "NFlow",
-    "test_bayesian_network": "BayesianNetwork",
-    "test_bayesian_network_integration": "BayesianNetwork",
-    "test_great": "GREAT", "test_great_integration": "GREAT",
-    "test_tabdiff": "TabDiff", "test_tabdiff_integration": "TabDiff",
-    "test_tabpfgen": "TabPFGen", "test_tabpfgen_integration": "TabPFGen",
-    "test_gaussian_copula": "GaussianCopula",
-    "test_gaussian_copula_integration": "GaussianCopula",
-    "test_tabpfn_unsupervised": "TabPFNUnsupervised",
-    "test_cllm": "CLLM",
-}
-
 # CI skips these test files with --ignore-glob (see .github/workflows/ci-cd.yaml),
 # and no CI job builds the synthcity image.
 EXCLUDED_FROM_CI = {"SMOTE", "ARF", "BayesianNetwork", "GREAT", "NFlow"}
@@ -88,7 +69,7 @@ STAGES = [
 ]
 TIERS = ["base", "gpu", "synthcity"]
 
-_MODEL_SET = set(MODELS)
+assert set(MODELS) == set(model_map.MODELS), "keep MODELS in step with tests/model_map.py"
 
 
 @dataclass
@@ -99,20 +80,16 @@ class Counts:
     failures: List[str] = field(default_factory=list)
 
 
-def _module(classname: str) -> Optional[str]:
-    mods = [part for part in classname.split(".") if part.startswith("test_")]
-    return mods[-1] if mods else None
-
-
 def model_for_case(classname: str, name: str) -> Optional[str]:
-    """Return the model that a JUnit test case tests, or None."""
-    match = re.search(r"\[(.*)\]$", name)
-    if match:
-        for token in match.group(1).split("-"):
-            candidate = re.sub(r"\d+$", "", token)
-            if candidate in _MODEL_SET:
-                return candidate
-    return MODULE_MODEL.get(_module(classname) or "")
+    """Model that a JUnit test case tests, or None (same rules as pytest --models)."""
+    parts = classname.split(".")
+    mods = [i for i, part in enumerate(parts) if part.startswith("test_")]
+    if not mods:
+        return None
+    m = mods[-1]
+    nodeid = "/".join(parts[: m + 1]) + ".py::" + "::".join(parts[m + 1:] + [name])
+    model = model_map.model_for_nodeid(nodeid)
+    return model if model in MODELS else None
 
 
 def collect(reports_dir: str) -> Dict[str, Dict[str, Counts]]:
@@ -165,16 +142,56 @@ def _load_json(path: str) -> Optional[dict]:
         return json.load(f)
 
 
-def render(reports_dir: str, sha: str, run_url: str) -> str:
+def _record(results, model, sha, run_url, date):
+    cells = {stage: _cell(results.get(stage), model) for stage, _ in STAGES}
+    failures = {stage: results[stage][model].failures
+                for stage, _ in STAGES
+                if stage in results and model in results[stage] and results[stage][model].failed}
+    return {"cells": cells, "failures": failures, "sha": sha, "run_url": run_url, "date": date}
+
+
+def update_state(reports_dir, sha, run_url, scope="full", selected=None, previous=None, date=""):
+    """New state: rows of the tested models from this run, other rows from `previous`."""
     results = collect(reports_dir)
+    tested = set(MODELS) if scope == "full" else set(selected or []) & set(MODELS)
+    old = previous or {}
+    state = {"models": dict(old.get("models", {})), "images": dict(old.get("images", {})),
+             "publish": old.get("publish")}
+    for model in MODELS:
+        if model in tested:
+            state["models"][model] = _record(results, model, sha, run_url, date)
+    for stage, _ in STAGES:
+        env = _load_json(os.path.join(reports_dir, f"{stage}-env.json"))
+        if env:
+            state["images"][stage] = dict(env, sha=sha, date=date)
     publish = _load_json(os.path.join(reports_dir, "publish.json"))
+    if publish:
+        state["publish"] = publish
+    state["last_run"] = {"sha": sha, "run_url": run_url, "date": date, "scope": scope,
+                         "models": sorted(tested)}
+    return state
+
+
+def render_state(state):
+    last = state.get("last_run", {})
+    run_url = last.get("run_url", "")
+    publish = state.get("publish")
+    publish_jobs = (publish or {}).get("jobs", {})
+    if last.get("scope") == "full":
+        tested_text = "all models"
+    else:
+        tested_text = ", ".join(last.get("models", [])) or "no models"
     lines = [
         "# Model status",
         "",
-        "<!-- Generated by scripts/model_status.py in CI. Do not edit by hand. -->",
+        "<!-- Generated by scripts/model_status.py in CI from docs/model_status.json. Do not edit by hand. -->",
         "",
-        f"CI writes this file after each push to main. Commit: `{sha[:7]}`. "
-        f"CI run: [{run_url.rsplit('/', 1)[-1]}]({run_url}).",
+        "CI tests only the models that a change touches. A change to shared code, and a "
+        "weekly scheduled run, test every model. Each row shows the latest CI run that "
+        "tested that model (the \"Last tested\" column).",
+        "",
+        f"Latest run: commit `{str(last.get('sha', ''))[:7]}` on {last.get('date', '?')}, "
+        f"tested {tested_text} ([run {run_url.rsplit('/', 1)[-1]}]({run_url})).",
         "",
         "Each test cell shows the tests for that model in one CI stage: "
         "`pass N`, `FAIL F of N`, `skipped` (all tests skipped, usually because "
@@ -184,50 +201,69 @@ def render(reports_dir: str, sha: str, run_url: str) -> str:
         "",
         "## Models",
         "",
-        "| Model | In README | Images | " + " | ".join(title for _, title in STAGES) + " | GHCR |",
-        "|---|---|---|" + "---|" * len(STAGES) + "---|",
+        "| Model | In README | Images | " + " | ".join(title for _, title in STAGES)
+        + " | GHCR | Last tested |",
+        "|---|---|---|" + "---|" * len(STAGES) + "---|---|",
     ]
-    publish_jobs = (publish or {}).get("jobs", {})
     for model in MODELS:
         tiers = [t.strip() for t in IMAGES.get(model, "").split(",") if t.strip()]
         ghcr = ", ".join(f"{t}: {publish_jobs.get(t, 'unknown')}" for t in tiers) or "unknown"
-        cells = [_cell(results.get(stage), model) for stage, _ in STAGES]
         readme = "yes" if model in README_MODELS else "no"
-        lines.append(f"| {model} | {readme} | {', '.join(tiers)} | " + " | ".join(cells) + f" | {ghcr} |")
-
-    lines += ["", "## Images", "", "| CI stage | Image | Python | torch |", "|---|---|---|---|"]
-    for stage, title in STAGES:
-        env = _load_json(os.path.join(reports_dir, f"{stage}-env.json"))
-        if env:
-            lines.append(f"| {title} | `{env.get('image', '?')}` | {env.get('python', '?')} | {env.get('torch', '?')} |")
+        rec = state["models"].get(model)
+        if rec:
+            cells = [rec["cells"].get(stage, "not run") for stage, _ in STAGES]
+            last_tested = f"[`{rec['sha'][:7]}`]({rec['run_url']}) {rec['date']}"
         else:
-            lines.append(f"| {title} | not run | | |")
+            cells = ["never tested"] * len(STAGES)
+            last_tested = "never"
+        lines.append(f"| {model} | {readme} | {', '.join(tiers)} | " + " | ".join(cells)
+                     + f" | {ghcr} | {last_tested} |")
+
+    lines += ["", "## Images", "", "| CI stage | Image | Python | torch | As of |",
+              "|---|---|---|---|---|"]
+    for stage, title in STAGES:
+        env = state["images"].get(stage)
+        if env:
+            lines.append(f"| {title} | `{env.get('image', '?')}` | {env.get('python', '?')} | "
+                         f"{env.get('torch', '?')} | `{str(env.get('sha', ''))[:7]}` {env.get('date', '')} |")
+        else:
+            lines.append(f"| {title} | not run | | | |")
 
     lines += ["", "## GHCR deployment", ""]
     if publish:
+        result = publish.get("conclusion") or publish.get("status", "unknown")
         lines.append(
-            f"Latest \"Publish Images to GHCR\" run on main: **{publish.get('conclusion') or publish.get('status', 'unknown')}** "
+            f"Latest \"Publish Images to GHCR\" run on main: **{result}** "
             f"for commit `{str(publish.get('head_sha', ''))[:7]}` ([run]({publish.get('url', '')}))."
         )
-        lines.append("")
-        lines.append("| Image | Result |")
-        lines.append("|---|---|")
+        lines += ["", "| Image | Result |", "|---|---|"]
         for tier in TIERS:
             lines.append(f"| table-synthesizers-{tier} | {publish_jobs.get(tier, 'unknown')} |")
     else:
         lines.append("No publish run found.")
 
-    failed = [(m, s, c) for s, _ in STAGES for m, c in sorted(results.get(s, {}).items()) if c.failed]
     lines += ["", "## Failures", ""]
-    if not failed:
+    any_failed = False
+    for model in MODELS:
+        rec = state["models"].get(model) or {}
+        for stage, _ in STAGES:
+            ids = rec.get("failures", {}).get(stage, [])
+            if not ids:
+                continue
+            any_failed = True
+            lines.append(f"- **{model}** ({stage}, `{rec['sha'][:7]}`):")
+            lines += [f"  - `{test_id}`" for test_id in ids[:10]]
+            if len(ids) > 10:
+                lines.append(f"  - and {len(ids) - 10} more")
+    if not any_failed:
         lines.append("None.")
-    for model, stage, counts in failed:
-        lines.append(f"- **{model}** ({stage}):")
-        for test_id in counts.failures[:10]:
-            lines.append(f"  - `{test_id}`")
-        if len(counts.failures) > 10:
-            lines.append(f"  - and {len(counts.failures) - 10} more")
     return "\n".join(lines) + "\n"
+
+
+def render(reports_dir, sha, run_url, scope="full", selected=None, previous=None, date=""):
+    """(markdown, state) for one CI run on top of the previous state."""
+    state = update_state(reports_dir, sha, run_url, scope, selected, previous, date)
+    return render_state(state), state
 
 
 def main() -> None:
@@ -235,13 +271,23 @@ def main() -> None:
     parser.add_argument("reports_dir")
     parser.add_argument("--sha", required=True)
     parser.add_argument("--run-url", required=True)
+    parser.add_argument("--scope", choices=["full", "models"], default="full")
+    parser.add_argument("--models", default="", help="comma-separated models tested (scope models)")
+    parser.add_argument("--date", default=datetime.now(timezone.utc).strftime("%Y-%m-%d"))
+    parser.add_argument("--state", default="docs/model_status.json")
     parser.add_argument("--out", default="docs/MODEL_STATUS.md")
     args = parser.parse_args()
-    text = render(args.reports_dir, args.sha, args.run_url)
+    previous = _load_json(args.state)
+    selected = [m.strip() for m in args.models.split(",") if m.strip()]
+    text, state = render(args.reports_dir, args.sha, args.run_url, args.scope, selected,
+                         previous, args.date)
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open(args.out, "w") as f:
         f.write(text)
-    print(f"Wrote {args.out}")
+    with open(args.state, "w") as f:
+        json.dump(state, f, indent=1, sort_keys=True)
+        f.write("\n")
+    print(f"Wrote {args.out} and {args.state}")
 
 
 if __name__ == "__main__":
