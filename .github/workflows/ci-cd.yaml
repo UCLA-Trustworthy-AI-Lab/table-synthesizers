@@ -332,23 +332,29 @@ jobs:
       actions: read     # read the publish workflow's runs
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main           # rows from earlier runs live in main's docs/model_status.json
+          fetch-depth: 0
       - name: Download test reports
         uses: actions/download-artifact@v4
         with:
           pattern: report-*
-          path: reports
+          path: ${{ runner.temp }}/reports   # outside the checkout: git reset keeps it
           merge-multiple: true
-      - name: Read the latest GHCR publish run
+      - name: Read the latest completed GHCR publish run
         env:
           GH_TOKEN: ${{ github.token }}
+          REPORTS: ${{ runner.temp }}/reports
         run: |
-          mkdir -p reports
+          mkdir -p "$REPORTS"
           python3 - <<'PY'
-          import json, re, subprocess
+          import json, os, re, subprocess
           def gh(*args):
               return json.loads(subprocess.check_output(["gh", *args]))
+          # A pending run has no job results yet, so read the newest completed one.
           runs = gh("run", "list", "--workflow", "publish-images.yaml", "--branch", "main",
-                    "--limit", "1", "--json", "databaseId,headSha,status,conclusion,url")
+                    "--status", "completed", "--limit", "1",
+                    "--json", "databaseId,headSha,status,conclusion,url")
           if runs:
               run = runs[0]
               jobs = gh("run", "view", str(run["databaseId"]), "--json", "jobs")["jobs"]
@@ -359,26 +365,30 @@ jobs:
                       tiers[m.group(1)] = job["conclusion"] or job["status"]
               json.dump({"status": run["status"], "conclusion": run["conclusion"],
                          "head_sha": run["headSha"], "url": run["url"], "jobs": tiers},
-                        open("reports/publish.json", "w"))
+                        open(os.path.join(os.environ["REPORTS"], "publish.json"), "w"))
           PY
-      - name: Write docs/MODEL_STATUS.md
+      - name: Write and commit docs/MODEL_STATUS.md
+        env:
+          REPORTS: ${{ runner.temp }}/reports
         run: |
-          python3 scripts/model_status.py reports --sha "$GITHUB_SHA" \
-            --scope "${{ needs.detect-changes.outputs.scope }}" \
-            --models "${{ needs.detect-changes.outputs.models }}" \
-            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-      - name: Commit the doc
-        run: |
-          if [ -z "$(git status --porcelain -- docs/MODEL_STATUS.md docs/model_status.json)" ]; then
-            echo "No change"; exit 0
-          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/MODEL_STATUS.md docs/model_status.json
-          git commit -m "docs: update MODEL_STATUS.md for ${GITHUB_SHA::7} [skip ci]"
-          # Another merge can land while this job runs; rebase and retry.
+          # Start from main's newest state on every attempt: another run can
+          # commit the doc while this job runs, and a rebase of a generated
+          # file would conflict. Regenerate instead.
           for attempt in 1 2 3; do
-            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            git fetch origin main
+            git reset --hard origin/main
+            python3 scripts/model_status.py "$REPORTS" --sha "$GITHUB_SHA" \
+              --scope "${{ needs.detect-changes.outputs.scope }}" \
+              --models "${{ needs.detect-changes.outputs.models }}" \
+              --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            if [ -z "$(git status --porcelain -- docs/MODEL_STATUS.md docs/model_status.json)" ]; then
+              echo "No change"; exit 0
+            fi
+            git add docs/MODEL_STATUS.md docs/model_status.json
+            git commit -m "docs: update MODEL_STATUS.md for ${GITHUB_SHA::7} [skip ci]"
+            git push origin HEAD:main && exit 0
             sleep $((attempt * 10))
           done
           exit 1
