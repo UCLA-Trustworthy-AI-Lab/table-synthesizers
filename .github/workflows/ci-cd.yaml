@@ -1,7 +1,11 @@
 name: CI/CD Pipeline
 
 # ═══════════════════════════════════════════════════════════
-# AUTO TRIGGERS ONLY – push and pull_request
+# Triggers: push, pull_request, a weekly full run, and manual runs.
+# Test scope (tests/model_map.py): a change tests only the models it
+# touches; a change to shared code (base.py, Dockerfiles, requirements,
+# shared tests) tests every model. The weekly and manual runs test every
+# model, so docs/MODEL_STATUS.md stays current.
 # For manual individual stage runs, use the dedicated workflows:
 #   → Actions > "Unit Tests" (push only)
 #   → Actions > "Integration Tests" (PR only)
@@ -14,10 +18,15 @@ on:
     branches: [ main, master, '*_test' ]
   pull_request:
     branches: [ main, master ]
+  schedule:
+    - cron: '0 6 * * 1'   # Mondays 06:00 UTC: test every model
+  workflow_dispatch:       # manual run: test every model
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Cancel superseded PR runs only. On main each run tests only the models
+  # its change touched, so a cancelled run would leave their rows stale.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # ─────────────────────────────────────────────────────────────
@@ -30,6 +39,9 @@ jobs:
       models_changed: ${{ steps.detect.outputs.models_changed }}
       docker_changed: ${{ steps.detect.outputs.docker_changed }}
       has_model_changes: ${{ steps.detect.outputs.has_model_changes }}
+      scope: ${{ steps.select.outputs.scope }}      # full | models | none
+      models: ${{ steps.select.outputs.models }}    # comma-separated, scope models
+      heavy: ${{ steps.select.outputs.heavy }}      # run the integration/edge/GPU stages
     steps:
       - uses: actions/checkout@v4
         with:
@@ -58,11 +70,20 @@ jobs:
           echo "has_model_changes=$HAS_MODELS" >> $GITHUB_OUTPUT
           echo "docker_changed=$HAS_DOCKER" >> $GITHUB_OUTPUT
           echo "Models changed: $MODELS | Docker changed: $HAS_DOCKER"
+          echo "$CHANGED" > changed-files.txt
+
+      - name: Select the models to test
+        id: select
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            printf 'scope=full\nmodels=\nheavy=true\n' >> "$GITHUB_OUTPUT"
+          else
+            python3 tests/model_map.py < changed-files.txt >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
 
   # ─────────────────────────────────────────────────────────────
-  # 2. Unit tests
-  #    push   → changed models only
-  #    PR     → full suite
+  # 2. Unit tests (every event; scope from detect-changes)
   # ─────────────────────────────────────────────────────────────
   unit-tests:
     name: Unit Tests
@@ -71,9 +92,10 @@ jobs:
     permissions:
       contents: read
       packages: read
-    if: |
-      github.event_name == 'pull_request' || github.ref == 'refs/heads/main' ||
-      (github.event_name == 'push' && needs.detect-changes.outputs.has_model_changes == 'true')
+    if: needs.detect-changes.outputs.scope != 'none'
+    env:
+      # scope "models": run only the tests of the changed models (tests/conftest.py)
+      PYTEST_SELECT: ${{ needs.detect-changes.outputs.scope == 'models' && format('--models {0}', needs.detect-changes.outputs.models) || '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Log in to GHCR
@@ -92,15 +114,7 @@ jobs:
           if [ "${{ needs.detect-changes.outputs.docker_changed }}" = "true" ] || ! docker pull "$IMAGE"; then
             docker buildx build -f docker/Dockerfile.base -t "$IMAGE" --load .
           fi
-      - name: Run targeted unit tests in Docker (push)
-        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
-        run: |
-          docker run --rm -v ${{ github.workspace }}:/app -w /app \
-            -e CHANGED_MODELS="${{ needs.detect-changes.outputs.models_changed }}" \
-            "$IMAGE" \
-            bash -c "python tests/run_changed_models.py"
-      - name: Run full unit tests in Docker (PR and main)
-        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+      - name: Run unit tests in Docker
         run: |
           docker run --rm -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
             bash -c "pytest tests/unit/ \
@@ -109,7 +123,7 @@ jobs:
               --ignore-glob='**/test_great.py' \
               --ignore-glob='**/test_nflow.py' \
               --ignore-glob='**/test_smote.py' \
-              --junitxml=reports/unit.xml -v --tb=short"
+              $PYTEST_SELECT --junitxml=reports/unit.xml -v --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
       - name: Record image versions (unit)
         if: ${{ !cancelled() }}
         run: |
@@ -138,7 +152,9 @@ jobs:
       contents: read
       packages: read
     # Also on main: docs/MODEL_STATUS.md reports every stage.
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    if: needs.detect-changes.outputs.heavy == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+    env:
+      PYTEST_SELECT: ${{ needs.detect-changes.outputs.scope == 'models' && format('--models {0}', needs.detect-changes.outputs.models) || '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Setup Sandbox Datasets
@@ -165,7 +181,7 @@ jobs:
             bash -c "pytest tests/integration/ \
               --ignore-glob='**/test_edge_cases.py' \
               --ignore-glob='**/test_aim_integration.py' \
-              --junitxml=reports/integration.xml -v --tb=short"
+              $PYTEST_SELECT --junitxml=reports/integration.xml -v --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
       - name: Record image versions (integration)
         if: ${{ !cancelled() }}
         run: |
@@ -194,7 +210,9 @@ jobs:
       contents: read
       packages: read
     # Also on main: docs/MODEL_STATUS.md reports every stage.
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    if: needs.detect-changes.outputs.heavy == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+    env:
+      PYTEST_SELECT: ${{ needs.detect-changes.outputs.scope == 'models' && format('--models {0}', needs.detect-changes.outputs.models) || '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Setup Sandbox Datasets
@@ -218,7 +236,7 @@ jobs:
       - name: Run edge case tests in Docker
         run: |
           docker run --rm -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
-            bash -c "pytest tests/integration/test_edge_cases.py --junitxml=reports/edge.xml -v --tb=short"
+            bash -c "pytest tests/integration/test_edge_cases.py $PYTEST_SELECT --junitxml=reports/edge.xml -v --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
       - name: Record image versions (edge cases)
         if: ${{ !cancelled() }}
         run: |
@@ -247,7 +265,9 @@ jobs:
       contents: read
       packages: read
     # Also on main: docs/MODEL_STATUS.md reports every stage.
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    if: needs.detect-changes.outputs.heavy == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+    env:
+      PYTEST_SELECT: ${{ needs.detect-changes.outputs.scope == 'models' && format('--models {0}', needs.detect-changes.outputs.models) || '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Setup Sandbox Datasets
@@ -277,7 +297,7 @@ jobs:
               --ignore-glob='**/test_great.py' \
               --ignore-glob='**/test_nflow.py' \
               --ignore-glob='**/test_smote.py' \
-              --junitxml=reports/gpu.xml -v --tb=short"
+              $PYTEST_SELECT --junitxml=reports/gpu.xml -v --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
       - name: Record image versions (GPU)
         if: ${{ !cancelled() }}
         run: |
@@ -302,9 +322,10 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   model-status:
     name: Update Model Status Doc
-    needs: [unit-tests, integration-tests, edge-case-tests, gpu-tests]
-    # Run when stages fail too, so the doc shows the failures.
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: [detect-changes, unit-tests, integration-tests, edge-case-tests, gpu-tests]
+    # Run when stages fail too, so the doc shows the failures. Only the rows
+    # of the tested models change (docs/model_status.json keeps the others).
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.detect-changes.outputs.heavy == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write   # commit docs/MODEL_STATUS.md
@@ -343,15 +364,17 @@ jobs:
       - name: Write docs/MODEL_STATUS.md
         run: |
           python3 scripts/model_status.py reports --sha "$GITHUB_SHA" \
+            --scope "${{ needs.detect-changes.outputs.scope }}" \
+            --models "${{ needs.detect-changes.outputs.models }}" \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - name: Commit the doc
         run: |
-          if [ -z "$(git status --porcelain -- docs/MODEL_STATUS.md)" ]; then
+          if [ -z "$(git status --porcelain -- docs/MODEL_STATUS.md docs/model_status.json)" ]; then
             echo "No change"; exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/MODEL_STATUS.md
+          git add docs/MODEL_STATUS.md docs/model_status.json
           git commit -m "docs: update MODEL_STATUS.md for ${GITHUB_SHA::7} [skip ci]"
           # Another merge can land while this job runs; rebase and retry.
           for attempt in 1 2 3; do

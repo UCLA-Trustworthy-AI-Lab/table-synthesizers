@@ -79,7 +79,7 @@ def test_render_lists_every_model_and_marks_missing_stages(tmp_path):
     publish = {"conclusion": "failure", "head_sha": "abc1234def", "url": "https://example/run/1",
                "jobs": {"base": "failure", "gpu": "success", "synthcity": "skipped"}}
     (tmp_path / "publish.json").write_text(json.dumps(publish))
-    text = model_status.render(str(tmp_path), sha="0123456789abcdef", run_url="https://example/ci/2")
+    text, _ = model_status.render(str(tmp_path), sha="0123456789abcdef", run_url="https://example/ci/2")
 
     for model in model_status.MODELS:
         assert f"| {model} |" in text, model
@@ -94,7 +94,43 @@ def test_render_lists_every_model_and_marks_missing_stages(tmp_path):
 
 def test_models_excluded_from_ci_say_so(tmp_path):
     _write_junit(tmp_path / "unit.xml", [_case("tests.unit.test_aim", "test_a")])
-    text = model_status.render(str(tmp_path), sha="0" * 40, run_url="https://example/ci/2")
+    text, _ = model_status.render(str(tmp_path), sha="0" * 40, run_url="https://example/ci/2")
     smote_row = next(line for line in text.splitlines() if line.startswith("| SMOTE |"))
     assert "excluded from CI" in smote_row
     assert "not run" in smote_row      # stages that did not run stay "not run"
+
+
+def _row(text, model):
+    return next(line for line in text.splitlines() if line.startswith(f"| {model} |"))
+
+
+def test_models_scope_updates_only_tested_rows(tmp_path):
+    first = tmp_path / "run1"
+    first.mkdir()
+    _write_junit(first / "unit.xml", [
+        _case("tests.unit.test_aim", "test_a"),
+        _case("tests.unit.test_ctgan", "test_c", "fail"),
+    ])
+    _, state = model_status.render(str(first), sha="a" * 40, run_url="https://example/ci/1",
+                                   scope="full", date="2026-12-01")
+
+    second = tmp_path / "run2"
+    second.mkdir()
+    _write_junit(second / "unit.xml", [_case("tests.unit.test_ctgan", "test_c")])
+    text, state2 = model_status.render(str(second), sha="b" * 40, run_url="https://example/ci/2",
+                                       scope="models", selected=["CTGAN"], previous=state,
+                                       date="2026-12-05")
+
+    ctgan = _row(text, "CTGAN")
+    assert "pass 1" in ctgan and "bbbbbbb" in ctgan and "2026-12-05" in ctgan
+    aim = _row(text, "AIM")                      # not tested in run 2: kept from run 1
+    assert "pass 1" in aim and "aaaaaaa" in aim and "2026-12-01" in aim
+    assert "tests.unit.test_ctgan::test_c" not in text   # the old failure is gone
+    assert state2["models"]["AIM"]["sha"] == "a" * 40
+
+
+def test_model_never_tested_says_so(tmp_path):
+    _write_junit(tmp_path / "unit.xml", [_case("tests.unit.test_aim", "test_a")])
+    text, _ = model_status.render(str(tmp_path), sha="c" * 40, run_url="https://example/ci/3",
+                                  scope="models", selected=["AIM"], previous=None, date="2026-12-06")
+    assert "never tested" in _row(text, "CTGAN")
