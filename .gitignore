@@ -319,6 +319,7 @@ docker/docker-compose.yml
 docs/*.md
 !docs/CLAUDE.md
 !docs/README.md
+!docs/MODEL_STATUS.md
 
 # Extra config presets
 !config/default_*.json
