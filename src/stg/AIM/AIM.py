@@ -15,8 +15,10 @@ The algorithm:
   5. Samples synthetic data from the final graphical model
 
 Dependencies:
-  - smartnoise-synth (pip install smartnoise-synth)
-  - private-pgm / mbi (pip install git+https://github.com/ryan112358/private-pgm.git@01f02f17)
+  - smartnoise-synth, which brings mbi (private-pgm) from PyPI:
+      uv pip install -r requirements-aim.txt --override requirements-aim-overrides.txt
+    The override drops pac-synth, which AIM does not use and which has no
+    Linux aarch64 wheel. On x86_64, `pip install smartnoise-synth` also works.
 """
 
 from __future__ import annotations
@@ -75,10 +77,10 @@ class AIM(BaseSynthesizer):
     ):
         if not AIM_AVAILABLE:
             raise ImportError(
-                "AIM requires smartnoise-synth and private-pgm. Install with:\n"
-                "  pip install smartnoise-synth\n"
-                "  pip install git+https://github.com/ryan112358/private-pgm.git"
-                "@01f02f17eba440f4e76c1d06fa5ee9eed0bd2bca"
+                "AIM requires smartnoise-synth. Install with:\n"
+                "  uv pip install -r requirements-aim.txt "
+                "--override requirements-aim-overrides.txt\n"
+                "On x86_64, `pip install smartnoise-synth` also works."
             )
 
         super().__init__(

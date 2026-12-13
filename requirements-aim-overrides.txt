@@ -1,0 +1,7 @@
+# uv override file for requirements-aim.txt.
+#
+# smartnoise-synth requires pac-synth, but AIM does not use it (it backs the
+# separate "pacsynth" synthesizer). pac-synth 0.0.8 has no Linux aarch64
+# wheel, and its sdist fails to build, so a plain install fails on the DGX
+# Spark. A marker that is never true removes it from the resolution.
+pac-synth ; python_version < "0"

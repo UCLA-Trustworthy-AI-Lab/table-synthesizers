@@ -8,10 +8,10 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../.
 from stg.tableSynthesizer import TableSynthesizer
 from test_data.data_info import load_and_process_data
 
-# Check if AIM is available
+# Check if AIM is available. AIM is always registered in DEFAULT_MODELS, so
+# check its backend (smartnoise-synth), as tests/unit/test_aim.py does.
 try:
-    from stg.tableSynthesizer import DEFAULT_MODELS
-    AIM_AVAILABLE = 'AIM' in DEFAULT_MODELS
+    from stg.AIM.AIM import AIM_AVAILABLE
 except ImportError:
     AIM_AVAILABLE = False
 
