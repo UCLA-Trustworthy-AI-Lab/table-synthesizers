@@ -51,7 +51,7 @@ jobs:
           MODELS=$(echo "$CHANGED" | grep '^src/stg/' | cut -d'/' -f3 | sort -u | tr '\n' ',' | sed 's/,$//')
           HAS_MODELS=$([ -n "$MODELS" ] && echo "true" || echo "false")
 
-          DOCKER_CHANGED=$(echo "$CHANGED" | grep -E '^(docker/|requirements|\.dockerignore)' | wc -l)
+          DOCKER_CHANGED=$(echo "$CHANGED" | grep -E '^(docker/|requirements|\.dockerignore|setup\.cfg|pyproject\.toml)' | wc -l)
           HAS_DOCKER=$([ "$DOCKER_CHANGED" -gt "0" ] && echo "true" || echo "false")
 
           echo "models_changed=$MODELS" >> $GITHUB_OUTPUT
@@ -83,21 +83,26 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Pull or build base image
+        # Build when this change touches the image inputs; otherwise reuse
+        # main's published image. Without the check, a PR that changes
+        # dependencies would run its tests on main's image.
         run: |
-          docker pull ghcr.io/ohsono/table-synthesizers-base:latest || \
-          docker buildx build -f docker/Dockerfile.base \
-            -t ghcr.io/ohsono/table-synthesizers-base:latest --load .
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/table-synthesizers-base:latest"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          if [ "${{ needs.detect-changes.outputs.docker_changed }}" = "true" ] || ! docker pull "$IMAGE"; then
+            docker buildx build -f docker/Dockerfile.base -t "$IMAGE" --load .
+          fi
       - name: Run targeted unit tests in Docker (push)
         if: github.event_name == 'push'
         run: |
           docker run --rm -v ${{ github.workspace }}:/app -w /app \
             -e CHANGED_MODELS="${{ needs.detect-changes.outputs.models_changed }}" \
-            ghcr.io/ohsono/table-synthesizers-base:latest \
+            "$IMAGE" \
             bash -c "python tests/run_changed_models.py"
       - name: Run full unit tests in Docker (PR)
         if: github.event_name == 'pull_request'
         run: |
-          docker run --rm -v ${{ github.workspace }}:/app -w /app ghcr.io/ohsono/table-synthesizers-base:latest \
+          docker run --rm -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
             bash -c "pytest tests/unit/ \
               --ignore-glob='**/test_arf.py' \
               --ignore-glob='**/test_bayesian_network.py' \
@@ -111,7 +116,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   integration-tests:
     name: Integration Tests
-    needs: unit-tests
+    needs: [detect-changes, unit-tests]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -128,13 +133,18 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Pull or build base image
+        # Build when this change touches the image inputs; otherwise reuse
+        # main's published image. Without the check, a PR that changes
+        # dependencies would run its tests on main's image.
         run: |
-          docker pull ghcr.io/ohsono/table-synthesizers-base:latest || \
-          docker buildx build -f docker/Dockerfile.base \
-            -t ghcr.io/ohsono/table-synthesizers-base:latest --load .
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/table-synthesizers-base:latest"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          if [ "${{ needs.detect-changes.outputs.docker_changed }}" = "true" ] || ! docker pull "$IMAGE"; then
+            docker buildx build -f docker/Dockerfile.base -t "$IMAGE" --load .
+          fi
       - name: Run integration tests in Docker
         run: |
-          docker run --rm -v ${{ github.workspace }}:/app -w /app ghcr.io/ohsono/table-synthesizers-base:latest \
+          docker run --rm -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
             bash -c "pytest tests/integration/ \
               --ignore-glob='**/test_edge_cases.py' \
               --ignore-glob='**/test_aim_integration.py' \
@@ -145,7 +155,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   edge-case-tests:
     name: Edge Case Tests
-    needs: integration-tests
+    needs: [detect-changes, integration-tests]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -162,13 +172,18 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Pull or build base image
+        # Build when this change touches the image inputs; otherwise reuse
+        # main's published image. Without the check, a PR that changes
+        # dependencies would run its tests on main's image.
         run: |
-          docker pull ghcr.io/ohsono/table-synthesizers-base:latest || \
-          docker buildx build -f docker/Dockerfile.base \
-            -t ghcr.io/ohsono/table-synthesizers-base:latest --load .
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/table-synthesizers-base:latest"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          if [ "${{ needs.detect-changes.outputs.docker_changed }}" = "true" ] || ! docker pull "$IMAGE"; then
+            docker buildx build -f docker/Dockerfile.base -t "$IMAGE" --load .
+          fi
       - name: Run edge case tests in Docker
         run: |
-          docker run --rm -v ${{ github.workspace }}:/app -w /app ghcr.io/ohsono/table-synthesizers-base:latest \
+          docker run --rm -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
             bash -c "pytest tests/integration/test_edge_cases.py -v --tb=short"
 
   # ─────────────────────────────────────────────────────────────
@@ -176,7 +191,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   gpu-tests:
     name: GPU Tests (CPU Fallback)
-    needs: unit-tests
+    needs: [detect-changes, unit-tests]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -193,13 +208,18 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Pull or build GPU image
+        # Build when this change touches the image inputs; otherwise reuse
+        # main's published image. Without the check, a PR that changes
+        # dependencies would run its tests on main's image.
         run: |
-          docker pull ghcr.io/ohsono/table-synthesizers-gpu:latest || \
-          docker buildx build -f docker/Dockerfile.gpu \
-            -t ghcr.io/ohsono/table-synthesizers-gpu:latest --load .
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/table-synthesizers-gpu:latest"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          if [ "${{ needs.detect-changes.outputs.docker_changed }}" = "true" ] || ! docker pull "$IMAGE"; then
+            docker buildx build -f docker/Dockerfile.gpu -t "$IMAGE" --load .
+          fi
       - name: Run GPU tests in Docker (CPU Fallback)
         run: |
-          docker run --rm -v ${{ github.workspace }}:/app -w /app ghcr.io/ohsono/table-synthesizers-gpu:latest \
+          docker run --rm -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
             bash -c "pytest tests/ -m 'not synthcity' \
               --ignore-glob='**/test_arf.py' \
               --ignore-glob='**/test_bayesian_network.py' \
