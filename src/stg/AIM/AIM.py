@@ -124,39 +124,45 @@ class AIM(BaseSynthesizer):
             return
 
         self.start_threading()
-        st = time.time()
-        logger.info("Training AIM model (epsilon=%.2f)...", self.epsilon)
+        try:
+            st = time.time()
+            logger.info("Training AIM model (epsilon=%.2f)...", self.epsilon)
 
-        self.stored_data = train_data.copy()
-        self._column_names = list(train_data.columns)
-        self._dtypes = {col: train_data[col].dtype for col in train_data.columns}
+            self.stored_data = train_data.copy()
+            self._column_names = list(train_data.columns)
+            self._dtypes = {col: train_data[col].dtype for col in train_data.columns}
 
-        # Create SmartNoise AIM synthesizer
-        self._aim_synth = SNSynthesizer.create(
-            "aim",
-            epsilon=self.epsilon,
-            delta=self.delta,
-            max_model_size=self.max_model_size,
-            degree=self.degree,
-            num_marginals=self.num_marginals,
-            max_cells=self.max_cells,
-            rounds=self.rounds,
-            verbose=False,
-        )
+            # Create SmartNoise AIM synthesizer
+            self._aim_synth = SNSynthesizer.create(
+                "aim",
+                epsilon=self.epsilon,
+                delta=self.delta,
+                max_model_size=self.max_model_size,
+                degree=self.degree,
+                num_marginals=self.num_marginals,
+                max_cells=self.max_cells,
+                rounds=self.rounds,
+                verbose=False,
+            )
 
-        # Fit on the DataFrame
-        # preprocessor_eps allocates part of the privacy budget for data
-        # preprocessing (discretization). 0.0 means no DP preprocessing.
-        self._aim_synth.fit(
-            train_data,
-            preprocessor_eps=self.preprocessor_eps,
-        )
+            # Fit on the DataFrame
+            # preprocessor_eps allocates part of the privacy budget for data
+            # preprocessing (discretization). 0.0 means no DP preprocessing.
+            self._aim_synth.fit(
+                train_data,
+                preprocessor_eps=self.preprocessor_eps,
+            )
 
-        self.model = self._aim_synth  # for checkpoint compat
-        self.model_loaded = True
+            self.model = self._aim_synth  # for checkpoint compat
+            self.model_loaded = True
 
-        logger.info("AIM training completed in %.2fs", time.time() - st)
-        self.stop_threading()
+            logger.info("AIM training completed in %.2fs", time.time() - st)
+        finally:
+            # Must run on failure too: start_threading() starts a non-daemon
+            # timer that reschedules itself, so a skipped stop_threading()
+            # keeps the process alive after train() raises (as in
+            # BaseSynthesizer.train).
+            self.stop_threading()
 
     def _train(self, train_dataloader):
         """Handle DataLoader input by converting to DataFrame first."""

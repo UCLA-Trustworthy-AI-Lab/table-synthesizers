@@ -111,3 +111,34 @@ def test_aim_large_sample(sample_categorical_data):
     model.fit(sample_categorical_data)
     samples = model.sample(200, return_dataframe=True)
     assert len(samples) == 200
+
+
+@pytest.mark.skipif(not AIM_AVAILABLE, reason="smartnoise-synth / private-pgm not installed")
+def test_aim_train_failure_stops_progress_timer(monkeypatch):
+    """A failed fit must cancel the progress timer.
+
+    start_threading() starts a non-daemon threading.Timer that reschedules
+    itself. If train() raises before stop_threading(), the timer keeps the
+    process alive after the work ends (pytest finishes but never exits).
+    """
+    import sys
+
+    # `import stg.AIM.AIM` gives the AIM class (stg.AIM exports it), not the module.
+    aim_module = sys.modules["stg.AIM.AIM"]
+
+    class _FailingSynth:
+        @staticmethod
+        def create(*args, **kwargs):
+            raise RuntimeError("backend failed")
+
+    monkeypatch.setattr(aim_module, "SNSynthesizer", _FailingSynth)
+    model = AIM(epsilon=1.0, epochs=1, checkpoint_interval_seconds=30)
+    df = pd.DataFrame({"a": [0, 1, 2, 1], "b": [1, 0, 1, 0]})
+
+    with pytest.raises(RuntimeError, match="backend failed"):
+        model.train(df)
+
+    timer = getattr(model, "timer", None)
+    assert timer is not None, "start_threading() did not start a timer"
+    timer.join(timeout=1)
+    assert not timer.is_alive(), "progress timer still running after a failed fit"
