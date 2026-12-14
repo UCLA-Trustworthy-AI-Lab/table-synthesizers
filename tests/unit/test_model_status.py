@@ -134,3 +134,53 @@ def test_model_never_tested_says_so(tmp_path):
     text, _ = model_status.render(str(tmp_path), sha="c" * 40, run_url="https://example/ci/3",
                                   scope="models", selected=["AIM"], previous=None, date="2026-12-06")
     assert "never tested" in _row(text, "CTGAN")
+
+
+def _unit_cases(module, passed, skipped, failed=0):
+    return ([_case(f"tests.unit.{module}", f"test_p{i}") for i in range(passed)]
+            + [_case(f"tests.unit.{module}", f"test_s{i}", "skip") for i in range(skipped)]
+            + [_case(f"tests.unit.{module}", f"test_f{i}", "fail") for i in range(failed)])
+
+
+def test_mostly_skipped_cells_say_so(tmp_path):
+    """A stage with more skipped than passed tests must not read as a plain pass."""
+    _write_junit(tmp_path / "unit.xml",
+                 _unit_cases("test_cllm", 1, 20)          # mostly skipped
+                 + _unit_cases("test_tabpfgen", 3, 1)     # mostly ran
+                 + _unit_cases("test_ctgan", 2, 2)        # equal: not "mostly"
+                 + _unit_cases("test_tvae", 1, 10, failed=1))  # a failure wins
+    text, _ = model_status.render(str(tmp_path), sha="0" * 40, run_url="https://example/ci/2")
+    assert "mostly skipped: pass 1, 20 skipped" in _row(text, "CLLM")
+    assert "| pass 3, 1 skipped |" in _row(text, "TabPFGen")
+    assert "| pass 2, 2 skipped |" in _row(text, "CTGAN")
+    assert "FAIL 1 of 2, 10 skipped" in _row(text, "TVAE")
+
+
+def test_skipped_section_lists_mostly_and_fully_skipped_stages(tmp_path):
+    _write_junit(tmp_path / "unit.xml",
+                 _unit_cases("test_cllm", 1, 20) + _unit_cases("test_aim", 0, 3)
+                 + _unit_cases("test_tabpfgen", 3, 1))
+    text, _ = model_status.render(str(tmp_path), sha="0" * 40, run_url="https://example/ci/2")
+    section = text.split("## Mostly skipped", 1)[1].split("\n## ", 1)[0]
+    assert "**CLLM** (unit): mostly skipped: pass 1, 20 skipped" in section
+    assert "**AIM** (unit): skipped" in section
+    assert "TabPFGen" not in section
+
+
+def test_skipped_section_says_none_when_nothing_is_skipped(tmp_path):
+    _write_junit(tmp_path / "unit.xml", _unit_cases("test_tabpfgen", 3, 1))
+    text, _ = model_status.render(str(tmp_path), sha="0" * 40, run_url="https://example/ci/2")
+    section = text.split("## Mostly skipped", 1)[1].split("\n## ", 1)[0]
+    assert section.strip().endswith("None.")
+
+
+def test_cells_stored_before_the_label_get_it_when_rendered():
+    """docs/model_status.json keeps cells as text; rows written before this rule still get the label."""
+    cells = {"unit": "pass 1, 20 skipped", "gpu": "pass 32, 4 skipped", "integration": "no tests"}
+    state = {"models": {"CLLM": {"cells": cells, "failures": {}, "sha": "a" * 40,
+                                 "run_url": "https://example/ci/1", "date": "2026-12-14"}},
+             "images": {}, "last_run": {}}
+    text = model_status.render_state(state)
+    assert "mostly skipped: pass 1, 20 skipped" in _row(text, "CLLM")
+    assert "| pass 32, 4 skipped |" in _row(text, "CLLM")
+    assert "**CLLM** (unit): mostly skipped: pass 1, 20 skipped" in text

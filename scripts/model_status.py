@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 from collections import defaultdict
@@ -117,6 +118,25 @@ def collect(reports_dir: str) -> Dict[str, Dict[str, Counts]]:
     return results
 
 
+MOSTLY_SKIPPED = "mostly skipped"
+
+
+_PASS_SKIP = re.compile(r"^pass (\d+), (\d+) skipped$")
+
+
+def _label(cell: str) -> str:
+    """Add the "mostly skipped" label to a cell stored before the label existed."""
+    m = _PASS_SKIP.match(cell)
+    if m and int(m.group(2)) > int(m.group(1)):
+        return f"{MOSTLY_SKIPPED}: {cell}"
+    return cell
+
+
+def _skipped_cell(cell: str) -> bool:
+    """True for a cell whose tests were all skipped or mostly skipped."""
+    return cell == "skipped" or cell.startswith(MOSTLY_SKIPPED)
+
+
 def _cell(stage_results: Optional[Dict[str, Counts]], model: str) -> str:
     if stage_results is None:
         return "not run"
@@ -132,6 +152,9 @@ def _cell(stage_results: Optional[Dict[str, Counts]], model: str) -> str:
         text = "skipped"
     if counts.skipped and ran:
         text += f", {counts.skipped} skipped"
+    if not counts.failed and counts.skipped > counts.passed and ran:
+        # More skipped than run: do not let it read as a plain pass.
+        text = f"{MOSTLY_SKIPPED}: {text}"
     return text
 
 
@@ -195,7 +218,8 @@ def render_state(state):
         "",
         "Each test cell shows the tests for that model in one CI stage: "
         "`pass N`, `FAIL F of N`, `skipped` (all tests skipped, usually because "
-        "an optional dependency is missing), `no tests`, `excluded from CI` "
+        "an optional dependency is missing), `mostly skipped` (no failures, but more "
+        "tests skipped than passed), `no tests`, `excluded from CI` "
         "(CI skips the model's test files), or `not run` (the stage did not run). "
         "LTM_VAE has no code on main.",
         "",
@@ -211,7 +235,7 @@ def render_state(state):
         readme = "yes" if model in README_MODELS else "no"
         rec = state["models"].get(model)
         if rec:
-            cells = [rec["cells"].get(stage, "not run") for stage, _ in STAGES]
+            cells = [_label(rec["cells"].get(stage, "not run")) for stage, _ in STAGES]
             last_tested = f"[`{rec['sha'][:7]}`]({rec['run_url']}) {rec['date']}"
         else:
             cells = ["never tested"] * len(STAGES)
@@ -241,6 +265,20 @@ def render_state(state):
             lines.append(f"| table-synthesizers-{tier} | {publish_jobs.get(tier, 'unknown')} |")
     else:
         lines.append("No publish run found.")
+
+    lines += ["", "## Mostly skipped", "",
+              "Stages where all or most tests of a model were skipped. These are not "
+              "failures, but CI did not really test the model there.", ""]
+    any_skipped = False
+    for model in MODELS:
+        rec = state["models"].get(model) or {}
+        for stage, _ in STAGES:
+            cell = _label(rec.get("cells", {}).get(stage, ""))
+            if _skipped_cell(cell):
+                any_skipped = True
+                lines.append(f"- **{model}** ({stage}): {cell}")
+    if not any_skipped:
+        lines.append("None.")
 
     lines += ["", "## Failures", ""]
     any_failed = False
