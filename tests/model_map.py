@@ -61,6 +61,7 @@ MODULE_MODEL = {
     "test_env_check": TOOLING,
     "test_model_map": TOOLING,
     "test_model_status": TOOLING,
+    "test_ruleset": TOOLING,
 }
 
 # Changes to these paths affect every model, so CI tests everything.
@@ -106,8 +107,8 @@ def _model_for_file(path: str) -> Tuple[bool, Optional[str]]:
         module = parts[-1].removesuffix(".py")
         model = model_for_module(module)
         return (model is None, model)        # shared test code: test everything
-    if parts[0] == "scripts":
-        return (False, TOOLING)
+    if parts[0] == "scripts" or path.startswith(".github/rulesets/"):
+        return (False, TOOLING)              # tests/unit/test_ruleset.py checks rulesets
     if path.startswith(_FULL_PREFIXES):
         return (True, None)
     return (False, None)                     # docs, other workflows
