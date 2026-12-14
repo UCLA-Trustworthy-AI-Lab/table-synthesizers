@@ -12,8 +12,10 @@ def test_great_initialization():
     assert model.model is None
 
 @pytest.mark.skipif(not SYNTHCITY_AVAILABLE, reason="synthcity not installed")
-def test_great_fit_and_sample(sample_data):
-    model = GREATSynthesizer()
+def test_great_fit_and_sample(sample_data, tmp_path):
+    # The default n_iter=100 takes about 30 minutes on a 4-CPU CI runner;
+    # 20 is about the least that gives parseable rows.
+    model = GREATSynthesizer(n_iter=20, experiment_dir=str(tmp_path))
     model.fit(sample_data)
     samples = model.sample(10, return_dataframe=True)
     assert len(samples) == 10

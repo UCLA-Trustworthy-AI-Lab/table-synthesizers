@@ -112,3 +112,18 @@ def test_manual_outputs(text, expected):
 def test_manual_outputs_rejects_unknown_names():
     with pytest.raises(ValueError, match="CTGANN"):
         model_map.manual_outputs("CTGANN")
+
+
+@pytest.mark.parametrize(
+    "scope,models,heavy,expected",
+    [
+        ("full", "", "true", "synthcity=ARF,NFlow,BayesianNetwork,GREAT"),
+        ("models", "CTGAN,GREAT,ARF", "true", "synthcity=ARF,GREAT"),
+        ("models", "CTGAN", "true", "synthcity="),
+        ("models", "tooling", "false", "synthcity="),
+        ("full", "", "false", "synthcity="),
+        ("none", "", "false", "synthcity="),
+    ],
+)
+def test_group_output_selects_the_models_of_one_group(scope, models, heavy, expected):
+    assert model_map.group_output("synthcity", scope, models, heavy) == expected

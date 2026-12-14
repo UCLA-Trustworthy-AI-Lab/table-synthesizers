@@ -184,3 +184,23 @@ def test_cells_stored_before_the_label_get_it_when_rendered():
     assert "mostly skipped: pass 1, 20 skipped" in _row(text, "CLLM")
     assert "| pass 32, 4 skipped |" in _row(text, "CLLM")
     assert "**CLLM** (unit): mostly skipped: pass 1, 20 skipped" in text
+
+
+def test_synthcity_stage_has_its_own_column(tmp_path):
+    _write_junit(tmp_path / "synthcity.xml", [
+        _case("tests.unit.test_great", "test_great_initialization"),
+        _case("tests.integration.test_edge_cases.TestTiny", "test_fit[ARF]"),
+        _case("tests.integration.test_edge_cases.TestTiny", "test_fit[GREAT]", "skip"),
+    ])
+    _write_junit(tmp_path / "edge.xml", [
+        _case("tests.integration.test_edge_cases.TestTiny", "test_fit[CTGAN]"),
+    ])
+    state = model_status.update_state(str(tmp_path), "abc1234", "u")
+    cells = {m: state["models"][m]["cells"] for m in ("GREAT", "ARF", "CTGAN", "SMOTE")}
+    assert cells["GREAT"]["synthcity"] == "pass 1, 1 skipped"
+    assert cells["ARF"]["synthcity"] == "pass 1"
+    assert cells["CTGAN"]["synthcity"] == "n/a"
+    # The base image has no synthcity, so its stages point to the synthcity column.
+    assert cells["ARF"]["edge"] == "see synthcity image"
+    assert cells["SMOTE"]["edge"] == "excluded from CI"
+    assert "Synthcity image" in model_status.render_state(state)

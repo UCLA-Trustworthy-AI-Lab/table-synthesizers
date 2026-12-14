@@ -103,7 +103,7 @@ pytestmark = pytest.mark.edge_case
 # not sample quality, so a few training iterations are enough. Each model runs
 # against every edge-case data shape, so default training lengths multiply.
 _FAST_CI_CONFIG = {
-    "GREAT": {"n_iter": 1},   # default 100 LLM epochs is too slow for CI
+    "GREAT": {"n_iter": 20},  # fewer epochs give too few parseable rows (see SLOW_ON_CPU)
     "NFlow": {"n_iter": 5},   # default 1000 flow iterations is too slow for CI
     "CTGAN": {"epochs": 5},       # default 300
     "PATECTGAN": {"epochs": 5},   # default 300; about 110 s per test on 4 CPUs
@@ -137,6 +137,19 @@ def _assert_basic(result: pd.DataFrame, expected_cols: set, n: int = N_SAMPLES):
     )
 
 
+# Models whose edge tests take too long on a CPU runner. One GREAT fit and
+# sample needs about 8 minutes on 4 CPUs (n_iter=20), and GREAT has 19 edge
+# tests. Set STG_SLOW_TESTS=1 to run them.
+SLOW_ON_CPU = {"GREAT"}
+
+
+def _slow_marks(model):
+    """Skip mark for a model in SLOW_ON_CPU, unless STG_SLOW_TESTS=1."""
+    if model in SLOW_ON_CPU and os.environ.get("STG_SLOW_TESTS") != "1":
+        return [pytest.mark.skip(reason=f"{model} edge tests are too slow on CPU; set STG_SLOW_TESTS=1")]
+    return []
+
+
 def _models_for(models=None):
     """Return a list of model names filtered by availability."""
     models = models or EDGE_CASE_MODELS
@@ -155,7 +168,7 @@ def _parametrize_all():
     for m in _models_for(EDGE_CASE_MODELS):
         params.append(pytest.param(m, marks=pytest.mark.edge_core))
     for m in _models_for(SYNTHCITY_MODELS):
-        params.append(pytest.param(m, marks=pytest.mark.edge_synthcity))
+        params.append(pytest.param(m, marks=[pytest.mark.edge_synthcity, *_slow_marks(m)]))
     for m in _models_for(GPU_MODELS):
         params.append(pytest.param(m, marks=pytest.mark.edge_gpu))
     return params
