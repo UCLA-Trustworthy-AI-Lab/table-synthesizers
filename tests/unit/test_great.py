@@ -18,3 +18,16 @@ def test_great_fit_and_sample(sample_data):
     samples = model.sample(10, return_dataframe=True)
     assert len(samples) == 10
     assert samples.shape[1] == sample_data.shape[1]
+
+
+@pytest.mark.skipif(not SYNTHCITY_AVAILABLE, reason="synthcity not installed")
+def test_great_accepts_torch_device_from_synthcity():
+    """synthcity gives be_great a torch.device; be_great>=0.0.14 calls .startswith on it (#47)."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    from be_great.great import GReaT
+
+    GREATSynthesizer()  # applies the be_great patches
+    fake = SimpleNamespace(device=None, model=MagicMock())
+    resolved = GReaT._resolve_device(fake, torch.device("cpu"))
+    assert resolved == torch.device("cpu")

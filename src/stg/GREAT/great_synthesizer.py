@@ -77,6 +77,32 @@ def _patch_great_trainer():
         pass  # If patching fails, let the original error surface
 
 
+def _patch_great_device():
+    """Let be_great accept the torch.device that synthcity gives it.
+
+    synthcity 0.2.12 stores the device as a ``torch.device`` and passes it to
+    ``be_great.GReaT.sample``. be_great 0.0.14 added ``_resolve_device``, which
+    calls ``device.startswith`` and so fails on a ``torch.device``. Convert the
+    device to a string before the original method runs.
+    """
+    try:
+        import be_great.great as _great_module
+    except Exception:
+        return
+    GReaT = _great_module.GReaT
+    original = getattr(GReaT, "_resolve_device", None)
+    if original is None or getattr(original, "_stg_device_patch", False):
+        return
+
+    def _resolve_device(self, device):
+        if isinstance(device, torch.device):
+            device = str(device)
+        return original(self, device)
+
+    _resolve_device._stg_device_patch = True
+    GReaT._resolve_device = _resolve_device
+
+
 class GREATSynthesizer(BaseSynthesizer):
     """
     GREAT (GeneRative fEAture Transformer) synthesizer for tabular data generation.
@@ -119,6 +145,7 @@ class GREATSynthesizer(BaseSynthesizer):
         self.model = None
         self.stored_data = None
         _patch_great_trainer()
+        _patch_great_device()
 
     def fit(self, data):
         """Sklearn-style fit method."""
