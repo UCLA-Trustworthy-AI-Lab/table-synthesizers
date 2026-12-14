@@ -25,6 +25,23 @@ MODELS = [
 ]
 _MODEL_SET = set(MODELS)
 
+# Dependency groups. "core" is install_requires in setup.cfg; every other
+# group is an extra with the same name (pip install "stg[aim]"). A later
+# step builds one image per group, so CI can rebuild only what changed.
+GROUPS = ["core", "tabsyn", "aim", "synthcity", "tabpfn", "llm"]
+MODEL_GROUP = {
+    "Identity": "core", "TVAE": "core", "CTGAN": "core", "PATECTGAN": "core",
+    "CART": "core", "DPCART": "core", "TabDDPM": "core", "AutoDiff": "core",
+    "SMOTE": "core", "GaussianCopula": "core",
+    "TabSyn": "tabsyn", "TabDiff": "tabsyn",
+    "AIM": "aim",
+    "ARF": "synthcity", "NFlow": "synthcity", "BayesianNetwork": "synthcity",
+    "GREAT": "synthcity",
+    "TabPFGen": "tabpfn", "TabPFNUnsupervised": "tabpfn",
+    "CLLM": "llm",
+    # LTM_VAE: no group until its code is on main (PR #19).
+}
+
 # Not a model: the scripts/ folder and its unit tests. --models accepts it,
 # so a change to scripts/ runs only those tests.
 TOOLING = "tooling"
@@ -140,6 +157,16 @@ def parse_models(text: str) -> set:
 def keep_nodeid(nodeid: str, models: set) -> bool:
     """True if this test belongs to one of the selected models."""
     return model_for_nodeid(nodeid) in models
+
+
+def groups_for(models: Iterable[str]) -> List[str]:
+    """Dependency groups of these models, in GROUPS order. A model without a group is an error."""
+    models = list(models)
+    unknown = [m for m in models if m not in MODEL_GROUP]
+    if unknown:
+        raise ValueError(f"No dependency group for: {', '.join(sorted(unknown))}")
+    wanted = {MODEL_GROUP[m] for m in models}
+    return [g for g in GROUPS if g in wanted]
 
 
 def github_outputs(changed_files: Iterable[str]) -> List[str]:
