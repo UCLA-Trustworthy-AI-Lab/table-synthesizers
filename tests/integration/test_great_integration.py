@@ -43,13 +43,15 @@ def test_GREAT_initialization():
 
 
 @pytest.mark.skipif(not GREAT_AVAILABLE, reason="GREAT not available due to missing dependencies")
-def test_GREAT_dataframe_support():
+def test_GREAT_dataframe_support(tmp_path):
     """Test GREAT with DataFrame input"""
     # Create test DataFrame
     df = create_test_dataframe()
 
-    # Use n_iter=1 for CI speed (default 100 epochs of LLM fine-tuning is very slow)
-    config = {"n_iter": 1}
+    # n_iter=20 is about the least training that gives parseable rows: with
+    # fewer epochs GREAT returns fewer rows than asked, or sampling retries for
+    # a long time. Checkpoints go to tmp_path, not into the checkout.
+    config = {"n_iter": 20, "experiment_dir": str(tmp_path)}
 
     # Initialize synthesizer
     synthesizer = TableSynthesizer('GREAT', config)
@@ -77,7 +79,7 @@ def test_GREAT_dataframe_support():
 
 
 @pytest.mark.skipif(not GREAT_AVAILABLE, reason="GREAT not available due to missing dependencies")
-def test_GREAT_different_data_types():
+def test_GREAT_different_data_types(tmp_path):
     """Test GREAT with different data types"""
     np.random.seed(42)
     df = pd.DataFrame({
@@ -87,8 +89,8 @@ def test_GREAT_different_data_types():
         'binary_col': np.random.choice(['Yes', 'No'], 40)
     })
 
-    # Use n_iter=1 for CI speed
-    config = {"n_iter": 1}
+    # See test_GREAT_dataframe_support for n_iter=20.
+    config = {"n_iter": 20, "experiment_dir": str(tmp_path)}
     synthesizer = TableSynthesizer('GREAT', config)
     synthesizer.fit(df)
     

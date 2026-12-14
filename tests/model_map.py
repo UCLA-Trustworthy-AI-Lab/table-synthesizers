@@ -189,12 +189,30 @@ def manual_outputs(text: str) -> List[str]:
     return ["scope=models", f"models={','.join(models)}", "heavy=true"]
 
 
+def group_output(group: str, scope: str, models: str, heavy: str) -> str:
+    """Line for $GITHUB_OUTPUT: the models of one dependency group that this run tests.
+
+    Empty when the run tests none of them, so CI can skip that group's image.
+    """
+    if heavy != "true" or scope not in ("full", "models"):
+        picked: List[str] = []
+    elif scope == "full":
+        picked = [m for m in MODELS if MODEL_GROUP.get(m) == group]
+    else:
+        wanted = parse_models(models)
+        picked = [m for m in MODELS if m in wanted and MODEL_GROUP.get(m) == group]
+    return f"{group}={','.join(picked)}"
+
+
 if __name__ == "__main__":
     # CI: git diff --name-only BASE HEAD | python tests/model_map.py >> "$GITHUB_OUTPUT"
     # Manual run: python tests/model_map.py --models "TVAE,CTGAN" >> "$GITHUB_OUTPUT"
+    # One group: python tests/model_map.py --group synthcity SCOPE MODELS HEAVY
     import sys
 
-    if len(sys.argv) == 3 and sys.argv[1] == "--models":
+    if len(sys.argv) == 6 and sys.argv[1] == "--group":
+        print(group_output(*sys.argv[2:6]))
+    elif len(sys.argv) == 3 and sys.argv[1] == "--models":
         try:
             print("\n".join(manual_outputs(sys.argv[2])))
         except ValueError as err:

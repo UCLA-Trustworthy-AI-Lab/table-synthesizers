@@ -58,15 +58,18 @@ IMAGES = {
     "BayesianNetwork": "synthcity", "GREAT": "synthcity",
 }
 
-# CI skips these test files with --ignore-glob (see .github/workflows/ci-cd.yaml),
-# and no CI job builds the synthcity image.
-EXCLUDED_FROM_CI = {"SMOTE", "ARF", "BayesianNetwork", "GREAT", "NFlow"}
+# CI skips these test files with --ignore-glob (see .github/workflows/ci-cd.yaml).
+EXCLUDED_FROM_CI = {"SMOTE"}
+
+# These models need the synthcity image. Only the "Synthcity Tests" job runs it.
+SYNTHCITY_MODELS = {m for m, tiers in IMAGES.items() if tiers == "synthcity"}
 
 STAGES = [
     ("unit", "Unit"),
     ("integration", "Integration"),
     ("edge", "Edge cases"),
     ("gpu", "GPU image (CPU)"),
+    ("synthcity", "Synthcity image"),
 ]
 TIERS = ["base", "gpu", "synthcity"]
 
@@ -137,12 +140,18 @@ def _skipped_cell(cell: str) -> bool:
     return cell == "skipped" or cell.startswith(MOSTLY_SKIPPED)
 
 
-def _cell(stage_results: Optional[Dict[str, Counts]], model: str) -> str:
+def _cell(stage_results: Optional[Dict[str, Counts]], model: str, stage: str = "") -> str:
+    if stage == "synthcity" and model not in SYNTHCITY_MODELS:
+        return "n/a"
     if stage_results is None:
         return "not run"
     counts = stage_results.get(model)
     if counts is None:
-        return "excluded from CI" if model in EXCLUDED_FROM_CI else "no tests"
+        if model in EXCLUDED_FROM_CI:
+            return "excluded from CI"
+        if model in SYNTHCITY_MODELS:
+            return "see synthcity image"
+        return "no tests"
     ran = counts.passed + counts.failed
     if counts.failed:
         text = f"FAIL {counts.failed} of {ran}"
@@ -166,7 +175,7 @@ def _load_json(path: str) -> Optional[dict]:
 
 
 def _record(results, model, sha, run_url, date):
-    cells = {stage: _cell(results.get(stage), model) for stage, _ in STAGES}
+    cells = {stage: _cell(results.get(stage), model, stage) for stage, _ in STAGES}
     failures = {stage: results[stage][model].failures
                 for stage, _ in STAGES
                 if stage in results and model in results[stage] and results[stage][model].failed}
@@ -220,7 +229,9 @@ def render_state(state):
         "`pass N`, `FAIL F of N`, `skipped` (all tests skipped, usually because "
         "an optional dependency is missing), `mostly skipped` (no failures, but more "
         "tests skipped than passed), `no tests`, `excluded from CI` "
-        "(CI skips the model's test files), or `not run` (the stage did not run). "
+        "(CI skips the model's test files), `see synthcity image` (the model has its "
+        "results in the Synthcity image column), `n/a` (the model does not use this image), "
+        "or `not run` (the stage did not run). "
         "LTM_VAE has no code on main.",
         "",
         "## Models",
