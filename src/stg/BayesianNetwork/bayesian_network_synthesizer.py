@@ -68,6 +68,7 @@ class BayesianNetworkSynthesizer(BaseSynthesizer):
         super().__init__(data_info=data_info, **kwargs)
         self.model = None
         self.stored_data = None
+        self._constant_columns = {}
 
     def fit(self, data):
         """Sklearn-style fit method."""
@@ -92,8 +93,21 @@ class BayesianNetworkSynthesizer(BaseSynthesizer):
         if plugin_kwargs:
             logger.info("BayesianNetwork: using plugin params: %s", plugin_kwargs)
 
+        # synthcity learns the network from the edges between columns. A
+        # constant column gets no edge, so the network has no node for it and
+        # sampling fails with a KeyError. Keep each constant value here, train
+        # on the other columns, and add the constants back in _generate.
+        self._constant_columns = {
+            col: train_data[col].iloc[0]
+            for col in train_data.columns
+            if train_data[col].nunique(dropna=False) <= 1
+        }
+        varying = train_data.drop(columns=list(self._constant_columns))
+        if varying.shape[1] == 0:
+            raise ValueError("BayesianNetworkSynthesizer needs at least one column that is not constant")
+
         # Create synthcity loader and train model
-        loader = GenericDataLoader(train_data)
+        loader = GenericDataLoader(varying)
         self.model = Plugins().get("bayesian_network", **plugin_kwargs)
         self.model.fit(loader)
 
@@ -113,7 +127,16 @@ class BayesianNetworkSynthesizer(BaseSynthesizer):
         # Generate samples using synthcity
         synthetic_loader = self.model.generate(count=n_samples)
         synthetic_df = synthetic_loader.dataframe()
-        
+
+        if self._constant_columns:
+            for col, value in self._constant_columns.items():
+                synthetic_df[col] = pd.Series(
+                    [value] * len(synthetic_df),
+                    index=synthetic_df.index,
+                    dtype=self.stored_data[col].dtype,
+                )
+            synthetic_df = synthetic_df[list(self.stored_data.columns)]
+
         return synthetic_df
     
     def sample(self, n=None, return_dataframe=False):
@@ -132,17 +155,33 @@ class BayesianNetworkSynthesizer(BaseSynthesizer):
             return torch.tensor(encoded_df.values, dtype=torch.float32)
     
     def _encode_for_tensor(self, df):
-        """Encode DataFrame for tensor conversion."""
+        """Encode DataFrame for tensor conversion.
+
+        Normalises every column to float64 so that df.values returns a
+        homogeneous numpy array that torch can consume.  In pandas 2.0+ a
+        DataFrame with mixed numeric dtypes (bool + int64 + float64) can
+        return an object-dtype array from .values, which torch rejects.
+        This is the same encoding as the ARF and NFlow wrappers.
+
+        Rules applied per column:
+          - pd.Categorical → cast to object first (avoids code-vs-label mismatch)
+          - non-numeric (object/string/bool-object) → label-encode → float64
+          - numeric (bool, int*, float*) → cast to float64 directly
+        """
         encoded_df = df.copy()
-        
+
         for col in df.columns:
-            if not pd.api.types.is_numeric_dtype(df[col]):
-                # Encode categorical column to integers
-                categories = pd.Categorical(df[col])
-                encoded_df[col] = categories.codes
-        
+            series = encoded_df[col]
+            if isinstance(series.dtype, pd.CategoricalDtype):
+                encoded_df[col] = series.astype(object)
+                series = encoded_df[col]
+            if not pd.api.types.is_numeric_dtype(series):
+                encoded_df[col] = pd.Categorical(series).codes.astype(np.float64)
+            else:
+                encoded_df[col] = series.astype(np.float64)
+
         return encoded_df
-    
+
     def generate(self, n_samples, condition=None):
         """Generate synthetic samples - called by TableSynthesizer.sample()."""
         # Generate decoded synthetic data (with original types)
