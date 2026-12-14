@@ -149,9 +149,29 @@ def github_outputs(changed_files: Iterable[str]) -> List[str]:
     return [f"scope={scope}", f"models={','.join(models)}", f"heavy={str(heavy).lower()}"]
 
 
+def manual_outputs(text: str) -> List[str]:
+    """Lines for $GITHUB_OUTPUT on a manual run: the named models, or all if none.
+
+    Unknown names are an error, so a typo stops the run instead of testing nothing.
+    """
+    names = parse_models(text)
+    if not names:
+        return ["scope=full", "models=", "heavy=true"]
+    order = MODELS + [TOOLING]
+    models = sorted(names, key=order.index)
+    return ["scope=models", f"models={','.join(models)}", "heavy=true"]
+
+
 if __name__ == "__main__":
     # CI: git diff --name-only BASE HEAD | python tests/model_map.py >> "$GITHUB_OUTPUT"
+    # Manual run: python tests/model_map.py --models "TVAE,CTGAN" >> "$GITHUB_OUTPUT"
     import sys
 
-    files = [line.strip() for line in sys.stdin if line.strip()]
-    print("\n".join(github_outputs(files)))
+    if len(sys.argv) == 3 and sys.argv[1] == "--models":
+        try:
+            print("\n".join(manual_outputs(sys.argv[2])))
+        except ValueError as err:
+            sys.exit(str(err))
+    else:
+        files = [line.strip() for line in sys.stdin if line.strip()]
+        print("\n".join(github_outputs(files)))
