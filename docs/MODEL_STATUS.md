@@ -4,7 +4,7 @@
 
 CI tests only the models that a change touches. A change to shared code, and a weekly scheduled run, test every model. Each row shows the latest CI run that tested that model (the "Last tested" column).
 
-Latest run: commit `681d813` on 2026-12-14, tested all models ([run 49276600315](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49276600315)).
+Latest run: commit `54cdb78` on 2026-12-14, tested GREAT ([run 49325354028](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49325354028)).
 
 Each test cell shows the tests for that model in one CI stage: `pass N`, `FAIL F of N`, `skipped` (all tests skipped, usually because an optional dependency is missing), `mostly skipped` (no failures, but more tests skipped than passed), `no tests`, `excluded from CI` (CI skips the model's test files), or `not run` (the stage did not run). LTM_VAE has no code on main.
 
@@ -27,7 +27,7 @@ Each test cell shows the tests for that model in one CI stage: `pass N`, `FAIL F
 | ARF | yes | synthcity | pass 1 | skipped | excluded from CI | pass 1 | synthcity: success | [`681d813`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49276600315) 2026-12-14 |
 | NFlow | yes | synthcity | pass 1 | skipped | excluded from CI | pass 1 | synthcity: success | [`681d813`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49276600315) 2026-12-14 |
 | BayesianNetwork | yes | synthcity | pass 1 | skipped | excluded from CI | pass 1 | synthcity: success | [`681d813`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49276600315) 2026-12-14 |
-| GREAT | yes | synthcity | pass 1 | skipped | excluded from CI | pass 1 | synthcity: success | [`681d813`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49276600315) 2026-12-14 |
+| GREAT | yes | synthcity | pass 1 | skipped | excluded from CI | pass 1 | synthcity: success | [`54cdb78`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49325354028) 2026-12-14 |
 | TabDiff | no | base, gpu | pass 19 | pass 3 | pass 37 | pass 59 | base: success, gpu: success | [`681d813`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49276600315) 2026-12-14 |
 | TabPFGen | no | base, gpu | pass 13 | pass 3 | pass 32, 4 skipped | pass 48, 4 skipped | base: success, gpu: success | [`681d813`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49276600315) 2026-12-14 |
 | GaussianCopula | no | base, gpu | pass 5 | pass 3 | pass 36 | pass 44 | base: success, gpu: success | [`681d813`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49276600315) 2026-12-14 |
@@ -38,10 +38,10 @@ Each test cell shows the tests for that model in one CI stage: `pass N`, `FAIL F
 
 | CI stage | Image | Python | torch | As of |
 |---|---|---|---|---|
-| Unit | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.15.0+cpu | `681d813` 2026-12-14 |
-| Integration | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.15.0+cpu | `681d813` 2026-12-14 |
-| Edge cases | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.15.0+cpu | `681d813` 2026-12-14 |
-| GPU image (CPU) | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.18 | 2.14.1+cu130 | `681d813` 2026-12-14 |
+| Unit | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.15.0+cpu | `54cdb78` 2026-12-14 |
+| Integration | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.15.0+cpu | `54cdb78` 2026-12-14 |
+| Edge cases | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.15.0+cpu | `54cdb78` 2026-12-14 |
+| GPU image (CPU) | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.18 | 2.14.1+cu130 | `54cdb78` 2026-12-14 |
 
 ## GHCR deployment
 

@@ -4,59 +4,39 @@
    "date": "2026-12-14",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest",
    "python": "3.11.18",
-   "sha": "681d813cf8ba65f40046e42e986bc4e96a921174",
+   "sha": "54cdb784297d386a014e584909840397b4502ecb",
    "torch": "2.15.0+cpu"
   },
   "gpu": {
    "date": "2026-12-14",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest",
    "python": "3.11.18",
-   "sha": "681d813cf8ba65f40046e42e986bc4e96a921174",
+   "sha": "54cdb784297d386a014e584909840397b4502ecb",
    "torch": "2.14.1+cu130"
   },
   "integration": {
    "date": "2026-12-14",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest",
    "python": "3.11.18",
-   "sha": "681d813cf8ba65f40046e42e986bc4e96a921174",
+   "sha": "54cdb784297d386a014e584909840397b4502ecb",
    "torch": "2.15.0+cpu"
   },
   "unit": {
    "date": "2026-12-14",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest",
    "python": "3.11.18",
-   "sha": "681d813cf8ba65f40046e42e986bc4e96a921174",
+   "sha": "54cdb784297d386a014e584909840397b4502ecb",
    "torch": "2.15.0+cpu"
   }
  },
  "last_run": {
   "date": "2026-12-14",
   "models": [
-   "AIM",
-   "ARF",
-   "AutoDiff",
-   "BayesianNetwork",
-   "CART",
-   "CLLM",
-   "CTGAN",
-   "DPCART",
-   "GREAT",
-   "GaussianCopula",
-   "Identity",
-   "LTM_VAE",
-   "NFlow",
-   "PATECTGAN",
-   "SMOTE",
-   "TVAE",
-   "TabDDPM",
-   "TabDiff",
-   "TabPFGen",
-   "TabPFNUnsupervised",
-   "TabSyn"
+   "GREAT"
   ],
-  "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49276600315",
-  "scope": "full",
-  "sha": "681d813cf8ba65f40046e42e986bc4e96a921174"
+  "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49325354028",
+  "scope": "models",
+  "sha": "54cdb784297d386a014e584909840397b4502ecb"
  },
  "models": {
   "AIM": {
@@ -164,8 +144,8 @@
    },
    "date": "2026-12-14",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49276600315",
-   "sha": "681d813cf8ba65f40046e42e986bc4e96a921174"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49325354028",
+   "sha": "54cdb784297d386a014e584909840397b4502ecb"
   },
   "GaussianCopula": {
    "cells": {
