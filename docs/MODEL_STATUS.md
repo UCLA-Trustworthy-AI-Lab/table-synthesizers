@@ -4,7 +4,7 @@
 
 CI tests only the models that a change touches. A change to shared code, and a weekly scheduled run, test every model. Each row shows the latest CI run that tested that model (the "Last tested" column).
 
-Latest run: commit `e9d9ac6` on 2026-12-14, tested all models ([run 49207176054](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49207176054)).
+Latest run: commit `1e07ff1` on 2026-12-14, tested Identity ([run 49209304644](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49209304644)).
 
 Each test cell shows the tests for that model in one CI stage: `pass N`, `FAIL F of N`, `skipped` (all tests skipped, usually because an optional dependency is missing), `no tests`, `excluded from CI` (CI skips the model's test files), or `not run` (the stage did not run). LTM_VAE has no code on main.
 
@@ -12,7 +12,7 @@ Each test cell shows the tests for that model in one CI stage: `pass N`, `FAIL F
 
 | Model | In README | Images | Unit | Integration | Edge cases | GPU image (CPU) | GHCR | Last tested |
 |---|---|---|---|---|---|---|---|---|
-| Identity | yes | base | no tests | pass 4, 2 skipped | pass 36 | pass 40, 2 skipped | base: success | [`e9d9ac6`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49207176054) 2026-12-14 |
+| Identity | yes | base | no tests | pass 4, 2 skipped | pass 36 | pass 40, 2 skipped | base: success | [`1e07ff1`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49209304644) 2026-12-14 |
 | TVAE | yes | base, gpu | pass 2 | pass 4 | pass 34, 2 skipped | pass 40, 2 skipped | base: success, gpu: success | [`e9d9ac6`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49207176054) 2026-12-14 |
 | SMOTE | yes | base | excluded from CI | pass 5, 2 skipped | excluded from CI | pass 5, 2 skipped | base: success | [`e9d9ac6`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49207176054) 2026-12-14 |
 | CART | yes | base | pass 3 | pass 3 | pass 35, 2 skipped | pass 41, 2 skipped | base: success | [`e9d9ac6`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49207176054) 2026-12-14 |
@@ -38,10 +38,10 @@ Each test cell shows the tests for that model in one CI stage: `pass N`, `FAIL F
 
 | CI stage | Image | Python | torch | As of |
 |---|---|---|---|---|
-| Unit | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.15.0+cpu | `e9d9ac6` 2026-12-14 |
-| Integration | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.15.0+cpu | `e9d9ac6` 2026-12-14 |
-| Edge cases | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.15.0+cpu | `e9d9ac6` 2026-12-14 |
-| GPU image (CPU) | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.18 | 2.14.1+cu130 | `e9d9ac6` 2026-12-14 |
+| Unit | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.15.0+cpu | `1e07ff1` 2026-12-14 |
+| Integration | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.15.0+cpu | `1e07ff1` 2026-12-14 |
+| Edge cases | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.15.0+cpu | `1e07ff1` 2026-12-14 |
+| GPU image (CPU) | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.18 | 2.14.1+cu130 | `1e07ff1` 2026-12-14 |
 
 ## GHCR deployment
 

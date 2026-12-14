@@ -4,59 +4,39 @@
    "date": "2026-12-14",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest",
    "python": "3.11.18",
-   "sha": "e9d9ac6481358ec930feaf1d02e6b6685d5d704e",
+   "sha": "1e07ff1550ba3e3d4dec9b6bc914984ddef0101b",
    "torch": "2.15.0+cpu"
   },
   "gpu": {
    "date": "2026-12-14",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest",
    "python": "3.11.18",
-   "sha": "e9d9ac6481358ec930feaf1d02e6b6685d5d704e",
+   "sha": "1e07ff1550ba3e3d4dec9b6bc914984ddef0101b",
    "torch": "2.14.1+cu130"
   },
   "integration": {
    "date": "2026-12-14",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest",
    "python": "3.11.18",
-   "sha": "e9d9ac6481358ec930feaf1d02e6b6685d5d704e",
+   "sha": "1e07ff1550ba3e3d4dec9b6bc914984ddef0101b",
    "torch": "2.15.0+cpu"
   },
   "unit": {
    "date": "2026-12-14",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest",
    "python": "3.11.18",
-   "sha": "e9d9ac6481358ec930feaf1d02e6b6685d5d704e",
+   "sha": "1e07ff1550ba3e3d4dec9b6bc914984ddef0101b",
    "torch": "2.15.0+cpu"
   }
  },
  "last_run": {
   "date": "2026-12-14",
   "models": [
-   "AIM",
-   "ARF",
-   "AutoDiff",
-   "BayesianNetwork",
-   "CART",
-   "CLLM",
-   "CTGAN",
-   "DPCART",
-   "GREAT",
-   "GaussianCopula",
-   "Identity",
-   "LTM_VAE",
-   "NFlow",
-   "PATECTGAN",
-   "SMOTE",
-   "TVAE",
-   "TabDDPM",
-   "TabDiff",
-   "TabPFGen",
-   "TabPFNUnsupervised",
-   "TabSyn"
+   "Identity"
   ],
-  "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49207176054",
-  "scope": "full",
-  "sha": "e9d9ac6481358ec930feaf1d02e6b6685d5d704e"
+  "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49209304644",
+  "scope": "models",
+  "sha": "1e07ff1550ba3e3d4dec9b6bc914984ddef0101b"
  },
  "models": {
   "AIM": {
@@ -188,8 +168,8 @@
    },
    "date": "2026-12-14",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49207176054",
-   "sha": "e9d9ac6481358ec930feaf1d02e6b6685d5d704e"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/49209304644",
+   "sha": "1e07ff1550ba3e3d4dec9b6bc914984ddef0101b"
   },
   "LTM_VAE": {
    "cells": {
