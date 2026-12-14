@@ -91,3 +91,22 @@ def test_parse_models_rejects_unknown_names():
 )
 def test_github_outputs(files, expected):
     assert model_map.github_outputs(files) == expected
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("", ["scope=full", "models=", "heavy=true"]),
+        ("  ", ["scope=full", "models=", "heavy=true"]),
+        ("TVAE, CTGAN", ["scope=models", "models=TVAE,CTGAN", "heavy=true"]),
+        ("CTGAN,TVAE,CTGAN", ["scope=models", "models=TVAE,CTGAN", "heavy=true"]),
+    ],
+)
+def test_manual_outputs(text, expected):
+    """A manual run tests the named models, or every model if none are named."""
+    assert model_map.manual_outputs(text) == expected
+
+
+def test_manual_outputs_rejects_unknown_names():
+    with pytest.raises(ValueError, match="CTGANN"):
+        model_map.manual_outputs("CTGANN")

@@ -20,7 +20,13 @@ on:
     branches: [ main, master ]
   schedule:
     - cron: '0 6 * * 1'   # Mondays 06:00 UTC: test every model
-  workflow_dispatch:       # manual run: test every model
+  workflow_dispatch:       # manual run: test the named models, or every model
+    inputs:
+      models:
+        description: 'Models to test, comma-separated (e.g. CTGAN,TVAE). Empty = every model.'
+        type: string
+        required: false
+        default: ''
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -74,9 +80,13 @@ jobs:
 
       - name: Select the models to test
         id: select
+        env:
+          INPUT_MODELS: ${{ inputs.models }}   # env, not inline: the text is user input
         run: |
-          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "${{ github.event_name }}" = "schedule" ]; then
             printf 'scope=full\nmodels=\nheavy=true\n' >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python3 tests/model_map.py --models "$INPUT_MODELS" >> "$GITHUB_OUTPUT"
           else
             python3 tests/model_map.py < changed-files.txt >> "$GITHUB_OUTPUT"
           fi
