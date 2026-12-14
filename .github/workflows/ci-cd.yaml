@@ -337,6 +337,10 @@ jobs:
     # of the tested models change (docs/model_status.json keeps the others).
     if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.detect-changes.outputs.heavy == 'true' }}
     runs-on: ubuntu-latest
+    # main's ruleset lets only deploy keys push without a PR. The key is a
+    # secret of this environment, and only main can use the environment
+    # (scripts/protect_main.sh). Without the secret, checkout uses the token.
+    environment: model-status
     permissions:
       contents: write   # commit docs/MODEL_STATUS.md
       actions: read     # read the publish workflow's runs
@@ -345,6 +349,7 @@ jobs:
         with:
           ref: main           # rows from earlier runs live in main's docs/model_status.json
           fetch-depth: 0
+          ssh-key: ${{ secrets.MODEL_STATUS_DEPLOY_KEY }}
       - name: Download test reports
         uses: actions/download-artifact@v4
         with:

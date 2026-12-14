@@ -85,6 +85,8 @@ def test_parse_models_rejects_unknown_names():
     [
         (["src/stg/CTGAN/ctgan.py"], ["scope=models", "models=CTGAN", "heavy=true"]),
         (["scripts/env_check.py"], ["scope=models", "models=tooling", "heavy=false"]),
+        ([".github/rulesets/main.json"], ["scope=models", "models=tooling", "heavy=false"]),
+        (["tests/unit/test_ruleset.py"], ["scope=models", "models=tooling", "heavy=false"]),
         (["src/stg/base.py"], ["scope=full", "models=", "heavy=true"]),
         (["README.md"], ["scope=none", "models=", "heavy=false"]),
     ],
