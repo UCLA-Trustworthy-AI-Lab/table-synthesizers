@@ -25,7 +25,12 @@ import sys
 from typing import Iterable, List
 
 # Pinned in docker/constraints/torch.txt, or pinned by the torch wheel itself.
-_LEFT_OUT = re.compile(r"^(torch|torchvision|torchaudio|triton|nvidia-.*|stg)$")
+# The installer tools (pip, setuptools, wheel) are also left out: the torch
+# index has only some setuptools versions, and it replaces PyPI in the torch
+# install step, so a pin from PyPI can have no solution there.
+_LEFT_OUT = re.compile(
+    r"^(torch|torchvision|torchaudio|triton|nvidia-.*|stg|pip|setuptools|wheel)$"
+)
 _DIST_INFO = re.compile(r"/(?:site|dist)-packages/([^/]+)\.dist-info/$")
 _SITE = "/site-packages/"
 # publish-images.yaml builds only this platform.

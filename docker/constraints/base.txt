@@ -47,7 +47,6 @@ optax==0.2.9
 packaging==26.4
 pandas==2.3.3
 pillow==13.0.0
-pip==24.0
 platformdirs==4.15.0
 plotly==7.2.0
 pluggy==1.7.0
@@ -65,7 +64,6 @@ scipy==1.17.1
 sdmetrics==0.33.1
 sdv==2.2.0
 seaborn==0.13.2
-setuptools==79.0.1
 six==1.17.0
 sklearn-compat==0.1.7
 smartnoise-sql==1.0.10
@@ -80,5 +78,4 @@ tqdm==4.70.1
 typing-extensions==4.16.0
 tzdata==2026.6
 urllib3==2.8.0
-wheel==0.46.3
 wrapt==2.5.2

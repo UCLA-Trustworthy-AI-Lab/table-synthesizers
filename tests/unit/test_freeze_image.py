@@ -42,3 +42,10 @@ def test_dist_info_names_from_a_tar_listing():
         "usr/lib/python3/dist-packages/apt-2.4.dist-info/",
     ]
     assert freeze_image.dist_info_names(listing) == ["be_great-0.0.14", "numpy-1.26.4"]
+
+
+def test_pins_leave_out_the_installer_tools():
+    # The torch index has only some setuptools versions, and it replaces PyPI
+    # in the torch install step. A setuptools pin there has no solution.
+    names = ["setuptools-84.2.1", "pip-26.3.1", "wheel-0.46.3", "scipy-1.15.3"]
+    assert freeze_image.pins_from_dist_info(names) == ["scipy==1.15.3"]
