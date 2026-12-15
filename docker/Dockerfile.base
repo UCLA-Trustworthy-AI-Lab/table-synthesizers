@@ -27,14 +27,17 @@ RUN apt-get update && \
 COPY --from=ghcr.io/astral-sh/uv:0.11.28 /uv /uvx /bin/
 
 # --- Dependency installation with cache mount ---
-# 1. Install CPU-only PyTorch FIRST so sdv/ctgan use it instead of CUDA wheel.
-#    This alone saves ~1 GB vs letting sdv pick the default wheel.
 # 0. Exact versions (issue #52). Every `uv pip install` below reads these
 #    files, so a rebuild installs the versions that CI tested. To update them,
 #    run scripts/freeze_image.py and let CI test the new pins in a PR.
 COPY docker/constraints/torch.txt docker/constraints/base.txt /constraints/
-ENV UV_CONSTRAINT="/constraints/torch.txt /constraints/base.txt"
+#    refresh-pins.yaml builds with --build-arg UV_CONSTRAINT=/constraints/torch.txt
+#    to get the newest versions of all packages except torch.
+ARG UV_CONSTRAINT="/constraints/torch.txt /constraints/base.txt"
+ENV UV_CONSTRAINT=${UV_CONSTRAINT}
 
+# 1. Install CPU-only PyTorch FIRST so sdv/ctgan use it instead of CUDA wheel.
+#    This alone saves ~1 GB vs letting sdv pick the default wheel.
 COPY requirements.txt .
 
 RUN --mount=type=cache,target=/root/.cache/uv \

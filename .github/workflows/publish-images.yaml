@@ -6,6 +6,7 @@ on:
     branches: [main, master]
     paths:
       - 'docker/Dockerfile.*'
+      - 'docker/constraints/**'
       - '.dockerignore'
       - 'requirements*'
       - 'src/**'
