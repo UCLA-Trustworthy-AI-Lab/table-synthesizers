@@ -55,7 +55,10 @@ ENV PATH="/opt/venv/bin:$PATH" \
 #    files, so a rebuild installs the versions that CI tested. To update them,
 #    run scripts/freeze_image.py and let CI test the new pins in a PR.
 COPY docker/constraints/torch.txt docker/constraints/synthcity.txt /constraints/
-ENV UV_CONSTRAINT="/constraints/torch.txt /constraints/synthcity.txt"
+#    refresh-pins.yaml builds with --build-arg UV_CONSTRAINT=/constraints/torch.txt
+#    to get the newest versions of all packages except torch.
+ARG UV_CONSTRAINT="/constraints/torch.txt /constraints/synthcity.txt"
+ENV UV_CONSTRAINT=${UV_CONSTRAINT}
 
 COPY requirements.txt requirements-synthcity.txt ./
 

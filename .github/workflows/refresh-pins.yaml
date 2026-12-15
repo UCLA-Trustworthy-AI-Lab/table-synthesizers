@@ -1,0 +1,132 @@
+name: Refresh Image Pins
+
+# Step 3 of #52. Each week, build the three images with the newest package
+# versions (torch stays at docker/constraints/torch.txt), and compare the
+# result with the pin files in docker/constraints/.
+#
+# If a pin changed, the job pushes the branch deps/refresh-pins and opens
+# (or updates) an issue with a link to open the PR. A person opens the PR,
+# so CI runs on it. A PR that a workflow opens with GITHUB_TOKEN gets no
+# CI runs, so its required checks never report.
+#
+# On a PR that changes this file or scripts/freeze_image.py, the job runs
+# as a dry run: it builds, compares and writes the summary, but it does
+# not push or open an issue.
+#
+# GitHub turns off scheduled workflows in a public repo after 60 days with
+# no activity (see #57). Then use "Run workflow" to start this job.
+
+on:
+  schedule:
+    - cron: '0 8 * * 1'   # Mondays 08:00 UTC, after the weekly CI run
+  workflow_dispatch:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/refresh-pins.yaml'
+      - 'scripts/freeze_image.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-pins
+  cancel-in-progress: false
+
+env:
+  BRANCH: deps/refresh-pins
+
+jobs:
+  freeze:
+    name: Freeze unpinned ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ base, gpu, synthcity ]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with only the torch pins
+        run: |
+          TAG="table-synthesizers-${{ matrix.image }}:unpinned-${GITHUB_RUN_ID}"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          docker buildx build -f "docker/Dockerfile.${{ matrix.image }}" \
+            --build-arg UV_CONSTRAINT=/constraints/torch.txt \
+            -t "$TAG" --load .
+      - name: Write the new pin file
+        run: |
+          mkdir -p out
+          python3 scripts/freeze_image.py "$TAG" "out/${{ matrix.image }}.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pins-${{ matrix.image }}
+          path: out/${{ matrix.image }}.txt
+
+  propose:
+    name: Propose new pins
+    needs: freeze
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # push the deps/refresh-pins branch (not main)
+      issues: write     # open or update the issue
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pins-*
+          merge-multiple: true
+          path: new
+      - name: Compare the pins
+        id: compare
+        run: |
+          changed=false
+          {
+            echo "## Pin changes"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          : > diff.txt
+          for img in base gpu synthcity; do
+            # Compare the pins only. The header names the image, so it always changes.
+            if ! diff <(grep -v '^#' "docker/constraints/$img.txt") <(grep -v '^#' "new/$img.txt") > "d-$img.txt"; then
+              changed=true
+              { echo "### $img"; echo '```diff'; grep '^[<>]' "d-$img.txt" | sed 's/^</-/; s/^>/+/'; echo '```'; } >> diff.txt
+            fi
+            cp "new/$img.txt" "docker/constraints/$img.txt"
+          done
+          if [ "$changed" = true ]; then cat diff.txt >> "$GITHUB_STEP_SUMMARY"; else echo "No pin changed." >> "$GITHUB_STEP_SUMMARY"; fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+      - name: Push the branch
+        if: steps.compare.outputs.changed == 'true' && github.event_name != 'pull_request'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add docker/constraints/
+          git commit -q -m "build: refresh the image pins" \
+            -m "Made by refresh-pins.yaml in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          git push --force origin "$BRANCH"
+      - name: Open or update the issue
+        if: steps.compare.outputs.changed == 'true' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITLE="Image pins: new package versions are ready to test"
+          {
+            echo "The weekly job found new package versions for the images."
+            echo
+            echo "1. Open the PR: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$BRANCH?expand=1"
+            echo "2. Merge the PR only if CI passes."
+            echo "   If the PR is already open, close and reopen it. A push by this job does not start CI."
+            echo
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            cat diff.txt
+          } > body.md
+          num=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+                --jq ".[] | select(.title == \"$TITLE\") | .number" | head -1)
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body-file body.md
+          else
+            gh issue create --title "$TITLE" --body-file body.md
+          fi
