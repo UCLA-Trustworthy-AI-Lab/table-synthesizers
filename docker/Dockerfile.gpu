@@ -36,7 +36,7 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 # uv binary (tiny, ~10 MB)
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.11.28 /uv /uvx /bin/
 
 # Install a final CPython at a fixed path; the runtime stage copies it as is.
 ARG PYTHON_VERSION
@@ -50,6 +50,12 @@ RUN uv python install ${PYTHON_VERSION}
 RUN uv venv --python ${PYTHON_VERSION} /opt/venv
 ENV PATH="/opt/venv/bin:$PATH" \
     VIRTUAL_ENV="/opt/venv"
+
+# 0. Exact versions (issue #52). Every `uv pip install` below reads these
+#    files, so a rebuild installs the versions that CI tested. To update them,
+#    run scripts/freeze_image.py and let CI test the new pins in a PR.
+COPY docker/constraints/torch.txt docker/constraints/gpu.txt /constraints/
+ENV UV_CONSTRAINT="/constraints/torch.txt /constraints/gpu.txt"
 
 COPY requirements.txt requirements-gpu.txt ./
 
@@ -113,7 +119,7 @@ RUN apt-get update && \
     libgomp1 && \
     rm -rf /var/lib/apt/lists/*
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.11.28 /uv /uvx /bin/
 
 # Copy the uv-managed Python and the complete virtualenv from builder
 # (includes pytest, torch, all deps). Both keep their builder paths.

@@ -81,6 +81,7 @@ AGENTS.md
 !docs/*.md
 !config/README.md
 *.txt
+!docker/constraints/*.txt
 
 # image
 *.png
