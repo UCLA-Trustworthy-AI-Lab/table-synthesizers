@@ -1,29 +1,35 @@
 # Table Synthesizers
 
-A comprehensive Python library for generating synthetic tabular data using 16 state-of-the-art machine learning models. Supports GANs, Variational Autoencoders, Diffusion Models, Transformers, Bayesian Networks, and privacy-preserving methods with GPU acceleration.
+A comprehensive Python library for generating synthetic tabular data using 21 machine learning models. Supports GANs, Variational Autoencoders, Diffusion Models, Transformers, Bayesian Networks, LLM-based generation, and privacy-preserving methods with GPU acceleration.
 
 ## Features
 
-- **16 Synthesizer Models** with 100% success rate across all models
+- **21 Synthesizer Models** - CI tests each model; see [docs/MODEL_STATUS.md](docs/MODEL_STATUS.md) for the current status of each one
 - **Simple DataFrame Interface** - direct pandas DataFrame input with automatic encoding
 - **GPU Acceleration** - CUDA and Apple Silicon (MPS) support with automatic device detection
 - **Privacy-Preserving Options** - differential privacy with AIM, PATECTGAN, and DPCART
 - **Externalized Configuration** - JSON config files for all models with runtime overrides
 - **Iterative Training** - batch training across multiple datasets
 - **WandB Integration** - experiment tracking and monitoring
-- **Comprehensive Testing** - unit, integration, and benchmark test suites
+- **Comprehensive Testing** - unit, integration, edge-case, and benchmark test suites
+- **Docker Images** - base, gpu, and synthcity images with exact package versions
 
 ## Installation
 
-Dependencies are split into four tiers. Install only what you need:
+Dependencies are split into tiers. Install only what you need. For the exact versions that CI tests, use the [Docker images](#docker-images) or the pin files in `docker/constraints/`.
 
 ```bash
 # Clone the repository
 git clone https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers.git
 cd table-synthesizers
 
-# Base only (Identity, CART, DPCART, SMOTE, AIM - no torch needed)
+# Base only (Identity, CART, DPCART, SMOTE)
 pip install -r requirements.txt
+
+# Add AIM (smartnoise-synth)
+pip install -r requirements-aim.txt
+# On Linux aarch64, pac-synth has no wheel. Drop it with uv:
+#   uv pip install -r requirements-aim.txt --override requirements-aim-overrides.txt
 
 # Add GPU models (CTGAN, TVAE, TabDDPM, PATECTGAN, AutoDiff, TabSyn, LTM_VAE)
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130  # Blackwell SM 12.1
@@ -37,12 +43,55 @@ pip install -r requirements-cpu.txt
 pip install -r requirements-synthcity.txt
 ```
 
+> **Note:** synthcity declares dependencies that conflict with current torch and Python 3.11.
+> The synthcity image installs synthcity with `--no-deps` and then installs the other packages one by one.
+> If the pip install fails, use the synthcity image, or follow the steps in `docker/Dockerfile.synthcity`.
+
+To install the same versions as CI, add the pin files as constraints. For example, for the base tier:
+
+```bash
+pip install -r requirements.txt -c docker/constraints/torch.txt -c docker/constraints/base.txt
+```
+
 | File | Models | Key Packages |
 |------|--------|-------------|
-| `requirements.txt` | Identity, CART, DPCART, SMOTE, AIM | pandas, numpy, sklearn |
+| `requirements.txt` | Identity, CART, DPCART, SMOTE | pandas, numpy, sklearn, sdv |
+| `requirements-aim.txt` | AIM | smartnoise-synth |
 | `requirements-gpu.txt` | CTGAN, TVAE, TabDDPM, PATECTGAN, AutoDiff, TabSyn | torch (CUDA), transformers |
 | `requirements-cpu.txt` | Same as GPU, on CPU | torch (CPU), transformers |
 | `requirements-synthcity.txt` | BayesianNetwork, ARF, GREAT, NFlow | synthcity |
+
+### Docker Images
+
+CI publishes three images to GHCR after each merge to main that changes the image inputs (Dockerfiles, requirements, pins, or source).
+Each image installs the exact versions in `docker/constraints/`, so a rebuild gives the same packages as the last tested build.
+
+| Image | Dockerfile | Models |
+|-------|------------|--------|
+| `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base` | `docker/Dockerfile.base` | CPU models (torch CPU) |
+| `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu` | `docker/Dockerfile.gpu` | GPU models (torch CUDA 13.0) |
+| `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-synthcity` | `docker/Dockerfile.synthcity` | ARF, NFlow, BayesianNetwork, GREAT |
+
+The images are private. Log in with a GitHub token that has the `read:packages` scope, then pull an image:
+
+```bash
+echo "$GITHUB_TOKEN" | docker login ghcr.io -u <your-github-user> --password-stdin
+docker pull ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest
+```
+
+The images install `stg` in editable mode from `/app/src`. Mount your checkout at `/app` to test your own code, as CI does:
+
+```bash
+docker run --rm -v "$PWD":/app -w /app \
+  ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest \
+  pytest tests/unit -v
+```
+
+The published images are for linux/amd64 only. On another platform, build an image locally:
+
+```bash
+docker buildx build -f docker/Dockerfile.base -t table-synthesizers-base --load .
+```
 
 ### GPU Verification
 
@@ -54,7 +103,7 @@ python -c "import torch; print(f'CUDA: {torch.cuda.is_available()}, MPS: {hasatt
 python -c "from stg.gpu_utils import print_gpu_info; print_gpu_info()"
 ```
 
-See [docs/GPU_ACCELERATION_GUIDE.md](docs/GPU_ACCELERATION_GUIDE.md) for detailed GPU setup instructions.
+See the [GPU Acceleration](#gpu-acceleration) section for device selection and batch size.
 
 ## Quick Start
 
@@ -155,7 +204,19 @@ See [config/README.md](config/README.md) for configuration details.
 | **CTGAN** | GAN | GPU | Conditional GAN |
 | **PATECTGAN** | GAN + DP | GPU | Privacy-aware CTGAN with PATE framework |
 | **TabSyn** | Hybrid | GPU | Advanced tabular synthesis (VAE + Diffusion) |
-| **LTM_VAE** | VAE | GPU | Latent Table Model wrapper |
+| **LTM_VAE** | VAE | GPU | Latent Table Model wrapper (see the note below) |
+| **TabDiff** | Diffusion | GPU | Mixed-type diffusion model (vendored from the official TabDiff code) |
+
+> **Note:** `src/stg/LTM_VAE.py` is not on main yet (PR #19), so `LTM_VAE` is not available and CI skips its tests.
+
+### Statistical, TabPFN-Based, and LLM-Based Models
+
+| Model | Type | Device | Description |
+|-------|------|--------|-------------|
+| **GaussianCopula** | Statistical | CPU | SDV GaussianCopula wrapper (sdv 1.x and 2.x) |
+| **TabPFGen** | TabPFN-based | CPU/GPU | TabPFGen-style synthesizer |
+| **TabPFNUnsupervised** | TabPFN-based | GPU | Unsupervised generator from TabPFN-extensions |
+| **CLLM** | LLM | API | LLM-based synthesizer that uses the OpenAI API (needs an API key) |
 
 ### Synthcity-Based Models
 
@@ -406,7 +467,11 @@ table-synthesizers/
 │   ├── TabDDPM/                   # Diffusion model
 │   ├── TabSyn/                    # Advanced tabular synthesis
 │   ├── AutoDiff/                  # VAE + Diffusion hybrid
-│   ├── LTM_VAE.py                 # Latent Table Model
+│   ├── TabDiff/                   # Mixed-type diffusion (vendored)
+│   ├── GaussianCopula/            # SDV GaussianCopula wrapper
+│   ├── TabPFGen/                  # TabPFGen-style synthesizer
+│   ├── TabPFNUnsupervised/        # TabPFN-extensions generator
+│   ├── CLLM/                      # LLM-based synthesizer (OpenAI API)
 │   ├── SMOTE/                     # Oversampling
 │   ├── CART/                      # Decision tree
 │   ├── DPCART/                    # DP decision tree
@@ -423,18 +488,26 @@ table-synthesizers/
 ├── tests/                         # Test suite
 │   ├── unit/                      # Unit tests per model
 │   └── integration/               # Integration and end-to-end tests
-├── docs/                          # Documentation
+├── docs/                          # Documentation and MODEL_STATUS.md
+├── docker/                        # Dockerfiles and constraints/ (exact versions)
+├── scripts/                       # CI helpers (model status, freeze_image.py)
+├── .github/workflows/             # CI (ci-cd.yaml) and image publish
 ├── train_all_compatible_models.py # Main multi-model training script
 ├── run_comprehensive_tests.sh     # Test runner script
-├── requirements.txt               # Python dependencies
+├── requirements*.txt              # Python dependencies for each tier
 └── pyproject.toml                 # Package configuration
 ```
 
 ## Testing
 
-CI tests every model after each merge to main and writes the results to
-[docs/MODEL_STATUS.md](docs/MODEL_STATUS.md): test status for each stage, the
-image versions, and the GHCR publish result.
+CI (`.github/workflows/ci-cd.yaml`) runs on each PR and on each push to main:
+
+- A PR tests only the models that it changes. A change to shared code (for example `base.py`, the Dockerfiles, or the requirements) tests all models.
+- The stages are Unit, Integration, Edge Case, GPU (CPU fallback), and Synthcity. The synthcity models run only in the synthcity image.
+- A weekly run (Mondays 06:00 UTC) tests every model.
+- After each run on main, a bot writes [docs/MODEL_STATUS.md](docs/MODEL_STATUS.md): the test status of each model in each stage, the image versions, and the GHCR publish result.
+
+To run the tests locally:
 
 ```bash
 # Run all tests
@@ -521,18 +594,15 @@ python train_all_compatible_models.py \
     --wandb_project my-experiments
 ```
 
-See [docs/WANDB_INTEGRATION_GUIDE.md](docs/WANDB_INTEGRATION_GUIDE.md) for details.
+See `src/stg/wandb_manager.py` for the options.
 
 ## Documentation
 
 Full documentation is available in the [docs/](docs/) directory:
 
 - [Documentation Index](docs/README.md) - Complete guide listing
-- [GPU Acceleration Guide](docs/GPU_ACCELERATION_GUIDE.md) - GPU setup and optimization
-- [Enhanced Training Guide](docs/ENHANCED_TRAINING_GUIDE.md) - Training best practices
+- [Model Status](docs/MODEL_STATUS.md) - Test status of each model, written by CI
 - [Configuration Guide](config/README.md) - Model configuration system
-- [Compatibility Guide](docs/COMPATIBILITY_GUIDE.md) - Platform compatibility matrix
-- [WandB Integration](docs/WANDB_INTEGRATION_GUIDE.md) - Experiment tracking
 - [Development Guide](docs/CLAUDE.md) - Contributing and architecture
 
 ## Contributing
@@ -543,6 +613,9 @@ Full documentation is available in the [docs/](docs/) directory:
 4. Add unit tests in `tests/unit/test_your_model.py`
 5. Add integration tests in `tests/integration/test_your_model_integration.py`
 6. Update documentation
+7. Open a PR to main. Main is protected: a PR can merge only when these checks pass:
+   Detect Changes, Unit Tests, Integration Tests, Edge Case Tests, GPU Tests (CPU Fallback), and Synthcity Tests.
+8. To change a package version in the images, edit `docker/constraints/`, or rebuild an image and run `scripts/freeze_image.py`. CI then tests the new versions in the PR.
 
 ## Citation
 
