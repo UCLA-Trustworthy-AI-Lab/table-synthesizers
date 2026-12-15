@@ -1,0 +1,5 @@
+# One torch version for all images (issue #52).
+# The cu130 index has no torch 2.15.0, so all images use 2.14.1:
+# torch 2.14.1+cpu in the base image, and 2.14.1+cu130 in the gpu and synthcity images.
+torch==2.14.1
+torchvision==0.29.1
