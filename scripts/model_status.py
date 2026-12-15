@@ -40,10 +40,11 @@ import model_map  # noqa: E402  (tests/model_map.py: one map for CI selection an
 # Models in README.md order, then registered models the README does not list.
 README_MODELS = [
     "Identity", "TVAE", "SMOTE", "CART", "DPCART", "AIM",
-    "TabDDPM", "AutoDiff", "CTGAN", "PATECTGAN", "TabSyn", "LTM_VAE",
+    "TabDDPM", "AutoDiff", "CTGAN", "PATECTGAN", "TabSyn", "LTM_VAE", "TabDiff",
+    "GaussianCopula", "TabPFGen", "TabPFNUnsupervised", "CLLM",
     "ARF", "NFlow", "BayesianNetwork", "GREAT",
 ]
-OTHER_MODELS = ["TabDiff", "TabPFGen", "GaussianCopula", "TabPFNUnsupervised", "CLLM"]
+OTHER_MODELS: list = []
 MODELS = README_MODELS + OTHER_MODELS
 
 # Images that contain each model (from the docker/Dockerfile.* headers).

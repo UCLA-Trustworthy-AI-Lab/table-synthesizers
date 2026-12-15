@@ -204,3 +204,13 @@ def test_synthcity_stage_has_its_own_column(tmp_path):
     assert cells["ARF"]["edge"] == "see synthcity image"
     assert cells["SMOTE"]["edge"] == "excluded from CI"
     assert "Synthcity image" in model_status.render_state(state)
+
+
+def test_readme_lists_every_model():
+    # The "In README" column and the README model tables must stay in step.
+    readme_path = os.path.join(os.path.dirname(__file__), "..", "..", "README.md")
+    with open(readme_path, encoding="utf-8") as handle:
+        readme = handle.read()
+    missing = [m for m in model_status.MODELS if f"| **{m}** |" not in readme]
+    assert missing == []
+    assert model_status.OTHER_MODELS == []
