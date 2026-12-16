@@ -112,7 +112,7 @@ COPY tests/ tests/
 
 # Default: run base model tests (no GPU, no synthcity)
 CMD ["pytest", \
-    "-m", "not gpu and not synthcity", \
+    "-m", "not gpu and not synthcity and not repo", \
     "--ignore-glob=**/test_arf.py", \
     "--ignore-glob=**/test_bayesian_network.py", \
     "--ignore-glob=**/test_great.py", \

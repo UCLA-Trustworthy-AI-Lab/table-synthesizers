@@ -9,6 +9,11 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
+# The images do not hold .github/, so leave this module out of a run in an image.
+pytestmark = pytest.mark.repo
+
 ROOT = Path(__file__).resolve().parents[2]
 RULESET = ROOT / ".github" / "rulesets" / "main.json"
 WORKFLOW = ROOT / ".github" / "workflows" / "ci-cd.yaml"

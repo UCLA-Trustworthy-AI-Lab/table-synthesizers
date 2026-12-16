@@ -154,4 +154,4 @@ ENV NVIDIA_VISIBLE_DEVICES=all
 ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility
 
 # Default: run synthcity-marked tests
-CMD ["pytest", "-m", "synthcity or edge_synthcity", "tests/", "-v", "--tb=short"]
+CMD ["pytest", "-m", "(synthcity or edge_synthcity) and not repo", "tests/", "-v", "--tb=short"]

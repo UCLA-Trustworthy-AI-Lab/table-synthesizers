@@ -148,7 +148,7 @@ ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility
 
 # Default: run all non-synthcity tests (GPU-enabled)
 CMD ["pytest", \
-    "-m", "not synthcity", \
+    "-m", "not synthcity and not repo", \
     "--ignore-glob=**/test_arf.py", \
     "--ignore-glob=**/test_bayesian_network.py", \
     "--ignore-glob=**/test_great.py", \
