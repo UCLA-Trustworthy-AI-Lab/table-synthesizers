@@ -143,15 +143,15 @@ jobs:
               --ignore-glob='**/test_smote.py' \
               $PYTEST_SELECT --junitxml=reports/unit.xml -v --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
       - name: Run unit tests in the image layout
-        # The images hold only src/, tests/, config/, setup.cfg, pyproject.toml,
-        # main.py and data_splits/.
+        # The images hold only src/, tests/, config/, setup.cfg, pyproject.toml
+        # and main.py.
         # Mount only those paths. A test that needs another repo file (scripts/,
         # .github/, README.md) fails here: mark it "repo" (pyproject.toml).
         run: |
           docker run --rm \
             -v ${{ github.workspace }}/src:/app/src -v ${{ github.workspace }}/tests:/app/tests -v ${{ github.workspace }}/config:/app/config \
             -v ${{ github.workspace }}/setup.cfg:/app/setup.cfg -v ${{ github.workspace }}/pyproject.toml:/app/pyproject.toml \
-            -v ${{ github.workspace }}/main.py:/app/main.py -v ${{ github.workspace }}/data_splits:/app/data_splits \
+            -v ${{ github.workspace }}/main.py:/app/main.py \
             "$IMAGE" pytest tests/unit -m "not gpu and not synthcity and not repo" \
               --ignore-glob='**/test_arf.py' \
               --ignore-glob='**/test_bayesian_network.py' \

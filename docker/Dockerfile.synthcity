@@ -147,9 +147,11 @@ COPY --from=builder /app/pyproject.toml ./
 
 COPY config/ config/
 COPY tests/  tests/
-# main.py trains one model. data_splits/ feeds the sandbox datasets of the tests.
+# main.py trains one model.
 COPY main.py ./
-COPY data_splits/ data_splits/
+# Put the sandbox datasets of the tests in the image, so the test modes need
+# no network. The script prints a download failure and does not stop the build.
+RUN python tests/integration/setup_sandbox_datasets.py
 
 # Expose CUDA visibility to PyTorch so detect_best_device() can find the GPU.
 # GREAT and NFlow will use CUDA automatically; ARF and BayesianNetwork stay CPU.

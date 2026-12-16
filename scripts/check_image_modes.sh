@@ -16,7 +16,7 @@ image=$1; shift
 root=$(cd "$(dirname "$0")/.." && pwd)
 layout=(-v "$root/src:/app/src" -v "$root/tests:/app/tests" -v "$root/config:/app/config"
         -v "$root/setup.cfg:/app/setup.cfg" -v "$root/pyproject.toml:/app/pyproject.toml"
-        -v "$root/main.py:/app/main.py" -v "$root/data_splits:/app/data_splits")
+        -v "$root/main.py:/app/main.py")
 work=$(mktemp -d)
 trap 'docker run --rm -v "$work:/w" "$image" rm -rf /w/out >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 
