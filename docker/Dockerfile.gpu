@@ -141,17 +141,19 @@ COPY --from=builder /app/pyproject.toml ./
 
 COPY config/ config/
 COPY tests/  tests/
+# main.py trains one model.
+COPY main.py ./
+# Put the sandbox datasets of the tests in the image, so the test modes need
+# no network. The script prints a download failure and does not stop the build.
+RUN python tests/integration/setup_sandbox_datasets.py
 
 # Expose CUDA visibility to PyTorch
 ENV NVIDIA_VISIBLE_DEVICES=all
 ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility
 
-# Default: run all non-synthcity tests (GPU-enabled)
-CMD ["pytest", \
-    "-m", "not synthcity and not repo", \
-    "--ignore-glob=**/test_arf.py", \
-    "--ignore-glob=**/test_bayesian_network.py", \
-    "--ignore-glob=**/test_great.py", \
-    "--ignore-glob=**/test_nflow.py", \
-    "--ignore-glob=**/test_smote.py", \
-    "tests/", "-v", "--tb=short"]
+# One task for each run (docker/run_mode.py):
+#   TEST_<STAGE>_ON=1  run one test stage. This image: GPU.
+#   no flag           train one model with main.py.
+ENV STG_IMAGE=gpu
+COPY --chmod=755 docker/run_mode.py /usr/local/bin/stg-run
+CMD ["stg-run"]

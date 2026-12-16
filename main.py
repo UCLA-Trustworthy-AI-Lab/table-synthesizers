@@ -7,10 +7,10 @@ import pandas as pd
 from torch.utils.data import Dataset, DataLoader
 import argparse
 
-# Add src to the path
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../src')))
+# Use src/ next to this file when stg is not installed (the images install it).
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src'))
 
-from src.stg.tableSynthesizer import TableSynthesizer
+from stg.tableSynthesizer import TableSynthesizer
 
 class CustomTensorDataset(Dataset):
     def __init__(self, data_tensor):
@@ -161,6 +161,7 @@ def main():
         df_out = pd.DataFrame(sampled_data, columns=column_names)
 
     print(f"Output shape: {df_out.shape}")
+    os.makedirs(output_path, exist_ok=True)
     synthetic_data_file = os.path.join(output_path, 'synthetic_data.csv')
     df_out.to_csv(synthetic_data_file, index=False)
     print(f"Synthetic data saved to {synthetic_data_file}")

@@ -79,6 +79,33 @@ echo "$GITHUB_TOKEN" | docker login ghcr.io -u <your-github-user> --password-std
 docker pull ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest
 ```
 
+Each container run does one task. Set one flag to 1 to run one test stage. With no flag, the container trains one model with `main.py`.
+
+| Image | Test flags |
+|-------|------------|
+| base | `TEST_UNIT_ON`, `TEST_INTEGRATION_ON`, `TEST_EDGE_ON` |
+| gpu | `TEST_GPU_ON` |
+| synthcity | `TEST_SYNTHCITY_ON` |
+
+```bash
+# Run the unit tests that are in the image
+docker run --rm -e TEST_UNIT_ON=1 ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest
+
+# Train one model
+docker run --rm -v "$PWD/work":/work \
+  -e SYNTHESIZER_CONFIG_PATH=/work/config.json \
+  -e TRANSFORMED_DATA_PATH=/work/in \
+  -e SYNTHESIZER_OUTPUT_PATH=/work/out \
+  ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest
+```
+
+- `config.json` has the keys `model` and `N` (the number of rows to sample).
+- `TRANSFORMED_DATA_PATH` holds `transform_output.csv`, `checkpoint.json` and `data_info.json`.
+- The container writes `synthetic_data.csv` to `SYNTHESIZER_OUTPUT_PATH`.
+- If two flags are 1, or the image does not have the stage, the container stops with exit code 2.
+- Give extra pytest options in `PYTEST_ADDOPTS`, for example `-e PYTEST_ADDOPTS="-k ctgan"`.
+- A command after the image name runs instead of the modes, for example `docker run --rm <image> python -c "import stg"`.
+
 The images install `stg` in editable mode from `/app/src`. Mount your checkout at `/app` to test your own code, as CI does:
 
 ```bash

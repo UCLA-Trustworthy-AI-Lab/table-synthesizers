@@ -3,11 +3,6 @@ import subprocess
 import os
 import sys
 
-import pytest
-
-# The images do not hold main.py, so leave this module out of a run in an image.
-pytestmark = pytest.mark.repo
-
 MAIN_SCRIPT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../main.py'))
 
 def run_and_check(args, env, expected_stderr_snippets, unexpected_stderr_snippets=None):
