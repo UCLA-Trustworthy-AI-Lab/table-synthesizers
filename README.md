@@ -91,7 +91,16 @@ Each container run does one task. Set one flag to 1 to run one test stage. With 
 # Run the unit tests that are in the image
 docker run --rm -e TEST_UNIT_ON=1 ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest
 
-# Train one model
+# Train one model from S3-compatible storage (MinIO here)
+docker run --rm \
+  -e AWS_ENDPOINT_URL=http://minio.example:9000 \
+  -e AWS_ACCESS_KEY_ID=... -e AWS_SECRET_ACCESS_KEY=... \
+  -e SYNTHESIZER_CONFIG_PATH=s3://runs/config.json \
+  -e TRANSFORMED_DATA_PATH=s3://runs/in \
+  -e SYNTHESIZER_OUTPUT_PATH=s3://runs/out \
+  ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest
+
+# Train one model from a local folder (demos and proofs of concept only)
 docker run --rm -v "$PWD/work":/work \
   -e SYNTHESIZER_CONFIG_PATH=/work/config.json \
   -e TRANSFORMED_DATA_PATH=/work/in \
@@ -101,7 +110,10 @@ docker run --rm -v "$PWD/work":/work \
 
 - `config.json` has the keys `model` and `N` (the number of rows to sample).
 - `TRANSFORMED_DATA_PATH` holds `transform_output.csv`, `checkpoint.json` and `data_info.json`.
-- The container writes `synthetic_data.csv` to `SYNTHESIZER_OUTPUT_PATH`.
+- The container writes one run folder, `<SYNTHESIZER_OUTPUT_PATH>/<model>/<run_id>/`, with `synthetic_data.csv`, `config.json` and `manifest.json`. The manifest records the inputs (with SHA-256), the outputs, the times and the image. A run never overwrites a file. Set `STG_RUN_ID` to name the run.
+- Each of the 3 paths can be a local path or an `s3://bucket/key` URI. S3 works with AWS S3, MinIO and other S3-compatible storage. For storage that is not AWS, set `AWS_ENDPOINT_URL`.
+- Give credentials only as environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`), as secret files (`AWS_ACCESS_KEY_ID_FILE`, `AWS_SECRET_ACCESS_KEY_FILE`), or through an IAM role. The run refuses a config file that holds a secret, such as `api_key`.
+- Local storage is for demos and proofs of concept. Set `STG_REQUIRE_OBJECT_STORAGE=1` to refuse local paths.
 - If two flags are 1, or the image does not have the stage, the container stops with exit code 2.
 - Give extra pytest options in `PYTEST_ADDOPTS`, for example `-e PYTEST_ADDOPTS="-k ctgan"`.
 - A command after the image name runs instead of the modes, for example `docker run --rm <image> python -c "import stg"`.

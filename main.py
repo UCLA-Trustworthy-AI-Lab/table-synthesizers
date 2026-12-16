@@ -1,16 +1,21 @@
 import sys
 import os
 import torch
-import pickle
+import hashlib
 import json
+import re
+import uuid
+from datetime import datetime, timezone
 import pandas as pd
 from torch.utils.data import Dataset, DataLoader
 import argparse
+import io
 
 # Use src/ next to this file when stg is not installed (the images install it).
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src'))
 
-from stg.tableSynthesizer import TableSynthesizer
+from stg import storage
+from stg.tableSynthesizer import DEFAULT_MODELS, TableSynthesizer
 
 class CustomTensorDataset(Dataset):
     def __init__(self, data_tensor):
@@ -22,8 +27,46 @@ class CustomTensorDataset(Dataset):
     def __getitem__(self, idx):
         return self.data_tensor[idx]
 
+# Secrets come only from the environment (stg.storage), never from the run config.
+SECRET_KEY = re.compile(r"(api[_-]?key|secret|password|token|access[_-]?key)", re.IGNORECASE)
+
+# Models that ONLY support DataFrame input (not DataLoader).
+# These models have their own internal encoding/preprocessing.
+DATAFRAME_MODELS = [
+    'smote', 'smotesynthesizer',
+    'cart', 'cartsynthesizer',
+    'dpcart', 'dpcartsynthesizer',
+    'arf', 'arfsynthesizer',
+    'nflow', 'nflowsynthesizer',
+    'bayesiannetwork', 'bayesiannetworksynthesizer',
+    'great', 'greatsynthesizer',
+    'tabsyn', 'tabsynsynthesizer',
+    'autodiff', 'autodiffsynthesizer'
+]
+
+
+def _now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _record(uri, data, **extra):
+    return {"uri": uri, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data), **extra}
+
+
+def _read_input(uri, label, inputs, name):
+    if not storage.exists(uri):
+        raise FileNotFoundError(f"{label} not found at {uri}")
+    data = storage.read_bytes(uri)
+    inputs[name] = _record(uri, data)
+    return data
+
+
 def main():
-    parser = argparse.ArgumentParser(description='Table Synthesizers - Training with Management System')
+    parser = argparse.ArgumentParser(
+        description='Table Synthesizers - train one model and write one run folder',
+        epilog='Each path can be a local path or an s3:// URI. The run writes '
+               '<output>/<model>/<run_id>/: synthetic_data.csv, config.json and manifest.json. '
+               'Set STG_RUN_ID to name the run. Set STG_REQUIRE_OBJECT_STORAGE=1 to refuse local paths.')
     parser.add_argument('--profile', default='quick', choices=['quick', 'default', 'production'],
                        help='Configuration profile to use')
     parser.add_argument('--with-wandb', action='store_true',
@@ -31,16 +74,14 @@ def main():
     parser.add_argument('--template', type=str, default=None,
                        help='Configuration template to apply')
     parser.add_argument('--select-training-model', type=str, default=None,
-                       choices=['Identity', 'TVAE', 'CTGAN', 'PATECTGAN', 'SMOTE', 'CART', 'DPCART',
-                               'AIM', 'TabDDPM', 'TabSyn', 'AutoDiff', 'LTM_VAE',
-                               'ARF', 'NFlow', 'BayesianNetwork', 'GREAT'],
+                       choices=sorted(DEFAULT_MODELS),
                        help='Select training model algorithm (overrides config file)')
     parser.add_argument('--config-path', type=str, default=None,
-                       help='Path to the config file')
+                       help='Path or URI of the config file')
     parser.add_argument('--transformed-data-path', type=str, default=None,
-                       help='Path to the transformed data')
+                       help='Path or URI of the transformed data folder')
     parser.add_argument('--synthesizer-output-path', type=str, default=None,
-                       help='Path to the synthesizer output')
+                       help='Path or URI of the output root')
     args = parser.parse_args()
 
     print("="*80)
@@ -58,84 +99,70 @@ def main():
          raise ValueError("Transformed data path must be provided via --transformed-data-path or TRANSFORMED_DATA_PATH env var")
     if not output_path:
         raise ValueError("Output path must be provided via --synthesizer-output-path or SYNTHESIZER_OUTPUT_PATH env var")
+    for location in (config_path, transformed_data_path, output_path):
+        storage.check_allowed(location)
+
+    started_at = _now()
+    inputs = {}
 
     # Load the config JSON
-    if os.path.exists(config_path):
-        with open(config_path, 'r') as f:
-            config = json.load(f)
-        model = config.get('model')
-        N = config.get('N')
-        if model is None or N is None:
-            raise ValueError("The config file must contain 'model' and 'N' keys.")
-    else:
+    if not storage.exists(config_path):
         raise FileNotFoundError(f"Config file not found at {config_path}")
-    
+    config = json.loads(_read_input(config_path, "Config file", inputs, "config.json"))
+    secrets = sorted(k for k in config if SECRET_KEY.search(str(k)))
+    if secrets:
+        raise ValueError(f"The config file must not hold secrets: {secrets}. "
+                         "Give secrets as environment variables or *_FILE secret files.")
+    model = config.get('model')
+    N = config.get('N')
+    if model is None or N is None:
+        raise ValueError("The config file must contain 'model' and 'N' keys.")
+
     # Override model if --select-training-model is provided
     if args.select_training_model:
         print(f"🔄 Overriding model from config: '{model}' -> '{args.select_training_model}'")
         model = args.select_training_model
 
-    data_csv_file = os.path.join(transformed_data_path, 'transform_output.csv')
-    checkpoint_file = os.path.join(transformed_data_path, 'checkpoint.json')
-    data_info_file = os.path.join(transformed_data_path, 'data_info.json')
+    run_id = os.environ.get('STG_RUN_ID') or (
+        f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{model}-{uuid.uuid4().hex[:8]}")
+    run_dir = storage.join(output_path, model, run_id)
+    if storage.exists(storage.join(run_dir, 'manifest.json')):
+        raise storage.StorageError(f"The run {run_dir} already exists. A run never overwrites a run.")
+
+    data_csv_file = storage.join(transformed_data_path, 'transform_output.csv')
+    checkpoint_file = storage.join(transformed_data_path, 'checkpoint.json')
+    data_info_file = storage.join(transformed_data_path, 'data_info.json')
 
     # Load the DataFrame from CSV
-    if os.path.exists(data_csv_file):
-        df = pd.read_csv(data_csv_file)
-        
-        # Models that ONLY support DataFrame input (not DataLoader)
-        # These models have their own internal encoding/preprocessing
-        DATAFRAME_MODELS = [
-            'smote', 'smotesynthesizer',
-            'cart', 'cartsynthesizer', 
-            'dpcart', 'dpcartsynthesizer',
-            'arf', 'arfsynthesizer',
-            'nflow', 'nflowsynthesizer',
-            'bayesiannetwork', 'bayesiannetworksynthesizer',
-            'great', 'greatsynthesizer',
-            'tabsyn', 'tabsynsynthesizer',
-            'autodiff', 'autodiffsynthesizer'
-        ]
-        
-        # Normalize model name for comparison
-        model_key = model.lower() if isinstance(model, str) else ''
-        
-        if model_key in DATAFRAME_MODELS:
-            print(f"Model '{model}' detected: Using DataFrame input directly.")
-            # Verify DataFrame content before passing
-            if df.empty:
-                raise ValueError("Input DataFrame is empty.")
-            training_data = df
-        else:
-            # Legacy behavior: Convert to Tensor DataLoader
-            print(f"Model '{model}' detected: Converting to Tensor DataLoader.")
-            try:
-                # Attempt to convert to float tensors - this assumes all data is numerical!
-                tensor_data = torch.tensor(df.values, dtype=torch.float32)
-                custom_dataset = CustomTensorDataset(tensor_data)
-                training_data = DataLoader(custom_dataset, batch_size=32, shuffle=True)
-                print("DataLoader created successfully from CSV.")
-            except ValueError as e:
-                # Catch conversion errors (e.g., strings in data)
-                raise ValueError(f"Failed to convert data to FloatTensor for model '{model}'. "
-                               f"Ensure all data is numerical or use a model that supports DataFrames. Error: {e}")
-    else:
-        raise FileNotFoundError(f"Data CSV file not found at {data_csv_file}")
+    df = pd.read_csv(io.BytesIO(_read_input(data_csv_file, "Data CSV file", inputs, "transform_output.csv")))
 
-    # Load the Checkpoint
-    if os.path.exists(checkpoint_file):
-        with open(checkpoint_file, 'r') as f:
-            checkpoint = json.load(f)
-        print("checkpoint loaded successfully.")
+    # Normalize model name for comparison
+    model_key = model.lower() if isinstance(model, str) else ''
+
+    if model_key in DATAFRAME_MODELS:
+        print(f"Model '{model}' detected: Using DataFrame input directly.")
+        # Verify DataFrame content before passing
+        if df.empty:
+            raise ValueError("Input DataFrame is empty.")
+        training_data = df
     else:
-        raise FileNotFoundError(f"Checkpoint file not found at {checkpoint_file}")
-    
-    if os.path.exists(data_info_file):
-        with open(data_info_file, 'r') as f:
-            data_info = json.load(f)
-        print("data_info_file loaded successfully.")
-    else:
-        raise FileNotFoundError(f"Data info file not found at {data_info_file}")
+        # Legacy behavior: Convert to Tensor DataLoader
+        print(f"Model '{model}' detected: Converting to Tensor DataLoader.")
+        try:
+            # Attempt to convert to float tensors - this assumes all data is numerical!
+            tensor_data = torch.tensor(df.values, dtype=torch.float32)
+            custom_dataset = CustomTensorDataset(tensor_data)
+            training_data = DataLoader(custom_dataset, batch_size=32, shuffle=True)
+            print("DataLoader created successfully from CSV.")
+        except ValueError as e:
+            # Catch conversion errors (e.g., strings in data)
+            raise ValueError(f"Failed to convert data to FloatTensor for model '{model}'. "
+                           f"Ensure all data is numerical or use a model that supports DataFrames. Error: {e}")
+
+    checkpoint = json.loads(_read_input(checkpoint_file, "Checkpoint file", inputs, "checkpoint.json"))
+    print("checkpoint loaded successfully.")
+    data_info = json.loads(_read_input(data_info_file, "Data info file", inputs, "data_info.json"))
+    print("data_info_file loaded successfully.")
 
     synthesizer = TableSynthesizer(model, config, data_info)
 
@@ -147,7 +174,7 @@ def main():
     column_names = []
     for col, param in checkpoint['transformers_parameters'].items():
         column_names += [col+surfix for surfix in param['transformed_surfixes']]
-    
+
     if isinstance(sampled_data, torch.Tensor):
         sampled_data = sampled_data.detach().cpu().numpy()
         df_out = pd.DataFrame(sampled_data, columns=column_names)
@@ -161,10 +188,31 @@ def main():
         df_out = pd.DataFrame(sampled_data, columns=column_names)
 
     print(f"Output shape: {df_out.shape}")
-    os.makedirs(output_path, exist_ok=True)
-    synthetic_data_file = os.path.join(output_path, 'synthetic_data.csv')
-    df_out.to_csv(synthetic_data_file, index=False)
-    print(f"Synthetic data saved to {synthetic_data_file}")
+    outputs = {}
+    synthetic_data = df_out.to_csv(index=False).encode("utf-8")
+    config_copy = json.dumps(config, indent=2).encode("utf-8")
+    for name, data, extra in (("synthetic_data.csv", synthetic_data, {"rows": len(df_out)}),
+                              ("config.json", config_copy, {})):
+        uri = storage.join(run_dir, name)
+        storage.write_bytes(uri, data)
+        outputs[name] = _record(uri, data, **extra)
+
+    # The manifest is written last: a run folder with a manifest is complete.
+    manifest = {
+        "run_id": run_id,
+        "model": model,
+        "n_rows": N,
+        "started_at": started_at,
+        "finished_at": _now(),
+        "storage": "local" if storage.is_local(output_path) else storage.scheme(output_path),
+        "image": os.environ.get("STG_IMAGE"),
+        "image_digest": os.environ.get("STG_IMAGE_DIGEST"),
+        "inputs": inputs,
+        "outputs": outputs,
+    }
+    storage.write_text(storage.join(run_dir, "manifest.json"), json.dumps(manifest, indent=2))
+    print(f"Synthetic data saved to {outputs['synthetic_data.csv']['uri']}")
+    print(f"Run folder: {run_dir}")
 
 if __name__ == "__main__":
     main()

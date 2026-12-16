@@ -85,6 +85,8 @@ MODULE_MODEL = {
 _FULL_PREFIXES = (
     "docker/", "requirements", "setup.cfg", "pyproject.toml", ".dockerignore",
     "config/", "tests/", ".github/workflows/ci-cd.yaml",
+    # The images train with main.py (no TEST_<STAGE>_ON flag).
+    "main.py",
 )
 
 
