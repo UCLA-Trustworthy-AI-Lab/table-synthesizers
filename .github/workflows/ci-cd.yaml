@@ -143,13 +143,15 @@ jobs:
               --ignore-glob='**/test_smote.py' \
               $PYTEST_SELECT --junitxml=reports/unit.xml -v --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
       - name: Run unit tests in the image layout
-        # The images hold only src/, tests/, config/, setup.cfg and pyproject.toml.
+        # The images hold only src/, tests/, config/, setup.cfg, pyproject.toml,
+        # main.py and data_splits/.
         # Mount only those paths. A test that needs another repo file (scripts/,
         # .github/, README.md) fails here: mark it "repo" (pyproject.toml).
         run: |
           docker run --rm \
             -v ${{ github.workspace }}/src:/app/src -v ${{ github.workspace }}/tests:/app/tests -v ${{ github.workspace }}/config:/app/config \
             -v ${{ github.workspace }}/setup.cfg:/app/setup.cfg -v ${{ github.workspace }}/pyproject.toml:/app/pyproject.toml \
+            -v ${{ github.workspace }}/main.py:/app/main.py -v ${{ github.workspace }}/data_splits:/app/data_splits \
             "$IMAGE" pytest tests/unit -m "not gpu and not synthcity and not repo" \
               --ignore-glob='**/test_arf.py' \
               --ignore-glob='**/test_bayesian_network.py' \
@@ -157,14 +159,10 @@ jobs:
               --ignore-glob='**/test_nflow.py' \
               --ignore-glob='**/test_smote.py' \
               -q --tb=short
-      - name: Collect the default tests of the base image
-        # The default CMD of the image must collect without the repo checkout.
-        # Mount only the paths that the Dockerfile copies (see "Run unit tests in the image layout").
-        run: |
-          docker run --rm -e PYTEST_ADDOPTS="--collect-only -q" \
-            -v ${{ github.workspace }}/src:/app/src -v ${{ github.workspace }}/tests:/app/tests -v ${{ github.workspace }}/config:/app/config \
-            -v ${{ github.workspace }}/setup.cfg:/app/setup.cfg -v ${{ github.workspace }}/pyproject.toml:/app/pyproject.toml \
-            "$IMAGE"
+      - name: Check the run modes of the base image
+        # Each TEST_<STAGE>_ON flag collects its tests, two flags stop the run, and
+        # with no flag the image trains one model (scripts/check_image_modes.sh).
+        run: scripts/check_image_modes.sh "$IMAGE" UNIT INTEGRATION EDGE
       - name: Record image versions (unit)
         if: ${{ !cancelled() }}
         run: |
@@ -339,14 +337,10 @@ jobs:
               --ignore-glob='**/test_nflow.py' \
               --ignore-glob='**/test_smote.py' \
               $PYTEST_SELECT --junitxml=reports/gpu.xml -v --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
-      - name: Collect the default tests of the gpu image
-        # The default CMD of the image must collect without the repo checkout.
-        # Mount only the paths that the Dockerfile copies (see "Run unit tests in the image layout").
-        run: |
-          docker run --rm -e PYTEST_ADDOPTS="--collect-only -q" \
-            -v ${{ github.workspace }}/src:/app/src -v ${{ github.workspace }}/tests:/app/tests -v ${{ github.workspace }}/config:/app/config \
-            -v ${{ github.workspace }}/setup.cfg:/app/setup.cfg -v ${{ github.workspace }}/pyproject.toml:/app/pyproject.toml \
-            "$IMAGE"
+      - name: Check the run modes of the gpu image
+        # Each TEST_<STAGE>_ON flag collects its tests, two flags stop the run, and
+        # with no flag the image trains one model (scripts/check_image_modes.sh).
+        run: scripts/check_image_modes.sh "$IMAGE" GPU
       - name: Record image versions (GPU)
         if: ${{ !cancelled() }}
         run: |
@@ -411,14 +405,10 @@ jobs:
             bash -c "python -c 'import stg; print(\"stg from\", stg.__file__)' && \
               timeout 55m pytest tests/unit tests/integration --models \"$SYNTHCITY_MODELS\" \
               --junitxml=reports/synthcity.xml -v --tb=short --durations=15"
-      - name: Collect the default tests of the synthcity image
-        # The default CMD of the image must collect without the repo checkout.
-        # Mount only the paths that the Dockerfile copies (see "Run unit tests in the image layout").
-        run: |
-          docker run --rm -e PYTEST_ADDOPTS="--collect-only -q" \
-            -v ${{ github.workspace }}/src:/app/src -v ${{ github.workspace }}/tests:/app/tests -v ${{ github.workspace }}/config:/app/config \
-            -v ${{ github.workspace }}/setup.cfg:/app/setup.cfg -v ${{ github.workspace }}/pyproject.toml:/app/pyproject.toml \
-            "$IMAGE"
+      - name: Check the run modes of the synthcity image
+        # Each TEST_<STAGE>_ON flag collects its tests, two flags stop the run, and
+        # with no flag the image trains one model (scripts/check_image_modes.sh).
+        run: scripts/check_image_modes.sh "$IMAGE" SYNTHCITY
       - name: Record image versions (synthcity)
         if: ${{ !cancelled() }}
         run: |

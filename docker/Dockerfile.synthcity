@@ -147,11 +147,18 @@ COPY --from=builder /app/pyproject.toml ./
 
 COPY config/ config/
 COPY tests/  tests/
+# main.py trains one model. data_splits/ feeds the sandbox datasets of the tests.
+COPY main.py ./
+COPY data_splits/ data_splits/
 
 # Expose CUDA visibility to PyTorch so detect_best_device() can find the GPU.
 # GREAT and NFlow will use CUDA automatically; ARF and BayesianNetwork stay CPU.
 ENV NVIDIA_VISIBLE_DEVICES=all
 ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility
 
-# Default: run synthcity-marked tests
-CMD ["pytest", "-m", "(synthcity or edge_synthcity) and not repo", "tests/", "-v", "--tb=short"]
+# One task for each run (docker/run_mode.py):
+#   TEST_<STAGE>_ON=1  run one test stage. This image: SYNTHCITY.
+#   no flag           train one model with main.py.
+ENV STG_IMAGE=synthcity
+COPY --chmod=755 docker/run_mode.py /usr/local/bin/stg-run
+CMD ["stg-run"]

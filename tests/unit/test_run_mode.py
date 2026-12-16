@@ -1,0 +1,104 @@
+"""Tests for docker/run_mode.py: one container run does one task.
+
+TEST_<STAGE>_ON=1 runs one test stage. With no flag, the image trains one model.
+"""
+
+import importlib.util
+import sys
+from pathlib import Path
+
+import pytest
+
+# The images hold this script at /usr/local/bin/stg-run, not at docker/.
+pytestmark = pytest.mark.repo
+_SCRIPT = Path(__file__).resolve().parents[2] / "docker" / "run_mode.py"
+if not _SCRIPT.parent.is_dir():
+    pytest.skip("needs docker/ from the repo checkout", allow_module_level=True)
+
+_spec = importlib.util.spec_from_file_location("run_mode", _SCRIPT)
+run_mode = importlib.util.module_from_spec(_spec)
+sys.modules["run_mode"] = run_mode
+_spec.loader.exec_module(run_mode)
+
+
+def _pytest_step(steps):
+    return steps[-1]
+
+
+def test_no_flag_trains_one_model():
+    assert run_mode.plan({}, "base") == [["python", "main.py"]]
+
+
+def test_flag_set_to_zero_is_off():
+    assert run_mode.plan({"TEST_UNIT_ON": "0"}, "base") == [["python", "main.py"]]
+
+
+def test_unit_flag_runs_only_the_unit_tests_without_repo_tests():
+    steps = run_mode.plan({"TEST_UNIT_ON": "1"}, "base")
+    assert len(steps) == 1
+    step = _pytest_step(steps)
+    assert step[:2] == ["pytest", "tests/unit"]
+    assert step[step.index("-m") + 1] == "not repo"
+
+
+def test_lowercase_flag_works():
+    steps = run_mode.plan({"test_unit_on": "1"}, "base")
+    assert _pytest_step(steps)[:2] == ["pytest", "tests/unit"]
+
+
+@pytest.mark.parametrize("stage, image, path", [
+    ("INTEGRATION", "base", "tests/integration"),
+    ("EDGE", "base", "tests/integration/test_edge_cases.py"),
+    ("GPU", "gpu", "tests/"),
+    ("SYNTHCITY", "synthcity", "tests/"),
+])
+def test_stages_with_datasets_set_up_the_sandbox_first(stage, image, path):
+    steps = run_mode.plan({f"TEST_{stage}_ON": "1"}, image)
+    assert steps[0] == ["python", "tests/integration/setup_sandbox_datasets.py"]
+    step = _pytest_step(steps)
+    assert step[:2] == ["pytest", path]
+    assert "not repo" in step[step.index("-m") + 1]
+
+
+def test_two_flags_are_an_error():
+    with pytest.raises(run_mode.ModeError, match="only one"):
+        run_mode.plan({"TEST_UNIT_ON": "1", "TEST_EDGE_ON": "1"}, "base")
+
+
+def test_unknown_flag_is_an_error():
+    with pytest.raises(run_mode.ModeError, match="TEST_UNITS_ON"):
+        run_mode.plan({"TEST_UNITS_ON": "1"}, "base")
+
+
+def test_flag_value_must_be_0_or_1():
+    with pytest.raises(run_mode.ModeError, match="0 or 1"):
+        run_mode.plan({"TEST_UNIT_ON": "yes"}, "base")
+
+
+@pytest.mark.parametrize("stage, image", [("SYNTHCITY", "base"), ("UNIT", "synthcity"), ("GPU", "base")])
+def test_stage_must_belong_to_the_image(stage, image):
+    with pytest.raises(run_mode.ModeError, match=f"{image} image"):
+        run_mode.plan({f"TEST_{stage}_ON": "1"}, image)
+
+
+def test_main_returns_2_and_runs_nothing_on_an_error(monkeypatch, capsys):
+    monkeypatch.setenv("TEST_UNIT_ON", "1")
+    monkeypatch.setenv("TEST_EDGE_ON", "1")
+    monkeypatch.setenv("STG_IMAGE", "base")
+    ran = []
+    monkeypatch.setattr(run_mode.os, "execvp", lambda *a: ran.append(a))
+    monkeypatch.setattr(run_mode.subprocess, "run", lambda *a, **k: ran.append(a))
+    assert run_mode.main() == 2
+    assert ran == []
+    assert "only one" in capsys.readouterr().err
+
+
+def test_main_stops_when_a_setup_step_fails(monkeypatch):
+    monkeypatch.setenv("TEST_EDGE_ON", "1")
+    monkeypatch.setenv("STG_IMAGE", "base")
+    execs = []
+    monkeypatch.setattr(run_mode.os, "execvp", lambda *a: execs.append(a))
+    monkeypatch.setattr(run_mode.subprocess, "run",
+                        lambda *a, **k: type("R", (), {"returncode": 3})())
+    assert run_mode.main() == 3
+    assert execs == []
