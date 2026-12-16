@@ -3,6 +3,14 @@
 import importlib.util
 import os
 import sys
+from pathlib import Path
+
+import pytest
+
+# The images do not hold scripts/, so leave this module out of a run in an image.
+pytestmark = pytest.mark.repo
+if not Path(__file__).resolve().parents[2].joinpath("scripts").is_dir():
+    pytest.skip("needs scripts/ from the repo checkout", allow_module_level=True)
 
 _SCRIPT = os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "freeze_image.py")
 _spec = importlib.util.spec_from_file_location("freeze_image", _SCRIPT)

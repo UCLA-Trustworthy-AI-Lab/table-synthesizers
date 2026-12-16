@@ -6,9 +6,14 @@ from pathlib import Path
 
 import pytest
 
-_SPEC = importlib.util.spec_from_file_location(
-    "env_check", Path(__file__).resolve().parents[2] / "scripts" / "env_check.py"
-)
+_SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+
+# The images do not hold scripts/, so leave this module out of a run in an image.
+pytestmark = pytest.mark.repo
+if not _SCRIPTS.is_dir():
+    pytest.skip("needs scripts/ from the repo checkout", allow_module_level=True)
+
+_SPEC = importlib.util.spec_from_file_location("env_check", _SCRIPTS / "env_check.py")
 env_check = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(env_check)
 

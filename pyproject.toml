@@ -19,4 +19,5 @@ markers = [
     "edge_synthcity: edge cases for synthcity models (ARF, BayesianNetwork, GREAT, NFlow)",
     "edge_gpu: edge cases for GPU-heavy models (CTGAN, PATECTGAN, TabDDPM, AutoDiff, TabSyn)",
     "slow: tests that take >30s",
+    "repo: tests that read repo files that the images do not hold (scripts/, .github/, README.md)",
 ]
