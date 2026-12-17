@@ -224,12 +224,13 @@ class CTGAN(BaseSynthesizer):
             self.optimizerG.step()
 
             global_step += 1
-            self.report(step=global_step, epoch=i + 1, samples=self._batch_size,
-                        loss_g=loss_g.detach(), loss_d=loss_d.detach(),
-                        gradient_penalty=pen.detach(), cond_loss=cross_entropy,
-                        grad_norm_g=grad_norm_g, grad_norm_d=grad_norm_d,
-                        lr_g=self.optimizerG.param_groups[0]['lr'],
-                        lr_d=self.optimizerD.param_groups[0]['lr'])
+            if self.recording:
+                self.report(step=global_step, epoch=i + 1, samples=self._batch_size,
+                            loss_g=loss_g.detach(), loss_d=loss_d.detach(),
+                            gradient_penalty=pen.detach(), cond_loss=cross_entropy,
+                            grad_norm_g=grad_norm_g, grad_norm_d=grad_norm_d,
+                            lr_g=self.optimizerG.param_groups[0]['lr'],
+                            lr_d=self.optimizerD.param_groups[0]['lr'])
 
             
         self.training_loss = loss_g
@@ -242,10 +243,11 @@ class CTGAN(BaseSynthesizer):
                 float(loss_d.detach().cpu()),
             )
 
-        self.report(epoch=i + 1, loss_g=loss_g.detach(), loss_d=loss_d.detach(),
-                    weight_norm_g=weight_norm(self._generator.parameters()),
-                    weight_norm_d=weight_norm(self.discriminator.parameters()),
-                    epoch_time_s=time.monotonic() - epoch_start)
+        if self.recording:
+            self.report(epoch=i + 1, loss_g=loss_g.detach(), loss_d=loss_d.detach(),
+                        weight_norm_g=weight_norm(self._generator.parameters()),
+                        weight_norm_d=weight_norm(self.discriminator.parameters()),
+                        epoch_time_s=time.monotonic() - epoch_start)
 
         # Early stopping on generator loss
         current_loss_g = float(loss_g.detach().cpu())

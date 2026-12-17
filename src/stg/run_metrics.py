@@ -103,19 +103,22 @@ class Recorder:
             return _jsonl(list(self.system))
 
 
+def _norm(tensors):
+    # Add the squares on the device, then copy one number to the host (one GPU sync).
+    tensors = list(tensors)
+    if not tensors:
+        return None
+    return math.sqrt(sum(t.detach().float().pow(2).sum() for t in tensors).item())
+
+
 def grad_norm(parameters):
     """The L2 norm of all gradients. It does not change the gradients. None if no gradients."""
-    total, found = 0.0, False
-    for p in parameters:
-        if p.grad is not None:
-            total += float(p.grad.detach().float().pow(2).sum())
-            found = True
-    return math.sqrt(total) if found else None
+    return _norm(p.grad for p in parameters if p.grad is not None)
 
 
 def weight_norm(parameters):
     """The L2 norm of all weights."""
-    return math.sqrt(sum(float(p.detach().float().pow(2).sum()) for p in parameters))
+    return _norm(parameters) or 0.0
 
 
 def _proc_io():
@@ -152,6 +155,17 @@ def _gpu():
     return out
 
 
+_PROCESS = None
+
+
+def _process():
+    # Keep one Process: cpu_percent() measures the time since the last call on the same object.
+    global _PROCESS
+    if _PROCESS is None or _PROCESS.pid != os.getpid():
+        _PROCESS = psutil.Process()
+    return _PROCESS
+
+
 def collect_system(path="."):
     """One sample of system values. It uses psutil if the image has it, else the stdlib."""
     sample = {"disk_free_bytes": shutil.disk_usage(path).free}
@@ -163,7 +177,7 @@ def collect_system(path="."):
     if hasattr(os, "getloadavg"):
         sample["load_avg_1m"] = os.getloadavg()[0]
     if psutil is not None:
-        proc = psutil.Process()
+        proc = _process()
         sample["cpu_percent"] = proc.cpu_percent(interval=None)
         sample["rss_bytes"] = proc.memory_info().rss
         sample["system_mem_percent"] = psutil.virtual_memory().percent

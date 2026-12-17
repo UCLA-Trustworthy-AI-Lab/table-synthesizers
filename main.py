@@ -62,14 +62,21 @@ def _read_input(uri, label, inputs, name):
     return data
 
 
+MAX_MONITOR_INTERVAL = 86400
+# Every file that a run can write. If one exists, the run ID is used (also by a failed run).
+RUN_FILES = ('manifest.json', 'synthetic_data.csv', 'config.json',
+             'metrics/train.jsonl', 'metrics/system.jsonl')
+
+
 def _monitor_interval():
     value = os.environ.get('STG_SYSTEM_METRICS_INTERVAL', '10')
     try:
         interval = float(value)
     except ValueError:
         interval = 0.0
-    if not interval > 0:
-        raise ValueError(f"STG_SYSTEM_METRICS_INTERVAL must be a number of seconds above 0, not {value!r}")
+    if not 0 < interval <= MAX_MONITOR_INTERVAL:
+        raise ValueError("STG_SYSTEM_METRICS_INTERVAL must be a number of seconds above 0 "
+                         f"and not more than {MAX_MONITOR_INTERVAL}, not {value!r}")
     return interval
 
 
@@ -151,6 +158,9 @@ def main():
     run_dir = storage.join(output_path, model, run_id)
     if storage.exists(storage.join(run_dir, 'manifest.json')):
         raise storage.StorageError(f"The run {run_dir} already exists. A run never overwrites a run.")
+    if any(storage.exists(storage.join(run_dir, name)) for name in RUN_FILES):
+        raise storage.StorageError(f"The run {run_dir} already exists, with no manifest: an earlier run "
+                                   "with this ID failed and left files. Use a new STG_RUN_ID.")
 
     data_csv_file = storage.join(transformed_data_path, 'transform_output.csv')
     checkpoint_file = storage.join(transformed_data_path, 'checkpoint.json')

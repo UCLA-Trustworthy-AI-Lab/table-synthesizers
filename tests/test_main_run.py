@@ -171,3 +171,27 @@ def test_a_bad_monitor_interval_stops_the_run_before_training(run_inputs):
     assert result.returncode != 0
     assert "STG_SYSTEM_METRICS_INTERVAL" in result.stderr
     assert not (tmp / "out").exists()
+
+
+def test_a_retry_after_a_failed_run_stops_before_training(run_inputs, monkeypatch):
+    tmp, config, data = run_inputs
+    module = _main_in_process(monkeypatch, config, data, tmp / "out", "m5")
+
+    def fail(self, *a, **k):
+        raise ValueError("Invalid loss_d!!!")
+
+    monkeypatch.setattr(module.TableSynthesizer, "fit", fail)
+    with pytest.raises(ValueError):
+        module.main()
+    calls = []
+    monkeypatch.setattr(module.TableSynthesizer, "fit", lambda self, *a, **k: calls.append(1))
+    with pytest.raises(module.storage.StorageError, match="already exists"):
+        module.main()
+    assert calls == []
+
+
+def test_an_infinite_monitor_interval_is_refused(run_inputs):
+    tmp, config, data = run_inputs
+    result = _run(config, data, tmp / "out", STG_RUN_ID="m6", STG_SYSTEM_METRICS_INTERVAL="inf")
+    assert result.returncode != 0
+    assert "STG_SYSTEM_METRICS_INTERVAL" in result.stderr

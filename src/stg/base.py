@@ -225,6 +225,11 @@ class BaseSynthesizer:
     """Attach a stg.run_metrics.Recorder. Then report() sends the training metrics to it."""
     self._recorder = recorder
 
+  @property
+  def recording(self):
+    """True if a recorder is attached. Use it to skip the cost of a metric that nobody records."""
+    return getattr(self, "_recorder", None) is not None
+
   def report(self, **values):
     """Report training metrics (step=, epoch=, samples=, loss=, ...). No recorder: no effect."""
     recorder = getattr(self, "_recorder", None)

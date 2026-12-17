@@ -108,7 +108,7 @@ def test_monitor_stops_when_the_wrapped_code_raises():
 
 def test_monitor_samples_on_each_interval():
     rec = Recorder()
-    with SystemMonitor(rec, interval=0.05):
+    with SystemMonitor(rec, interval=0.05, probe=lambda path: {}):
         threading.Event().wait(0.3)
     assert sum(r["event"] == "tick" for r in rec.system) >= 2
 
@@ -126,6 +126,23 @@ def test_system_probe_with_psutil():
     sample = run_metrics.collect_system(".")
     assert sample["rss_bytes"] > 0
     assert "cpu_percent" in sample
+
+
+def test_cpu_percent_measures_the_time_between_two_samples():
+    pytest.importorskip("psutil")
+    import time
+    run_metrics.collect_system(".")
+    end = time.monotonic() + 0.3
+    while time.monotonic() < end:
+        sum(i * i for i in range(1000))
+    assert run_metrics.collect_system(".")["cpu_percent"] > 0
+
+
+def test_toy_report_is_off_with_no_recorder():
+    toy = _Toy()
+    assert toy.recording is False
+    toy.set_recorder(Recorder())
+    assert toy.recording is True
 
 
 def test_system_jsonl_is_strict_json():
