@@ -1,6 +1,7 @@
 """main.py trains one model and writes one run folder with a manifest."""
 
 import csv
+import hashlib
 import json
 import os
 import random
@@ -95,3 +96,102 @@ def test_model_choices_come_from_the_registry():
     for model in ("TabDiff", "GaussianCopula", "CTGAN"):
         assert model in result.stdout
     assert "LTM_VAE" not in result.stdout
+
+
+def _jsonl(path):
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def test_writes_the_metrics_files_and_lists_them_in_the_manifest(run_inputs):
+    tmp, config, data = run_inputs
+    result = _run(config, data, tmp / "out", STG_RUN_ID="m1")
+    assert result.returncode == 0, result.stderr
+    run = tmp / "out" / "Identity" / "m1"
+    system = _jsonl(run / "metrics" / "system.jsonl")
+    assert [r["event"] for r in system][0] == "start" and system[-1]["event"] == "stop"
+    assert (run / "metrics" / "train.jsonl").exists()
+    outputs = json.loads((run / "manifest.json").read_text())["outputs"]
+    for name in ("metrics/train.jsonl", "metrics/system.jsonl"):
+        data_bytes = (run / name).read_bytes()
+        assert outputs[name]["sha256"] == hashlib.sha256(data_bytes).hexdigest()
+        assert outputs[name]["rows"] == len(data_bytes.splitlines())
+
+
+def _main_in_process(monkeypatch, config, data, out, run_id):
+    import importlib.util
+    for key in [k for k in os.environ if k.startswith("STG_")]:
+        monkeypatch.delenv(key)
+    monkeypatch.setenv("SYNTHESIZER_CONFIG_PATH", str(config))
+    monkeypatch.setenv("TRANSFORMED_DATA_PATH", str(data))
+    monkeypatch.setenv("SYNTHESIZER_OUTPUT_PATH", str(out))
+    monkeypatch.setenv("STG_RUN_ID", run_id)
+    monkeypatch.setattr(sys, "argv", ["main.py"])
+    spec = importlib.util.spec_from_file_location("stg_main_under_test", MAIN)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_model_reports_go_to_train_jsonl(run_inputs, monkeypatch):
+    tmp, config, data = run_inputs
+    module = _main_in_process(monkeypatch, config, data, tmp / "out", "m2")
+    real_fit = module.TableSynthesizer.fit
+
+    def fit(self, *a, **k):
+        self.model.report(step=1, epoch=1, samples=4, loss=0.5)
+        return real_fit(self, *a, **k)
+
+    monkeypatch.setattr(module.TableSynthesizer, "fit", fit)
+    module.main()
+    (row,) = _jsonl(tmp / "out" / "Identity" / "m2" / "metrics" / "train.jsonl")
+    assert row["loss"] == 0.5 and row["step"] == 1
+
+
+def test_a_failed_run_keeps_its_metrics_and_writes_no_manifest(run_inputs, monkeypatch):
+    tmp, config, data = run_inputs
+    module = _main_in_process(monkeypatch, config, data, tmp / "out", "m3")
+
+    def fit(self, *a, **k):
+        self.model.report(step=1, loss=float("nan"))
+        raise ValueError("Invalid loss_d!!!")
+
+    monkeypatch.setattr(module.TableSynthesizer, "fit", fit)
+    with pytest.raises(ValueError, match="Invalid loss_d"):
+        module.main()
+    run = tmp / "out" / "Identity" / "m3"
+    assert not (run / "manifest.json").exists()
+    (row,) = _jsonl(run / "metrics" / "train.jsonl")
+    assert row["loss"] is None
+    assert _jsonl(run / "metrics" / "system.jsonl")[-1]["event"] == "stop"
+
+
+def test_a_bad_monitor_interval_stops_the_run_before_training(run_inputs):
+    tmp, config, data = run_inputs
+    result = _run(config, data, tmp / "out", STG_RUN_ID="m4", STG_SYSTEM_METRICS_INTERVAL="soon")
+    assert result.returncode != 0
+    assert "STG_SYSTEM_METRICS_INTERVAL" in result.stderr
+    assert not (tmp / "out").exists()
+
+
+def test_a_retry_after_a_failed_run_stops_before_training(run_inputs, monkeypatch):
+    tmp, config, data = run_inputs
+    module = _main_in_process(monkeypatch, config, data, tmp / "out", "m5")
+
+    def fail(self, *a, **k):
+        raise ValueError("Invalid loss_d!!!")
+
+    monkeypatch.setattr(module.TableSynthesizer, "fit", fail)
+    with pytest.raises(ValueError):
+        module.main()
+    calls = []
+    monkeypatch.setattr(module.TableSynthesizer, "fit", lambda self, *a, **k: calls.append(1))
+    with pytest.raises(module.storage.StorageError, match="already exists"):
+        module.main()
+    assert calls == []
+
+
+def test_an_infinite_monitor_interval_is_refused(run_inputs):
+    tmp, config, data = run_inputs
+    result = _run(config, data, tmp / "out", STG_RUN_ID="m6", STG_SYSTEM_METRICS_INTERVAL="inf")
+    assert result.returncode != 0
+    assert "STG_SYSTEM_METRICS_INTERVAL" in result.stderr

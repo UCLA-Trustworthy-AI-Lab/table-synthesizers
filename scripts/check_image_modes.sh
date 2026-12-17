@@ -73,6 +73,15 @@ rows=$(( $(wc -l < "$work/out/Identity/check/synthetic_data.csv") - 1 ))
 echo "synthetic_data.csv rows: $rows"
 [ "$rows" -eq 20 ] || { echo "FAIL: expected 20 rows"; exit 1; }
 [ -f "$work/out/Identity/check/manifest.json" ] || { echo "FAIL: no manifest.json"; exit 1; }
+python3 - "$work/out/Identity/check" <<'PY'
+import json, sys
+run = sys.argv[1]
+outputs = json.load(open(f"{run}/manifest.json"))["outputs"]
+system = [json.loads(line) for line in open(f"{run}/metrics/system.jsonl")]
+print("metrics/system.jsonl rows:", len(system), "| events:", system[0]["event"], "->", system[-1]["event"])
+assert {"metrics/train.jsonl", "metrics/system.jsonl"} <= set(outputs), "FAIL: the manifest does not list the metrics"
+assert system[0]["event"] == "start" and system[-1]["event"] == "stop", "FAIL: no start and stop samples"
+PY
 
 echo "== S3: start MinIO"
 # pgsty/minio is a community build of MinIO (the official images are no longer published).
@@ -112,5 +121,8 @@ rows = len(storage.read_csv(run + 'synthetic_data.csv'))
 manifest = json.loads(storage.read_text(run + 'manifest.json'))
 print('s3 synthetic_data.csv rows:', rows, '| manifest storage:', manifest['storage'])
 assert rows == 20 and manifest['storage'] == 's3', 'FAIL: S3 run is not complete'
+system = storage.read_text(run + 'metrics/system.jsonl').splitlines()
+print('s3 metrics/system.jsonl rows:', len(system))
+assert len(system) >= 2 and 'metrics/train.jsonl' in manifest['outputs'], 'FAIL: S3 run has no metrics'
 "
 echo "All mode checks passed for $image"

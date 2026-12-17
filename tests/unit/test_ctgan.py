@@ -56,3 +56,23 @@ def test_ctgan_save_load(sample_data, tmp_path):
     new_model.load_state(save_path)
     
     assert new_model.model_loaded is True
+
+
+def test_ctgan_reports_step_and_epoch_metrics(sample_data):
+    """#60 step 3: each generator step and each epoch go to the attached recorder."""
+    from stg.run_metrics import Recorder
+    rec = Recorder()
+    model = CTGAN(epochs=2, batch_size=10, verbose=False)
+    model.set_recorder(rec)
+    model.fit(sample_data)
+    steps = [r for r in rec.train if "step" in r]
+    epochs = [r for r in rec.train if "step" not in r]
+    assert steps, "no step rows"
+    assert [r["step"] for r in steps] == list(range(1, len(steps) + 1))
+    for key in ("loss_g", "loss_d", "gradient_penalty", "grad_norm_g", "grad_norm_d", "lr_g", "lr_d"):
+        assert key in steps[0], key
+    assert steps[0]["grad_norm_g"] is not None and steps[0]["grad_norm_d"] is not None
+    assert rec.progress()[1] == 10 * len(steps)
+    assert [r["epoch"] for r in epochs] == [1, 2]
+    for key in ("loss_g", "loss_d", "weight_norm_g", "weight_norm_d", "epoch_time_s"):
+        assert key in epochs[0], key

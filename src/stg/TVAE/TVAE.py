@@ -12,6 +12,7 @@ import time
 import threading
 
 from ..base import BaseSynthesizer
+from ..run_metrics import grad_norm, weight_norm
 
 
 class Encoder(Module):
@@ -175,8 +176,10 @@ class TVAE(BaseSynthesizer):
     best_loss = float('inf')
     epochs_no_improve = 0
 
+    global_step = 0
     for i in range(self._epochs):
         self.current_epoch = i + 1
+        epoch_start = time.monotonic()
         if i % log_interval == 0:
             logging.getLogger(__name__).info("TVAE epoch %d/%d", i + 1, self._epochs)
 
@@ -195,8 +198,18 @@ class TVAE(BaseSynthesizer):
             )
             loss = loss_1 + loss_2
             loss.backward()
+            step_grad_norm = grad_norm(
+                list(self.encoder.parameters()) + list(self.decoder.parameters())
+            ) if self.recording else None
             self.optimizerAE.step()
             self.decoder.sigma.data.clamp_(0.01, 1.0)
+
+            global_step += 1
+            if self.recording:
+                self.report(step=global_step, epoch=i + 1, samples=real.shape[0],
+                            loss=loss.detach(), loss_reconstruction=loss_1.detach(),
+                            loss_kl=loss_2.detach(), grad_norm=step_grad_norm,
+                            lr=self.optimizerAE.param_groups[0]['lr'])
 
             self.current_training_loss = loss.item()
             epoch_loss += loss.item()
@@ -204,6 +217,11 @@ class TVAE(BaseSynthesizer):
 
         # Early stopping on epoch-average loss
         avg_loss = epoch_loss / max(n_batches, 1)
+        if self.recording:
+            self.report(epoch=i + 1, loss=avg_loss,
+                        weight_norm=weight_norm(
+                            list(self.encoder.parameters()) + list(self.decoder.parameters())),
+                        epoch_time_s=time.monotonic() - epoch_start)
         if avg_loss < best_loss:
             best_loss = avg_loss
             epochs_no_improve = 0

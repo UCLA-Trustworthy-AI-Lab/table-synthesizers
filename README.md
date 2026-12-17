@@ -110,10 +110,12 @@ docker run --rm -v "$PWD/work":/work \
 
 - `config.json` has the keys `model` and `N` (the number of rows to sample).
 - `TRANSFORMED_DATA_PATH` holds `transform_output.csv`, `checkpoint.json` and `data_info.json`.
-- The container writes one run folder, `<SYNTHESIZER_OUTPUT_PATH>/<model>/<run_id>/`, with `synthetic_data.csv`, `config.json` and `manifest.json`. The manifest records the inputs (with SHA-256), the outputs, the times and the image. A run never overwrites a file. Set `STG_RUN_ID` to name the run.
+- The container writes one run folder, `<SYNTHESIZER_OUTPUT_PATH>/<model>/<run_id>/`, with `synthetic_data.csv`, `config.json`, `metrics/train.jsonl`, `metrics/system.jsonl` and `manifest.json`. The manifest records the inputs (with SHA-256), the outputs, the times and the image. A run never overwrites a file. Set `STG_RUN_ID` to name the run.
 - Each of the 3 paths can be a local path or an `s3://bucket/key` URI. S3 works with AWS S3, MinIO and other S3-compatible storage. For storage that is not AWS, set `AWS_ENDPOINT_URL`.
 - Give credentials only as environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`), as secret files (`AWS_ACCESS_KEY_ID_FILE`, `AWS_SECRET_ACCESS_KEY_FILE`), or through an IAM role. The run refuses a config file that holds a secret, such as `api_key`.
 - Local storage is for demos and proofs of concept. Set `STG_REQUIRE_OBJECT_STORAGE=1` to refuse local paths.
+- `metrics/train.jsonl` has one JSON row for each training step and each epoch: the losses, the learning rate, the gradient norm and the weight norm. CTGAN and TVAE write these rows now. The other models follow in later PRs.
+- `metrics/system.jsonl` has one row at the start, one row every `STG_SYSTEM_METRICS_INTERVAL` seconds (default 10), and one row at the end: steps/s, samples/s, CPU, memory, disk and GPU memory. The run writes both files one time, at the end. If the training fails, the run still writes them, but it writes no manifest.
 - If two flags are 1, or the image does not have the stage, the container stops with exit code 2.
 - Give extra pytest options in `PYTEST_ADDOPTS`, for example `-e PYTEST_ADDOPTS="-k ctgan"`.
 - A command after the image name runs instead of the modes, for example `docker run --rm <image> python -c "import stg"`.
