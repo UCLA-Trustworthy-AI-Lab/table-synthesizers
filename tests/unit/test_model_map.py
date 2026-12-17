@@ -48,6 +48,7 @@ def test_model_for_nodeid(nodeid, expected):
         (["src/stg/CTGAN/ctgan.py", "requirements.txt"], "full", []),
         (["docker/Dockerfile.gpu"], "full", []),
         (["setup.cfg"], "full", []),
+        (["main.py"], "full", []),
         (["tests/conftest.py"], "full", []),
         (["tests/model_map.py"], "full", []),
         (["tests/integration/test_edge_cases.py"], "full", []),
