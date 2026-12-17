@@ -13,6 +13,7 @@ from sklearn.preprocessing import MinMaxScaler, OneHotEncoder, LabelEncoder
 # Import managers as strict dependencies
 from .data_manager import DataManager
 from .config_manager import ConfigManager
+from .training import TrainingSettings, setting_alias
 
 # Import DataLoader for file loading.
 # Prefer package import (`data_loader`) for installed/test environments,
@@ -40,6 +41,7 @@ class SimpleTensorDataset(torch.utils.data.Dataset):
 
 
 class BaseSynthesizer:
+
   """
     The parent class for all synthetic models. This class provides a template for defining custom synthesizers. 
     Subclasses should override the following methods as needed: __init__(), train(), generate(), get_state(), 
@@ -96,6 +98,10 @@ class BaseSynthesizer:
     update_frontend()
         Calculates and sends important training progress information to the client.
   """
+
+  # The number of epochs lives in self.train_settings. _epochs is the old name.
+  _epochs = setting_alias("epochs")
+
   def __init__(self, data_info=None, checkpoint_interval_seconds=None, epochs=None, messageSender=None, seed: int = None,
                enable_data_manager: bool = True, enable_config_manager: bool = True,
                data_dir: Optional[str] = None, config_dir: Optional[str] = None, **kwargs):
@@ -118,6 +124,7 @@ class BaseSynthesizer:
     self.checkpoint_interval_seconds = checkpoint_interval_seconds
     self.current_training_loss = None
     self.current_epoch = 0
+    self.train_settings = self.__dict__.get("train_settings") or TrainingSettings()
     self._epochs = epochs
     self.passed_training_time = 0
     self.timer =None

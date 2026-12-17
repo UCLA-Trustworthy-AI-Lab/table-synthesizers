@@ -13,6 +13,7 @@ import threading
 
 from ..base import BaseSynthesizer
 from ..run_metrics import grad_norm, weight_norm
+from ..training import EarlyStopping, TrainingProgress, setting_alias
 
 
 class Encoder(Module):
@@ -121,6 +122,13 @@ def _loss_function(recon_x, x, sigmas, mu, logvar, transformers, factor):
 class TVAE(BaseSynthesizer):
   """
   """
+  # Old attribute names. The values live in self.train_settings.
+  batch_size = setting_alias("batch_size")
+  learning_rate = setting_alias("learning_rate")
+  l2scale = setting_alias("weight_decay")
+  _patience = setting_alias("patience")
+  _min_epochs = setting_alias("min_epochs")
+
   def __init__(self, data_info=None, embedding_dim=128,
         compress_dims=(128, 128),
         decompress_dims=(128, 128),
@@ -139,13 +147,9 @@ class TVAE(BaseSynthesizer):
     self.compress_dims = compress_dims
     self.decompress_dims = decompress_dims
 
-    self.l2scale = l2scale
-    self.batch_size = batch_size
     self.loss_factor = loss_factor
-    self.learning_rate = learning_rate
-    self._epochs = epochs
-    self._patience = patience
-    self._min_epochs = min_epochs
+    self.train_settings.update(epochs=epochs, batch_size=batch_size, learning_rate=learning_rate,
+                               weight_decay=l2scale, patience=patience, min_epochs=min_epochs)
 
     # Set device once: respect cuda flag, with auto-detection fallback
     if cuda and torch.cuda.is_available():
@@ -172,14 +176,13 @@ class TVAE(BaseSynthesizer):
     
     log_interval = max(1, self._epochs // 10)
 
-    # Early stopping state
-    best_loss = float('inf')
-    epochs_no_improve = 0
+    stopper = EarlyStopping(self._patience, self._min_epochs)
+    progress = TrainingProgress(self, optimizers={"lr": self.optimizerAE})
+    params = list(self.encoder.parameters()) + list(self.decoder.parameters())
 
-    global_step = 0
     for i in range(self._epochs):
         self.current_epoch = i + 1
-        epoch_start = time.monotonic()
+        progress.start_epoch(i + 1)
         if i % log_interval == 0:
             logging.getLogger(__name__).info("TVAE epoch %d/%d", i + 1, self._epochs)
 
@@ -198,18 +201,13 @@ class TVAE(BaseSynthesizer):
             )
             loss = loss_1 + loss_2
             loss.backward()
-            step_grad_norm = grad_norm(
-                list(self.encoder.parameters()) + list(self.decoder.parameters())
-            ) if self.recording else None
             self.optimizerAE.step()
             self.decoder.sigma.data.clamp_(0.01, 1.0)
 
-            global_step += 1
-            if self.recording:
-                self.report(step=global_step, epoch=i + 1, samples=real.shape[0],
-                            loss=loss.detach(), loss_reconstruction=loss_1.detach(),
-                            loss_kl=loss_2.detach(), grad_norm=step_grad_norm,
-                            lr=self.optimizerAE.param_groups[0]['lr'])
+            # optimizer.step() does not change the gradients, so the norm is the same here.
+            progress.step(samples=real.shape[0], loss=loss.detach(),
+                          loss_reconstruction=loss_1.detach(), loss_kl=loss_2.detach(),
+                          grad_norm=lambda: grad_norm(params))
 
             self.current_training_loss = loss.item()
             epoch_loss += loss.item()
@@ -217,21 +215,11 @@ class TVAE(BaseSynthesizer):
 
         # Early stopping on epoch-average loss
         avg_loss = epoch_loss / max(n_batches, 1)
-        if self.recording:
-            self.report(epoch=i + 1, loss=avg_loss,
-                        weight_norm=weight_norm(
-                            list(self.encoder.parameters()) + list(self.decoder.parameters())),
-                        epoch_time_s=time.monotonic() - epoch_start)
-        if avg_loss < best_loss:
-            best_loss = avg_loss
-            epochs_no_improve = 0
-        else:
-            epochs_no_improve += 1
-
-        if (i + 1) >= self._min_epochs and epochs_no_improve >= self._patience:
+        progress.end_epoch(loss=avg_loss, weight_norm=lambda: weight_norm(params))
+        if stopper.update(avg_loss):
             logging.getLogger(__name__).info(
                 'TVAE early stopping at epoch %d (patience=%d, best_loss=%.4f)',
-                i + 1, self._patience, best_loss,
+                i + 1, self._patience, stopper.best,
             )
             break
 
