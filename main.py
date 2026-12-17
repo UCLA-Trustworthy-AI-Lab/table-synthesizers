@@ -15,6 +15,7 @@ import io
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src'))
 
 from stg import storage
+from stg.run_metrics import Recorder, SystemMonitor
 from stg.tableSynthesizer import DEFAULT_MODELS, TableSynthesizer
 
 class CustomTensorDataset(Dataset):
@@ -61,11 +62,32 @@ def _read_input(uri, label, inputs, name):
     return data
 
 
+def _monitor_interval():
+    value = os.environ.get('STG_SYSTEM_METRICS_INTERVAL', '10')
+    try:
+        interval = float(value)
+    except ValueError:
+        interval = 0.0
+    if not interval > 0:
+        raise ValueError(f"STG_SYSTEM_METRICS_INTERVAL must be a number of seconds above 0, not {value!r}")
+    return interval
+
+
+def _write_metrics(run_dir, recorder, outputs):
+    for name, data in (("metrics/train.jsonl", recorder.train_jsonl()),
+                       ("metrics/system.jsonl", recorder.system_jsonl())):
+        uri = storage.join(run_dir, name)
+        storage.write_bytes(uri, data)
+        outputs[name] = _record(uri, data, rows=len(data.splitlines()))
+
+
 def main():
     parser = argparse.ArgumentParser(
         description='Table Synthesizers - train one model and write one run folder',
         epilog='Each path can be a local path or an s3:// URI. The run writes '
-               '<output>/<model>/<run_id>/: synthetic_data.csv, config.json and manifest.json. '
+               '<output>/<model>/<run_id>/: synthetic_data.csv, config.json, metrics/train.jsonl, '
+               'metrics/system.jsonl and manifest.json. Set STG_SYSTEM_METRICS_INTERVAL to the '
+               'seconds between system samples (default 10). '
                'Set STG_RUN_ID to name the run. Set STG_REQUIRE_OBJECT_STORAGE=1 to refuse local paths.')
     parser.add_argument('--profile', default='quick', choices=['quick', 'default', 'production'],
                        help='Configuration profile to use')
@@ -101,6 +123,7 @@ def main():
         raise ValueError("Output path must be provided via --synthesizer-output-path or SYNTHESIZER_OUTPUT_PATH env var")
     for location in (config_path, transformed_data_path, output_path):
         storage.check_allowed(location)
+    monitor_interval = _monitor_interval()
 
     started_at = _now()
     inputs = {}
@@ -165,10 +188,23 @@ def main():
     print("data_info_file loaded successfully.")
 
     synthesizer = TableSynthesizer(model, config, data_info)
+    recorder = Recorder()
+    if hasattr(synthesizer.model, 'set_recorder'):
+        synthesizer.model.set_recorder(recorder)
 
-    # Use the appropriate training data (DataFrame or DataLoader)
-    synthesizer.fit(training_data)
-    sampled_data = synthesizer.sample(n=N)
+    outputs = {}
+    try:
+        with SystemMonitor(recorder, interval=monitor_interval, path=os.getcwd()):
+            # Use the appropriate training data (DataFrame or DataLoader)
+            synthesizer.fit(training_data)
+            sampled_data = synthesizer.sample(n=N)
+    except BaseException:
+        # Keep the metrics of a failed run. The run has no manifest, so it is incomplete.
+        try:
+            _write_metrics(run_dir, recorder, outputs)
+        except Exception as exc:  # Do not hide the training error.
+            print(f"Could not write the metrics of the failed run: {exc!r}", file=sys.stderr)
+        raise
 
     # Convert sampled_data to DataFrame if needed
     column_names = []
@@ -188,7 +224,7 @@ def main():
         df_out = pd.DataFrame(sampled_data, columns=column_names)
 
     print(f"Output shape: {df_out.shape}")
-    outputs = {}
+    _write_metrics(run_dir, recorder, outputs)
     synthetic_data = df_out.to_csv(index=False).encode("utf-8")
     config_copy = json.dumps(config, indent=2).encode("utf-8")
     for name, data, extra in (("synthetic_data.csv", synthetic_data, {"rows": len(df_out)}),

@@ -221,6 +221,16 @@ class BaseSynthesizer:
     df = loader.load(file_path, optimize_memory=optimize_memory)
     self.train(df, batch_size=batch_size)
 
+  def set_recorder(self, recorder):
+    """Attach a stg.run_metrics.Recorder. Then report() sends the training metrics to it."""
+    self._recorder = recorder
+
+  def report(self, **values):
+    """Report training metrics (step=, epoch=, samples=, loss=, ...). No recorder: no effect."""
+    recorder = getattr(self, "_recorder", None)
+    if recorder is not None:
+        recorder.report(**values)
+
   def _train(self, train_data):
     raise NotImplementedError("Training method need to be implemented by child synthesizers!")
     

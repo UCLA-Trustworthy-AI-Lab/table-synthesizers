@@ -16,6 +16,7 @@ from packaging import version
 
 
 from ..base import BaseSynthesizer
+from ..run_metrics import weight_norm
 
 class TransformerInfo:
     def __init__(self,is_categorical, output_width) -> None:
@@ -117,11 +118,13 @@ class CTGAN(BaseSynthesizer):
     # Early stopping state
     best_loss_g = float('inf')
     epochs_no_improve = 0
+    global_step = 0
 
     for i in range(epochs):
         # Update the number of remaining epoch.
         # Needed for updating progress bar on website.
         self.current_epoch = i+1
+        epoch_start = time.monotonic()
 
         for id_ in range(steps_per_epoch):
 
@@ -179,7 +182,8 @@ class CTGAN(BaseSynthesizer):
                 self.optimizerD.zero_grad()
                 pen.backward(retain_graph=True)
                 loss_d.backward()
-                torch.nn.utils.clip_grad_norm_(self.discriminator.parameters(), max_norm=1)  # Clip gradients
+                # clip_grad_norm_ returns the norm before the clip.
+                grad_norm_d = torch.nn.utils.clip_grad_norm_(self.discriminator.parameters(), max_norm=1)  # Clip gradients
                 self.optimizerD.step()
 
             fakez = torch.normal(mean=mean, std=std)
@@ -216,8 +220,16 @@ class CTGAN(BaseSynthesizer):
 
             self.optimizerG.zero_grad()
             loss_g.backward()
-            torch.nn.utils.clip_grad_norm_(self._generator.parameters(), max_norm=1)  # Clip gradients
+            grad_norm_g = torch.nn.utils.clip_grad_norm_(self._generator.parameters(), max_norm=1)  # Clip gradients
             self.optimizerG.step()
+
+            global_step += 1
+            self.report(step=global_step, epoch=i + 1, samples=self._batch_size,
+                        loss_g=loss_g.detach(), loss_d=loss_d.detach(),
+                        gradient_penalty=pen.detach(), cond_loss=cross_entropy,
+                        grad_norm_g=grad_norm_g, grad_norm_d=grad_norm_d,
+                        lr_g=self.optimizerG.param_groups[0]['lr'],
+                        lr_d=self.optimizerD.param_groups[0]['lr'])
 
             
         self.training_loss = loss_g
@@ -229,6 +241,11 @@ class CTGAN(BaseSynthesizer):
                 float(loss_g.detach().cpu()),
                 float(loss_d.detach().cpu()),
             )
+
+        self.report(epoch=i + 1, loss_g=loss_g.detach(), loss_d=loss_d.detach(),
+                    weight_norm_g=weight_norm(self._generator.parameters()),
+                    weight_norm_d=weight_norm(self.discriminator.parameters()),
+                    epoch_time_s=time.monotonic() - epoch_start)
 
         # Early stopping on generator loss
         current_loss_g = float(loss_g.detach().cpu())
