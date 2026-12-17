@@ -3,6 +3,7 @@ from .scripts.sample import sample
 
 
 from ..base import BaseSynthesizer
+from ..training import TrainingProgress
 
 
 class TabDDPM(BaseSynthesizer):
@@ -264,7 +265,8 @@ class TabDDPM(BaseSynthesizer):
     self.gaussian_loss_type,
     self.scheduler,
     device = self.device,
-    seed = self.seed)
+    seed = self.seed,
+    progress = TrainingProgress(self))
 
   def _generate(self, n, condition=None):
     return sample(

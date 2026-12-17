@@ -28,7 +28,13 @@ try:  # NVML gives GPU use, power and temperature. No image installs it yet.
 except ImportError:  # pragma: no cover - depends on the image
     pynvml = None
 
-__all__ = ["Recorder", "SystemMonitor", "collect_system", "grad_norm", "weight_norm"]
+__all__ = ["CHILD_METRICS_ENV", "Recorder", "SystemMonitor", "collect_system", "grad_norm",
+           "read_child_metrics", "weight_norm"]
+
+# A training subprocess (TabSyn, TabDiff) appends one JSON row for each epoch to the
+# local file that this variable names. BaseSynthesizer.child_metrics() makes the file
+# and sends the rows to the recorder when the subprocess ends.
+CHILD_METRICS_ENV = "STG_CHILD_METRICS_FILE"
 
 
 def _clean(value):
@@ -48,12 +54,31 @@ def _clean(value):
     return str(value)
 
 
-def _now():
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+def _now(at=None):
+    stamp = datetime.now(timezone.utc) if at is None else datetime.fromtimestamp(at, timezone.utc)
+    return stamp.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def _jsonl(rows):
     return "".join(json.dumps(r, allow_nan=False) + "\n" for r in rows).encode("utf-8")
+
+
+def read_child_metrics(path):
+    """Read the rows that a training subprocess wrote. Skip each line that is not a JSON object."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.readlines()
+    except OSError:
+        return []
+    rows = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
 
 
 class Recorder:
@@ -62,6 +87,7 @@ class Recorder:
     def __init__(self):
         self._lock = threading.Lock()
         self._t0 = time.monotonic()
+        self._wall0 = time.time()
         self._steps = 0
         self._samples = 0
         self.train = []
@@ -80,9 +106,17 @@ class Recorder:
     def elapsed(self):
         return time.monotonic() - self._t0
 
-    def report(self, *, step=None, epoch=None, samples=None, **values):
-        """Add one training row. ``samples`` is the count of rows in this step (for samples/s)."""
-        row = {"time": _now(), "elapsed_s": round(self.elapsed(), 4)}
+    def report(self, *, step=None, epoch=None, samples=None, at=None, **values):
+        """Add one training row. ``samples`` is the count of rows in this step (for samples/s).
+
+        ``at`` is the wall-clock time (``time.time()``) of a row that another process
+        recorded earlier. Without it, the row gets the time now.
+        """
+        if at is None:
+            row = {"time": _now(), "elapsed_s": round(self.elapsed(), 4)}
+        else:
+            wall0 = getattr(self, "_wall0", time.time() - self.elapsed())
+            row = {"time": _now(at), "elapsed_s": round(at - wall0, 4)}
         if step is not None:
             row["step"] = int(step)
         if epoch is not None:

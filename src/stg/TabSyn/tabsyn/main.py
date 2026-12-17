@@ -10,6 +10,7 @@ import time
 from tqdm import tqdm
 from .model import MLPDiffusion, Model
 from .latent_utils import get_input_train
+from . import stg_metrics
 
 warnings.filterwarnings('ignore')
 
@@ -66,6 +67,7 @@ def main(args):
 
         batch_loss = 0.0
         len_input = 0
+        epoch_start, epoch_lr = time.time(), optimizer.param_groups[0]['lr']  # stg
         for batch in pbar:
             inputs = batch.float().to(device)
             loss = model(inputs)
@@ -82,6 +84,8 @@ def main(args):
             pbar.set_postfix({"Loss": loss.item()})
 
         curr_loss = batch_loss/len_input
+        stg_metrics.log({"epoch": epoch + 1, "loss": curr_loss, "lr": epoch_lr,
+                         "epoch_time_s": time.time() - epoch_start})
         scheduler.step(curr_loss)
 
         if curr_loss < best_loss:

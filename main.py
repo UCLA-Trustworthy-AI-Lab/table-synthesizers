@@ -42,7 +42,8 @@ DATAFRAME_MODELS = [
     'bayesiannetwork', 'bayesiannetworksynthesizer',
     'great', 'greatsynthesizer',
     'tabsyn', 'tabsynsynthesizer',
-    'autodiff', 'autodiffsynthesizer'
+    'autodiff', 'autodiffsynthesizer',
+    'tabdiff', 'tabdiffsynthesizer',
 ]
 
 

@@ -360,7 +360,9 @@ class MLPDiffusion(nn.Module):
 
 
 def train_diffusion(latent_features, T, eps, sigma, lr, \
-                    num_batches_per_epoch, maximum_learning_rate, weight_decay, n_epochs, batch_size, device=None):
+                    num_batches_per_epoch, maximum_learning_rate, weight_decay, n_epochs, batch_size, device=None,
+                    progress=None):
+    """progress: a stg.training.TrainingProgress, or None. Each epoch (one batch) is one step."""
     if device is None:
         device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
@@ -401,6 +403,10 @@ def train_diffusion(latent_features, T, eps, sigma, lr, \
       optimizer.zero_grad()
       loss.backward() 
       optimizer.step()
+      if progress is not None:
+          # Before lr_scheduler.step(), so that the row has the lr that this step used.
+          progress.step(samples=batch_size, phase="diffusion", loss=loss,
+                        lr=optimizer.param_groups[0]["lr"])
       lr_scheduler.step()
 
       # Print the training loss over the epoch.

@@ -140,7 +140,9 @@ def softmax_with_max(predictions):
     
     return max_indices
 
-def train_autoencoder(df, hidden_size, num_layers, lr, weight_decay, n_epochs, batch_size, threshold, device=None):
+def train_autoencoder(df, hidden_size, num_layers, lr, weight_decay, n_epochs, batch_size, threshold, device=None,
+                      progress=None):
+    """progress: a stg.training.TrainingProgress, or None. Each epoch (one batch) is one step."""
     if device is None:
         device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     parser = DataFrameParser().fit(df, threshold)
@@ -171,6 +173,9 @@ def train_autoencoder(df, hidden_size, num_layers, lr, weight_decay, n_epochs, b
       optimizer.zero_grad()
       l2_loss.backward()
       optimizer.step()
+      if progress is not None:
+          progress.step(samples=batch_size, phase="autoencoder", loss=l2_loss,
+                        lr=optimizer.param_groups[0]["lr"])
 
       gc.collect()
       if torch.cuda.is_available():

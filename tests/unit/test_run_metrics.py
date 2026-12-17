@@ -177,3 +177,61 @@ def test_a_model_with_a_recorder_can_be_pickled():
     assert copy._recorder.train == rec.train
     copy.report(step=2, loss=2.0)  # the lock works again after the copy
     assert len(copy._recorder.train) == 2
+
+
+# --- Rows from a training subprocess (TabSyn, TabDiff) ---
+
+def test_report_at_uses_the_given_wall_clock_time():
+    import time as _time
+    rec = Recorder()
+    at = _time.time() - 5.0
+    rec.report(epoch=1, loss=1.0, at=at)
+    row = rec.train[0]
+    assert "at" not in row
+    assert row["elapsed_s"] == pytest.approx(-5.0, abs=0.5)
+    from datetime import datetime
+    stamp = datetime.fromisoformat(row["time"].replace("Z", "+00:00")).timestamp()
+    assert stamp == pytest.approx(at, abs=0.01)
+
+
+def test_read_child_metrics_skips_bad_lines_and_a_missing_file(tmp_path):
+    path = tmp_path / "child.jsonl"
+    path.write_text('{"epoch": 1, "loss": 0.5, "time": 100.0}\n'
+                    'not json\n'
+                    '{"epoch": 2, "loss": NaN, "time": 101.0}\n'
+                    '{"epoch": 3, "lo')  # the child stopped in the middle of a line
+    rows = run_metrics.read_child_metrics(str(path))
+    assert [r["epoch"] for r in rows] == [1, 2]
+    assert run_metrics.read_child_metrics(str(tmp_path / "missing.jsonl")) == []
+
+
+def test_child_metrics_forwards_the_rows_with_the_tags(tmp_path):
+    toy, rec = _Toy(), Recorder()
+    toy.set_recorder(rec)
+    with toy.child_metrics(phase="vae") as env:
+        path = env[run_metrics.CHILD_METRICS_ENV]
+        with open(path, "a") as f:
+            f.write(json.dumps({"epoch": 1, "loss": 2.0, "time": 100.0}) + "\n")
+    assert rec.train[0]["epoch"] == 1
+    assert rec.train[0]["phase"] == "vae"
+    assert rec.train[0]["loss"] == 2.0
+    assert rec.train[0]["time"].startswith("1970-01-01T00:01:40")
+    import os as _os
+    assert not _os.path.exists(path)
+
+
+def test_child_metrics_keeps_the_rows_when_the_subprocess_fails():
+    toy, rec = _Toy(), Recorder()
+    toy.set_recorder(rec)
+    with pytest.raises(RuntimeError):
+        with toy.child_metrics() as env:
+            with open(env[run_metrics.CHILD_METRICS_ENV], "a") as f:
+                f.write(json.dumps({"epoch": 1, "loss": 2.0, "time": 100.0}) + "\n")
+            raise RuntimeError("subprocess failed")
+    assert len(rec.train) == 1
+
+
+def test_child_metrics_with_no_recorder_gives_no_file(monkeypatch):
+    monkeypatch.setenv(run_metrics.CHILD_METRICS_ENV, "/tmp/from-a-parent.jsonl")
+    with _Toy().child_metrics() as env:
+        assert run_metrics.CHILD_METRICS_ENV not in env

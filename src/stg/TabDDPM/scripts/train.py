@@ -97,7 +97,8 @@ def process_encoded_table(tensor, data_info, target):
     return X_features, out_dict
 
 class Trainer:
-    def __init__(self, diffusion, train_iter, lr, weight_decay, steps, data_info, target, device=None):
+    def __init__(self, diffusion, train_iter, lr, weight_decay, steps, data_info, target, device=None,
+                 progress=None):
         if device is None:
             device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.diffusion = diffusion
@@ -117,6 +118,8 @@ class Trainer:
 
         self.data_info = data_info
         self.target = target
+        # A stg.training.TrainingProgress, or None. It reports each step to the model's recorder.
+        self.progress = progress
 
     def _anneal_lr(self, step):
         frac_done = step / self.steps
@@ -150,6 +153,11 @@ class Trainer:
             x, out_dict = process_encoded_table(data, self.data_info, self.target)
             out_dict = {'y': out_dict}
             batch_loss_multi, batch_loss_gauss = self._run_step(x, out_dict)
+
+            if self.progress is not None:
+                # Before _anneal_lr, so that the row has the lr that this step used.
+                self.progress.step(samples=len(x), loss=lambda: batch_loss_multi + batch_loss_gauss,
+                                   loss_multi=batch_loss_multi, loss_gauss=batch_loss_gauss)
 
             self._anneal_lr(step)
 
@@ -185,6 +193,7 @@ def train(
     scheduler = 'cosine',
     device = None,
     seed = 0,
+    progress = None,
 ):
     """
         data_info: dict with fomat  {transform_info: {column_name: {original_dtype, start_idx, end_idx, transformed_dtypes, empirical_dist}, encoded_width, integer}
@@ -253,8 +262,11 @@ def train(
         steps=steps,
         data_info=data_info,
         target=target,
-        device=device
+        device=device,
+        progress=progress,
     )
+    if progress is not None:
+        progress.optimizers.setdefault("lr", trainer.optimizer)
     trainer.run_loop()
 
     return diffusion._denoise_fn, trainer.ema_model, empirical_class_dist

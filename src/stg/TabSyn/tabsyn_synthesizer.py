@@ -137,13 +137,15 @@ class TabSynSynthesizer(BaseSynthesizer):
             # Step 1: Train the VAE model
             vae_start = time.time()
             print("[TabSyn][train] Starting VAE training subprocess...", flush=True)
-            result = subprocess.run([
-                sys.executable, os.path.join(tabsyn_dir, "main.py"),
-                "--dataname", self.dataset_name,
-                "--method", "vae",
-                "--mode", "train",
-                "--epochs", str(self.epochs)
-            ], capture_output=True, text=True, check=False)
+            # The epoch rows of this subprocess go to the recorder (#60), also if it fails.
+            with self.child_metrics(phase="vae") as env:
+                result = subprocess.run([
+                    sys.executable, os.path.join(tabsyn_dir, "main.py"),
+                    "--dataname", self.dataset_name,
+                    "--method", "vae",
+                    "--mode", "train",
+                    "--epochs", str(self.epochs)
+                ], capture_output=True, text=True, check=False, env=env)
 
             # Print subprocess output for debugging
             if result.stdout:
@@ -159,13 +161,15 @@ class TabSynSynthesizer(BaseSynthesizer):
             # Step 2: Train the diffusion model
             diff_start = time.time()
             print("[TabSyn][train] Starting diffusion training subprocess...", flush=True)
-            result = subprocess.run([
-                sys.executable, os.path.join(tabsyn_dir, "main.py"),
-                "--dataname", self.dataset_name,
-                "--method", "tabsyn",
-                "--mode", "train",
-                "--epochs", str(self.epochs)
-            ], capture_output=True, text=True, check=False)
+            # The epoch rows of this subprocess go to the recorder (#60), also if it fails.
+            with self.child_metrics(phase="diffusion") as env:
+                result = subprocess.run([
+                    sys.executable, os.path.join(tabsyn_dir, "main.py"),
+                    "--dataname", self.dataset_name,
+                    "--method", "tabsyn",
+                    "--mode", "train",
+                    "--epochs", str(self.epochs)
+                ], capture_output=True, text=True, check=False, env=env)
 
             # Print subprocess output for debugging
             if result.stdout:
