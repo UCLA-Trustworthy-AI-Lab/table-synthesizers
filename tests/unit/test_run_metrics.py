@@ -166,3 +166,14 @@ def test_base_report_goes_to_the_attached_recorder():
     toy.set_recorder(rec)
     toy.report(step=1, loss=1.0)
     assert rec.train[0]["loss"] == 1.0
+
+
+def test_a_model_with_a_recorder_can_be_pickled():
+    import pickle
+    toy, rec = _Toy(), Recorder()
+    toy.set_recorder(rec)
+    toy.report(step=1, loss=1.0)
+    copy = pickle.loads(pickle.dumps(toy))
+    assert copy._recorder.train == rec.train
+    copy.report(step=2, loss=2.0)  # the lock works again after the copy
+    assert len(copy._recorder.train) == 2

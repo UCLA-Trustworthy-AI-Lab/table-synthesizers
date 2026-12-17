@@ -67,6 +67,16 @@ class Recorder:
         self.train = []
         self.system = []
 
+    def __getstate__(self):
+        # A lock cannot be pickled. Drop it, and make a new one in __setstate__.
+        state = self.__dict__.copy()
+        del state["_lock"]
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._lock = threading.Lock()
+
     def elapsed(self):
         return time.monotonic() - self._t0
 
