@@ -71,7 +71,10 @@ src/stg/
 ├── tableSynthesizer.py        # Factory class mapping names to model classes
 ├── config_manager.py          # JSON config loading and validation
 ├── data_manager.py            # Unified storage (checkpoints, models, outputs)
-├── metrics_manager.py         # Training metrics collection
+├── metrics_manager.py         # Training metrics collection (older, not used by main.py)
+├── training.py                # TrainingSettings, setting_alias, EarlyStopping, TrainingProgress
+├── run_metrics.py             # Recorder, SystemMonitor: metrics/train.jsonl and system.jsonl
+├── storage.py                 # Read and write run files on local paths or s3:// URIs
 ├── wandb_manager.py           # WandB experiment tracking integration
 ├── gpu_utils.py               # GPU detection, batch size optimization
 ├── zero_workaround.py         # libzero replacement for TabDDPM/TabSyn
@@ -141,6 +144,10 @@ class BaseSynthesizer:
 | `get_state()` | `get_state()` | Serialize model state |
 | `load_state()` | `load_state(checkpoint)` | Restore model from checkpoint |
 | `set_seed()` | `set_seed(seed)` | Set random seed |
+| `set_recorder()` | `set_recorder(recorder)` | Attach a `run_metrics.Recorder`. `main.py` does this for each run |
+| `recording` | property | `True` if a recorder is attached. Use it to skip a metric that nobody records |
+| `report()` | `report(step=, epoch=, samples=, **values)` | Send one training row to the recorder. No recorder: no effect |
+| `child_metrics()` | `with self.child_metrics(**tags) as env:` | Environment for a training subprocess. The rows that it writes go to `report()` |
 
 ### Methods Subclasses Must Override
 
@@ -226,6 +233,41 @@ class MyModelSynthesizer(BaseSynthesizer):
         self.my_param = checkpoint.get('my_param', 0.5)
         self.model.load_state_dict(checkpoint['model_state'])
 ```
+
+### Report training metrics
+
+`main.py` attaches a recorder to the model and writes the rows to `metrics/train.jsonl` (#60).
+Use `stg.training.TrainingProgress` in the training loop. Do not keep it on `self`, because
+`get_state()` of some models copies `__dict__`.
+
+```python
+from ..run_metrics import grad_norm
+from ..training import TrainingProgress
+
+def _train(self, train_data):
+    progress = TrainingProgress(self, optimizers={"lr": self.optimizer})
+    for epoch in range(self._epochs):
+        progress.start_epoch(epoch + 1)
+        for batch in loader:
+            loss = ...
+            loss.backward()
+            self.optimizer.step()
+            # Report before a scheduler step, so that the row has the lr that this step used.
+            progress.step(samples=len(batch), loss=loss,
+                          grad_norm=lambda: grad_norm(self.model.parameters()))
+            scheduler.step()
+        progress.end_epoch(loss=epoch_loss)
+```
+
+- `progress.step()` always counts the step. It reports only when a recorder is attached.
+- Give an expensive value as a `lambda`. It runs only when a recorder is attached.
+- A recorder must not change the training. Test that the samples are the same with and
+  without a recorder, with the same seed (see `tests/unit/test_model_metrics.py`).
+- If the model trains in a subprocess (TabSyn, TabDiff), run it with
+  `with self.child_metrics(phase="...") as env: subprocess.run(..., env=env)`. In the
+  subprocess, append one JSON row for each epoch to the file in `STG_CHILD_METRICS_FILE`.
+  The rows arrive when the subprocess ends, also if it fails.
+- For early stop, use `stg.training.EarlyStopping(patience, min_epochs)`.
 
 ### Step 3: Register in Factory
 
@@ -410,6 +452,37 @@ mm = MetricsManager()
 mm.log_metric('train_loss', 0.5, step=100)
 mm.log_metric('val_loss', 0.6, step=100)
 ```
+
+### Run metrics (`src/stg/run_metrics.py`)
+
+`main.py` uses this module for each container run. `MetricsManager` above is older, and
+`main.py` does not use it.
+
+```python
+from stg.run_metrics import Recorder, SystemMonitor
+
+recorder = Recorder()
+model.set_recorder(recorder)
+with SystemMonitor(recorder, interval=10.0):
+    model.fit(df)
+recorder.train_jsonl()   # bytes for metrics/train.jsonl
+recorder.system_jsonl()  # bytes for metrics/system.jsonl
+```
+
+- `Recorder` keeps the rows in memory. Storage is write-once and S3 has no append, so
+  `main.py` writes each file one time, at the end of the run, also if the training fails.
+- `SystemMonitor` adds one row at the start, one row every `STG_SYSTEM_METRICS_INTERVAL`
+  seconds, and one row at the end: steps/s, samples/s, CPU, memory, disk and GPU memory.
+- `grad_norm(parameters)` and `weight_norm(parameters)` give one norm with one GPU sync.
+
+| Model | Rows in `metrics/train.jsonl` |
+|-------|-------------------------------|
+| CTGAN, TVAE | 1 for each step and 1 for each epoch |
+| PATECTGAN, TabDDPM | 1 for each step |
+| AutoDiff | 1 for each step, with `phase` (`autoencoder`, `diffusion`) |
+| TabSyn | 1 for each epoch, with `phase` (`vae`, `diffusion`), from the subprocess |
+| TabDiff | 1 for each epoch, from the subprocess |
+| Other models | No rows yet |
 
 ### WandBManager (`src/stg/wandb_manager.py`)
 
