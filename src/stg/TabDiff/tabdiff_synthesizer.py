@@ -406,7 +406,7 @@ class TabDiffSynthesizer(BaseSynthesizer):
     # Subprocess execution
     # ------------------------------------------------------------------
 
-    def _run_subprocess(self, args: list, description: str):
+    def _run_subprocess(self, args: list, description: str, env=None):
         """Run a subprocess in the TabDiff repo directory."""
         repo_dir = self._get_repo_dir()
         logger.info("[TabDiff][%s] Running: %s", description, " ".join(args))
@@ -417,6 +417,7 @@ class TabDiffSynthesizer(BaseSynthesizer):
             capture_output=True,
             text=True,
             check=False,
+            env=env,
         )
 
         if result.stdout:
@@ -525,7 +526,9 @@ class TabDiffSynthesizer(BaseSynthesizer):
             ]
             if self._task_config_path:
                 cmd.extend(["--config_path", self._task_config_path])
-            self._run_subprocess(cmd, "train")
+            # The epoch rows of the subprocess go to the recorder (#60), also if it fails.
+            with self.child_metrics() as env:
+                self._run_subprocess(cmd, "train", env=env)
 
             self.trained = True
             _training_succeeded = True

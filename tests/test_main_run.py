@@ -195,3 +195,25 @@ def test_an_infinite_monitor_interval_is_refused(run_inputs):
     result = _run(config, data, tmp / "out", STG_RUN_ID="m6", STG_SYSTEM_METRICS_INTERVAL="inf")
     assert result.returncode != 0
     assert "STG_SYSTEM_METRICS_INTERVAL" in result.stderr
+
+
+class _StopAfterFit(Exception):
+    pass
+
+
+def test_main_gives_tabdiff_a_dataframe(run_inputs, monkeypatch):
+    """TabDiffSynthesizer.train() refuses a DataLoader, so main.py must give it the DataFrame."""
+    import pandas as pd
+    tmp, config, data = run_inputs
+    config.write_text(json.dumps({"model": "TabDiff", "N": 7}))
+    module = _main_in_process(monkeypatch, config, data, tmp / "out", "tabdiff-df")
+    seen = []
+
+    def fit(self, training_data, *a, **k):
+        seen.append(training_data)
+        raise _StopAfterFit()
+
+    monkeypatch.setattr(module.TableSynthesizer, "fit", fit)
+    with pytest.raises(_StopAfterFit):
+        module.main()
+    assert isinstance(seen[0], pd.DataFrame)

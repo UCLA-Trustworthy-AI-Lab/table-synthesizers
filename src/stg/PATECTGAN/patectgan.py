@@ -28,6 +28,7 @@ from ..CTGAN.data_sampler import DataSampler
 from .privacy_utils import weights_init, pate, moments_acc
 
 from ..base import BaseSynthesizer
+from ..training import TrainingProgress
 import logging
 
 
@@ -334,6 +335,10 @@ class PATECTGAN(BaseSynthesizer):
         if self.delta is None:
             self.delta = 1 / (len(train_dataloader.dataset) * np.sqrt(len(train_dataloader.dataset)))
 
+        # One while iteration is one step: the teachers, the student and one generator update.
+        progress = TrainingProgress(self, optimizers={"lr_g": self.optimizerG, "lr_s": self.optimizer_s})
+        loss_s = None  # No student loss when student_iters is 0.
+
         while eps.item() < self.epsilon and (
             max_iterations is None or iteration < max_iterations
         ):
@@ -531,6 +536,7 @@ class PATECTGAN(BaseSynthesizer):
             
             self.training_loss = loss_g
             self.optimizerG.step()
+            progress.step(samples=self._batch_size, loss_g=loss_g, loss_s=loss_s, eps=eps)
 
             if self.verbose:
                 logging.getLogger(__name__).info(

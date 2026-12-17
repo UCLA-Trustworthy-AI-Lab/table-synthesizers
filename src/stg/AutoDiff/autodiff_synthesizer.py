@@ -5,6 +5,7 @@ import time
 from typing import Optional
 
 from ..base import BaseSynthesizer
+from ..training import TrainingProgress
 
 try:
     from . import process_GQ as pce
@@ -108,6 +109,9 @@ class AutoDiffSynthesizer(BaseSynthesizer):
         # Preprocess and parse the data
         parser = pce.DataFrameParser().fit(train_data, self.threshold)
         
+        # One progress for both phases, so that the step numbers stay unique.
+        progress = TrainingProgress(self)
+
         # Train the autoencoder and get latent features
         self.ds = ae.train_autoencoder(
             train_data, 
@@ -118,7 +122,8 @@ class AutoDiffSynthesizer(BaseSynthesizer):
             self.n_epochs, 
             self.batch_size, 
             self.threshold,
-            device=self._device
+            device=self._device,
+            progress=progress,
         )
         latent_features = self.ds[1].detach()
         
@@ -136,7 +141,8 @@ class AutoDiffSynthesizer(BaseSynthesizer):
             weight_decay, 
             self.diff_n_epochs, 
             self.batch_size,
-            device=self._device
+            device=self._device,
+            progress=progress,
         )
         
         print("AutoDiff training completed!")

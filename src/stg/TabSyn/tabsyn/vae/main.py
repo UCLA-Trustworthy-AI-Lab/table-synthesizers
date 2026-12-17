@@ -13,6 +13,7 @@ import json
 import time
 
 from .model import Model_VAE, Encoder_model, Decoder_model
+from .. import stg_metrics
 
 # Fix relative import issue for subprocess execution
 try:
@@ -151,6 +152,9 @@ def main(args):
     for epoch in range(num_epochs):
         pbar = tqdm(train_loader, total=len(train_loader))
         pbar.set_description(f"Epoch {epoch+1}/{num_epochs}")
+        # stg: the beta and the lr that this epoch uses, before the evaluation changes them
+        epoch_start, epoch_beta = time.time(), beta
+        epoch_lr = optimizer.param_groups[0]['lr']
 
         curr_loss_multi = 0.0
         curr_loss_gauss = 0.0
@@ -215,6 +219,12 @@ def main(args):
 
         # print('epoch: {}, beta = {:.6f}, Train MSE: {:.6f}, Train CE:{:.6f}, Train KL:{:.6f}, Train ACC:{:6f}'.format(epoch, beta, num_loss, cat_loss, kl_loss, train_acc.item()))
         print('epoch: {}, beta = {:.6f}, Train MSE: {:.6f}, Train CE:{:.6f}, Train KL:{:.6f}, Val MSE:{:.6f}, Val CE:{:.6f}, Train ACC:{:6f}, Val ACC:{:6f}'.format(epoch, beta, num_loss, cat_loss, kl_loss, val_mse_loss.item(), val_ce_loss.item(), train_acc.item(), val_acc.item() ))
+        stg_metrics.log({
+            "epoch": epoch + 1, "loss": num_loss + cat_loss + epoch_beta * kl_loss,
+            "loss_mse": num_loss, "loss_ce": cat_loss, "loss_kl": kl_loss, "beta": epoch_beta,
+            "lr": epoch_lr, "train_acc": train_acc, "val_mse": val_mse_loss, "val_ce": val_ce_loss,
+            "val_kl": val_kl_loss, "val_acc": val_acc, "epoch_time_s": time.time() - epoch_start,
+        })
 
     end_time = time.time()
     print('Training time: {:.4f} mins'.format((end_time - start_time)/60))

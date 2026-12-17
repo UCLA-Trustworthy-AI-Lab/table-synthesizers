@@ -1,3 +1,5 @@
+import contextlib
+import tempfile
 import torch
 import threading
 import pandas as pd
@@ -242,6 +244,34 @@ class BaseSynthesizer:
     recorder = getattr(self, "_recorder", None)
     if recorder is not None:
         recorder.report(**values)
+
+  @contextlib.contextmanager
+  def child_metrics(self, **tags):
+    """Give the environment for a training subprocess, and keep the rows that it writes.
+
+    Use the value as ``env=`` of the subprocess. If a recorder is attached, the
+    environment names a new local file in ``run_metrics.CHILD_METRICS_ENV``. The
+    subprocess appends one JSON row for each epoch to it, with ``time`` as
+    ``time.time()``. When the block ends, also with an error, each row goes to
+    ``report()`` with ``tags`` added, and the file is deleted.
+    """
+    from .run_metrics import CHILD_METRICS_ENV, read_child_metrics
+    env = {k: v for k, v in os.environ.items() if k != CHILD_METRICS_ENV}
+    if not self.recording:
+      yield env
+      return
+    fd, path = tempfile.mkstemp(prefix="stg-child-metrics-", suffix=".jsonl")
+    os.close(fd)
+    env[CHILD_METRICS_ENV] = path
+    try:
+      yield env
+    finally:
+      try:
+        for row in read_child_metrics(path):
+          at = row.pop("time", None)
+          self.report(**{**row, **tags}, at=at if isinstance(at, (int, float)) else None)
+      finally:
+        os.unlink(path)
 
   def _train(self, train_data):
     raise NotImplementedError("Training method need to be implemented by child synthesizers!")

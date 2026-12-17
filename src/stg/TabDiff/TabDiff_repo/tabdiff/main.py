@@ -10,6 +10,7 @@ from tabdiff.modules.main_modules import UniModMLP
 from tabdiff.modules.main_modules import Model
 from tabdiff.models.unified_ctime_diffusion import UnifiedCtimeDiffusion
 from tabdiff.trainer import Trainer
+from tabdiff import stg_metrics
 import src
 import torch
 
@@ -243,7 +244,8 @@ def main(args):
     if args.debug or args.no_wandb:
         # stg: no wandb import when logging is off (the Trainer calls only
         # define_metric and log on the logger)
-        logger = _NullLogger()
+        # stg: with STG_CHILD_METRICS_FILE set, the parent records the epoch rows
+        logger = stg_metrics.JsonlLogger() if os.environ.get(stg_metrics.ENV) else _NullLogger()
     else:
         import wandb
         logger = wandb.init(
