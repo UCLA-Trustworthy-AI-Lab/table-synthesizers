@@ -17,6 +17,7 @@ from packaging import version
 
 from ..base import BaseSynthesizer
 from ..run_metrics import weight_norm
+from ..training import EarlyStopping, TrainingProgress, setting_alias
 
 class TransformerInfo:
     def __init__(self,is_categorical, output_width) -> None:
@@ -39,6 +40,11 @@ class CTGAN(BaseSynthesizer):
   """
   This model applies conditional generation and model-specific regularization to generated dataset with both categorical and continous columns. Implementation based on: https://github.com/sdv-dev/CTGAN/blob/main/ctgan/synthesizers/ctgan.py
   """
+  # Old attribute names. The values live in self.train_settings.
+  _batch_size = setting_alias("batch_size")
+  _patience = setting_alias("patience")
+  _min_epochs = setting_alias("min_epochs")
+
   def __init__(self, data_info=None, embedding_dim=128, generator_dim=(256,256), discriminator_dim=(256,256), generator_lr=0.0002, generator_decay=0.000001, discriminator_lr=0.0002, discriminator_decay=0.000001, batch_size=150, discriminator_steps=1, verbose=True, epochs=100, pac=5, patience=15, min_epochs=10, checkpoint_interval_seconds=None,**kwarg):
     BaseSynthesizer.__init__(self, data_info=data_info, checkpoint_interval_seconds=checkpoint_interval_seconds, epochs=epochs, **kwarg)
     self.model_loaded = False
@@ -65,14 +71,12 @@ class CTGAN(BaseSynthesizer):
     self._discriminator_lr = discriminator_lr
     self._discriminator_decay = discriminator_decay
 
-    self._batch_size = batch_size
     self._discriminator_steps = discriminator_steps
     self._verbose = verbose
-    self._epochs = epochs
     self.pac = pac
-
-    self._patience = patience
-    self._min_epochs = min_epochs
+    # CTGAN has 2 optimizers, so it keeps generator_lr and discriminator_lr of its own.
+    self.train_settings.update(epochs=epochs, batch_size=batch_size,
+                               patience=patience, min_epochs=min_epochs)
 
     self._data_sampler = None
     self._generator = None
@@ -115,16 +119,14 @@ class CTGAN(BaseSynthesizer):
 
     steps_per_epoch = max(len(train_dataloader), 1)
 
-    # Early stopping state
-    best_loss_g = float('inf')
-    epochs_no_improve = 0
-    global_step = 0
+    stopper = EarlyStopping(self._patience, self._min_epochs)
+    progress = TrainingProgress(self, optimizers={"lr_g": self.optimizerG, "lr_d": self.optimizerD})
 
     for i in range(epochs):
         # Update the number of remaining epoch.
         # Needed for updating progress bar on website.
         self.current_epoch = i+1
-        epoch_start = time.monotonic()
+        progress.start_epoch(i + 1)
 
         for id_ in range(steps_per_epoch):
 
@@ -223,14 +225,10 @@ class CTGAN(BaseSynthesizer):
             grad_norm_g = torch.nn.utils.clip_grad_norm_(self._generator.parameters(), max_norm=1)  # Clip gradients
             self.optimizerG.step()
 
-            global_step += 1
-            if self.recording:
-                self.report(step=global_step, epoch=i + 1, samples=self._batch_size,
-                            loss_g=loss_g.detach(), loss_d=loss_d.detach(),
-                            gradient_penalty=pen.detach(), cond_loss=cross_entropy,
-                            grad_norm_g=grad_norm_g, grad_norm_d=grad_norm_d,
-                            lr_g=self.optimizerG.param_groups[0]['lr'],
-                            lr_d=self.optimizerD.param_groups[0]['lr'])
+            progress.step(samples=self._batch_size,
+                          loss_g=loss_g.detach(), loss_d=loss_d.detach(),
+                          gradient_penalty=pen.detach(), cond_loss=cross_entropy,
+                          grad_norm_g=grad_norm_g, grad_norm_d=grad_norm_d)
 
             
         self.training_loss = loss_g
@@ -243,24 +241,15 @@ class CTGAN(BaseSynthesizer):
                 float(loss_d.detach().cpu()),
             )
 
-        if self.recording:
-            self.report(epoch=i + 1, loss_g=loss_g.detach(), loss_d=loss_d.detach(),
-                        weight_norm_g=weight_norm(self._generator.parameters()),
-                        weight_norm_d=weight_norm(self.discriminator.parameters()),
-                        epoch_time_s=time.monotonic() - epoch_start)
+        progress.end_epoch(loss_g=loss_g.detach(), loss_d=loss_d.detach(),
+                           weight_norm_g=lambda: weight_norm(self._generator.parameters()),
+                           weight_norm_d=lambda: weight_norm(self.discriminator.parameters()))
 
-        # Early stopping on generator loss
-        current_loss_g = float(loss_g.detach().cpu())
-        if current_loss_g < best_loss_g:
-            best_loss_g = current_loss_g
-            epochs_no_improve = 0
-        else:
-            epochs_no_improve += 1
-
-        if (i + 1) >= self._min_epochs and epochs_no_improve >= self._patience:
+        # Early stopping on the generator loss of the last step
+        if stopper.update(float(loss_g.detach().cpu())):
             self._logger.info(
                 'CTGAN early stopping at epoch %d (patience=%d, best_loss_g=%.4f)',
-                i + 1, self._patience, best_loss_g,
+                i + 1, self._patience, stopper.best,
             )
             break
 
