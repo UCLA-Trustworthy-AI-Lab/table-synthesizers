@@ -44,6 +44,10 @@ DATAFRAME_MODELS = [
     'tabsyn', 'tabsynsynthesizer',
     'autodiff', 'autodiffsynthesizer',
     'tabdiff', 'tabdiffsynthesizer',
+    'tabpfgen', 'tabpfgensynthesizer',
+    'cllm', 'cllmsynthesizer',
+    'gaussiancopula', 'gaussiancopulasynthesizer',
+    'tabpfnunsupervised', 'tabpfnunsupervisedsynthesizer',
 ]
 
 

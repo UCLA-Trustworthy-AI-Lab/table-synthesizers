@@ -217,3 +217,37 @@ def test_main_gives_tabdiff_a_dataframe(run_inputs, monkeypatch):
     with pytest.raises(_StopAfterFit):
         module.main()
     assert isinstance(seen[0], pd.DataFrame)
+
+
+def _registry():
+    """Map each model name in tableSynthesizer.py to its class name, from the source."""
+    import re
+    text = (ROOT / "src" / "stg" / "tableSynthesizer.py").read_text()
+    pairs = re.findall(r'"(\w+)"\s*:\s*(\w+)', text.split("DEFAULT_MODELS = {", 1)[1].split("}", 1)[0])
+    pairs += re.findall(r'DEFAULT_MODELS\["(\w+)"\]\s*=\s*(\w+)', text)
+    return dict(pairs)
+
+
+def _classes_that_refuse_a_dataloader():
+    """Each wrapper class whose source raises 'only supports DataFrame input'."""
+    import re
+    names = set()
+    for path in (ROOT / "src" / "stg").rglob("*.py"):
+        text = path.read_text(errors="ignore")
+        if "only supports DataFrame input" in text:
+            names.update(re.findall(r"^class (\w+)", text, flags=re.M))
+    return names
+
+
+def test_main_gives_a_dataframe_to_each_model_that_refuses_a_dataloader():
+    """#76: a model that refuses a DataLoader must be in DATAFRAME_MODELS, or main.py cannot train it."""
+    import ast
+    tree = ast.parse(MAIN.read_text())
+    (listed,) = [ast.literal_eval(node.value) for node in tree.body
+                 if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "DATAFRAME_MODELS"]
+    refuse = _classes_that_refuse_a_dataloader()
+    registry = _registry()
+    assert "TabDiff" in registry and "TabDiffSynthesizer" in refuse  # the scan finds the models
+    missing = sorted(name for name, cls in registry.items()
+                     if cls in refuse and name.lower() not in listed)
+    assert missing == []
