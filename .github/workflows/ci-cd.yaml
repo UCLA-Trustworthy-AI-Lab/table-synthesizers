@@ -239,7 +239,7 @@ jobs:
           if-no-files-found: ignore
 
   # ─────────────────────────────────────────────────────────────
-  # 4. Edge case tests (PR only)
+  # 4. Edge case tests (PR only). They run once, in the gpu image.
   # ─────────────────────────────────────────────────────────────
   edge-case-tests:
     name: Edge Case Tests
@@ -262,15 +262,19 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Pull or build base image
+      - name: Pull or build GPU image
+        # The edge cases run once, in the gpu image. It holds every model that
+        # is not a synthcity model, also the gpu-only models (TabDDPM, AutoDiff,
+        # TabSyn, ...) that the base image does not have. The GPU stage skips
+        # test_edge_cases.py, so the edge cases do not run twice.
         # Build when this change touches the image inputs; otherwise reuse
         # main's published image. Without the check, a PR that changes
         # dependencies would run its tests on main's image.
         run: |
-          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/table-synthesizers-base:latest"
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/table-synthesizers-gpu:latest"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
           if [ "${{ needs.detect-changes.outputs.docker_changed }}" = "true" ] || ! docker pull "$IMAGE"; then
-            docker buildx build -f docker/Dockerfile.base -t "$IMAGE" --load .
+            docker buildx build -f docker/Dockerfile.gpu -t "$IMAGE" --load .
           fi
       - name: Run edge case tests in Docker
         run: |
@@ -294,7 +298,7 @@ jobs:
           if-no-files-found: ignore
 
   # ─────────────────────────────────────────────────────────────
-  # 5. GPU tests (PR only, CPU fallback)
+  # 5. GPU tests (PR only, CPU fallback). The edge cases run in stage 4.
   # ─────────────────────────────────────────────────────────────
   gpu-tests:
     name: GPU Tests (CPU Fallback)
@@ -331,6 +335,7 @@ jobs:
         run: |
           docker run --rm -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
             bash -c "pytest tests/ -m 'not synthcity' \
+              --ignore-glob='**/test_edge_cases.py' \
               --ignore-glob='**/test_arf.py' \
               --ignore-glob='**/test_bayesian_network.py' \
               --ignore-glob='**/test_great.py' \
