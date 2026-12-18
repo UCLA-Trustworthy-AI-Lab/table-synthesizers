@@ -237,8 +237,16 @@ def test_cllm_load_state(trained_cllm):
 # ------------------------------------------------------------------
 # Error handling
 # ------------------------------------------------------------------
+@pytest.fixture
+def no_key_env(monkeypatch):
+    """No OpenAI key in the environment, whatever the shell has."""
+    for name in ("OPENAI_API_KEY", "OPENAI_API_KEY_FILE"):
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
 @pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
-def test_cllm_no_api_key_raises(sample_data):
+def test_cllm_no_api_key_raises(sample_data, no_key_env):
     model = CLLMSynthesizer(api_key=None)
     model.fit(sample_data)
     with pytest.raises(ValueError, match="API key"):
@@ -250,6 +258,100 @@ def test_cllm_generate_before_fit():
     model = CLLMSynthesizer(api_key="test")
     with pytest.raises(RuntimeError, match="trained"):
         model._generate(5)
+
+
+# ------------------------------------------------------------------
+# The key from the environment (#78). main.py refuses api_key in the config.
+# ------------------------------------------------------------------
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_no_key_error_names_the_environment_variables(sample_data, no_key_env):
+    model = CLLMSynthesizer(api_key=None)
+    model.fit(sample_data)
+    with pytest.raises(ValueError, match="OPENAI_API_KEY_FILE"):
+        model._call_api("system", "user")
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_reads_the_key_from_openai_api_key(sample_data, no_key_env, mock_openai_client):
+    no_key_env.setenv("OPENAI_API_KEY", "env-key")
+    model = CLLMSynthesizer(api_key=None)
+    model.fit(sample_data)
+    model.sample(5, return_dataframe=True)
+    mock_cls, _ = mock_openai_client
+    assert mock_cls.call_args.kwargs["api_key"] == "env-key"
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_reads_the_key_from_openai_api_key_file(sample_data, no_key_env, mock_openai_client, tmp_path):
+    secret = tmp_path / "openai_key"
+    secret.write_text("file-key\n")
+    no_key_env.setenv("OPENAI_API_KEY_FILE", str(secret))
+    model = CLLMSynthesizer(api_key=None)
+    model.fit(sample_data)
+    model.sample(5, return_dataframe=True)
+    mock_cls, _ = mock_openai_client
+    assert mock_cls.call_args.kwargs["api_key"] == "file-key"
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_api_key_argument_wins_over_the_environment(sample_data, no_key_env, mock_openai_client):
+    no_key_env.setenv("OPENAI_API_KEY", "env-key")
+    model = CLLMSynthesizer(api_key="arg-key")
+    model.fit(sample_data)
+    model.sample(5, return_dataframe=True)
+    mock_cls, _ = mock_openai_client
+    assert mock_cls.call_args.kwargs["api_key"] == "arg-key"
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_does_not_keep_the_environment_key(sample_data, no_key_env, mock_openai_client):
+    no_key_env.setenv("OPENAI_API_KEY", "env-key")
+    model = CLLMSynthesizer(api_key=None)
+    model.fit(sample_data)
+    model.sample(5, return_dataframe=True)
+    assert model.api_key is None
+    assert "env-key" not in repr(model.get_state())
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_factory_with_no_key_in_the_config(sample_data, no_key_env, mock_openai_client):
+    """The path that main.py takes: the config has no api_key, the environment has the key."""
+    from stg.tableSynthesizer import TableSynthesizer, DEFAULT_MODELS
+
+    if "CLLM" not in DEFAULT_MODELS:
+        pytest.skip("CLLM not registered in factory")
+    no_key_env.setenv("OPENAI_API_KEY", "env-key")
+    ts = TableSynthesizer("CLLM", config={})
+    ts.fit(sample_data)
+    samples = ts.sample(5, return_dataframe=True)
+    assert samples.shape == (5, sample_data.shape[1])
+    mock_cls, _ = mock_openai_client
+    assert mock_cls.call_args.kwargs["api_key"] == "env-key"
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_from_a_main_py_config_uses_the_default_openai_model(no_key_env):
+    """main.py's config has "model": "CLLM". That is the synthesizer, not the OpenAI model (#78)."""
+    from stg.tableSynthesizer import TableSynthesizer, DEFAULT_MODELS
+
+    if "CLLM" not in DEFAULT_MODELS:
+        pytest.skip("CLLM not registered in factory")
+    ts = TableSynthesizer("CLLM", config={"model": "CLLM", "N": 7})
+    assert ts.model.model_name == "gpt-5-nano-2025-08-07"
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_llm_model_selects_the_openai_model(no_key_env, sample_data, mock_openai_client):
+    from stg.tableSynthesizer import TableSynthesizer, DEFAULT_MODELS
+
+    if "CLLM" not in DEFAULT_MODELS:
+        pytest.skip("CLLM not registered in factory")
+    no_key_env.setenv("OPENAI_API_KEY", "env-key")
+    ts = TableSynthesizer("CLLM", config={"model": "CLLM", "N": 7, "llm_model": "gpt-x"})
+    ts.fit(sample_data)
+    ts.sample(5, return_dataframe=True)
+    _, mock_client = mock_openai_client
+    assert mock_client.chat.completions.create.call_args.kwargs["model"] == "gpt-x"
 
 
 # ------------------------------------------------------------------

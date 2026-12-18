@@ -212,6 +212,10 @@ class TableSynthesizer:
             self.validate_data_info(data_info)
         
         if isinstance(model, str) and model in DEFAULT_MODELS:
+            # A run config (main.py) names the synthesizer in "model". That is not a model
+            # parameter, so do not give it to the model class (#78).
+            if config.get("model") == model:
+                config = {k: v for k, v in config.items() if k != "model"}
             self.model = DEFAULT_MODELS[model](data_info=data_info,**config)
         elif isinstance(model, BaseSynthesizer):
             self.model = model
