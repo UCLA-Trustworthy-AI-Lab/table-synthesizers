@@ -2,10 +2,10 @@
  "images": {
   "edge": {
    "date": "2026-12-18",
-   "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest",
-   "python": "3.11.18",
-   "sha": "b48d81c56af86719922aa56db94dbf7bde97d6bd",
-   "torch": "2.14.1+cpu"
+   "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest",
+   "python": "3.11.15",
+   "sha": "9198f9be9679ebac5fc0a2698f5bd6fd3e0623ce",
+   "torch": "2.14.1+cu130"
   },
   "gpu": {
    "date": "2026-12-18",
@@ -18,7 +18,7 @@
    "date": "2026-12-18",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest",
    "python": "3.11.18",
-   "sha": "b48d81c56af86719922aa56db94dbf7bde97d6bd",
+   "sha": "9198f9be9679ebac5fc0a2698f5bd6fd3e0623ce",
    "torch": "2.14.1+cpu"
   },
   "synthcity": {
@@ -68,9 +68,9 @@
  "models": {
   "AIM": {
    "cells": {
-    "edge": "not run",
+    "edge": "no tests",
     "gpu": "pass 18",
-    "integration": "not run",
+    "integration": "pass 1",
     "synthcity": "n/a",
     "unit": "pass 13"
    },
@@ -81,9 +81,9 @@
   },
   "ARF": {
    "cells": {
-    "edge": "not run",
+    "edge": "see synthcity image",
     "gpu": "pass 1, 1 skipped",
-    "integration": "not run",
+    "integration": "skipped",
     "synthcity": "pass 28",
     "unit": "pass 1"
    },
@@ -94,9 +94,9 @@
   },
   "AutoDiff": {
    "cells": {
-    "edge": "not run",
+    "edge": "pass 17, 1 skipped",
     "gpu": "pass 11, 1 known bug",
-    "integration": "not run",
+    "integration": "pass 6, 1 known bug",
     "synthcity": "n/a",
     "unit": "pass 5"
    },
@@ -107,9 +107,9 @@
   },
   "BayesianNetwork": {
    "cells": {
-    "edge": "not run",
+    "edge": "see synthcity image",
     "gpu": "pass 1, 1 skipped",
-    "integration": "not run",
+    "integration": "skipped",
     "synthcity": "pass 29, 1 skipped",
     "unit": "pass 1"
    },
@@ -120,9 +120,9 @@
   },
   "CART": {
    "cells": {
-    "edge": "not run",
+    "edge": "pass 35, 2 skipped",
     "gpu": "pass 8",
-    "integration": "not run",
+    "integration": "pass 4",
     "synthcity": "n/a",
     "unit": "pass 4"
    },
@@ -133,9 +133,9 @@
   },
   "CLLM": {
    "cells": {
-    "edge": "not run",
+    "edge": "no tests",
     "gpu": "mostly skipped: pass 2, 34 skipped",
-    "integration": "not run",
+    "integration": "no tests",
     "synthcity": "n/a",
     "unit": "mostly skipped: pass 2, 34 skipped"
    },
@@ -146,9 +146,9 @@
   },
   "CTGAN": {
    "cells": {
-    "edge": "not run",
+    "edge": "pass 17, 1 skipped",
     "gpu": "pass 9, 2 skipped, 1 known bug",
-    "integration": "not run",
+    "integration": "pass 3, 2 skipped, 1 known bug",
     "synthcity": "n/a",
     "unit": "pass 6"
    },
@@ -159,9 +159,9 @@
   },
   "DPCART": {
    "cells": {
-    "edge": "not run",
+    "edge": "pass 31, 6 skipped",
     "gpu": "pass 7, 1 known bug",
-    "integration": "not run",
+    "integration": "pass 3, 1 known bug",
     "synthcity": "n/a",
     "unit": "pass 4"
    },
@@ -172,9 +172,9 @@
   },
   "GREAT": {
    "cells": {
-    "edge": "not run",
+    "edge": "see synthcity image",
     "gpu": "pass 1",
-    "integration": "not run",
+    "integration": "skipped",
     "synthcity": "mostly skipped: pass 8, 18 skipped",
     "unit": "pass 1"
    },
@@ -185,9 +185,9 @@
   },
   "GaussianCopula": {
    "cells": {
-    "edge": "not run",
+    "edge": "pass 36",
     "gpu": "pass 9",
-    "integration": "not run",
+    "integration": "pass 4",
     "synthcity": "n/a",
     "unit": "pass 5"
    },
@@ -198,9 +198,9 @@
   },
   "Identity": {
    "cells": {
-    "edge": "not run",
+    "edge": "pass 36",
     "gpu": "pass 6, 2 skipped",
-    "integration": "not run",
+    "integration": "pass 5, 2 skipped",
     "synthcity": "n/a",
     "unit": "pass 1"
    },
@@ -211,9 +211,9 @@
   },
   "LTM_VAE": {
    "cells": {
-    "edge": "not run",
+    "edge": "no tests",
     "gpu": "skipped",
-    "integration": "not run",
+    "integration": "skipped",
     "synthcity": "n/a",
     "unit": "skipped"
    },
@@ -224,9 +224,9 @@
   },
   "NFlow": {
    "cells": {
-    "edge": "not run",
+    "edge": "see synthcity image",
     "gpu": "pass 1, 1 skipped",
-    "integration": "not run",
+    "integration": "skipped",
     "synthcity": "pass 25, 1 skipped",
     "unit": "pass 1"
    },
@@ -237,9 +237,9 @@
   },
   "PATECTGAN": {
    "cells": {
-    "edge": "not run",
+    "edge": "pass 17, 1 skipped",
     "gpu": "pass 6, 1 known bug",
-    "integration": "not run",
+    "integration": "pass 2, 1 known bug",
     "synthcity": "n/a",
     "unit": "pass 4"
    },
@@ -250,9 +250,9 @@
   },
   "SMOTE": {
    "cells": {
-    "edge": "not run",
+    "edge": "excluded from CI",
     "gpu": "pass 7, 2 skipped",
-    "integration": "not run",
+    "integration": "pass 6, 2 skipped",
     "synthcity": "n/a",
     "unit": "pass 1"
    },
@@ -263,9 +263,9 @@
   },
   "TVAE": {
    "cells": {
-    "edge": "not run",
+    "edge": "pass 34, 2 skipped",
     "gpu": "pass 9, 1 known bug",
-    "integration": "not run",
+    "integration": "pass 4, 1 known bug",
     "synthcity": "n/a",
     "unit": "pass 5"
    },
@@ -276,9 +276,9 @@
   },
   "TabDDPM": {
    "cells": {
-    "edge": "not run",
+    "edge": "pass 16, 2 skipped",
     "gpu": "pass 6, 2 skipped, 1 known bug",
-    "integration": "not run",
+    "integration": "pass 2, 2 skipped, 1 known bug",
     "synthcity": "n/a",
     "unit": "pass 4"
    },
@@ -289,9 +289,9 @@
   },
   "TabDiff": {
    "cells": {
-    "edge": "not run",
+    "edge": "pass 37",
     "gpu": "pass 22, 1 known bug",
-    "integration": "not run",
+    "integration": "pass 3, 1 known bug",
     "synthcity": "n/a",
     "unit": "pass 19"
    },
@@ -302,9 +302,9 @@
   },
   "TabPFGen": {
    "cells": {
-    "edge": "not run",
+    "edge": "pass 32, 4 skipped",
     "gpu": "pass 17",
-    "integration": "not run",
+    "integration": "pass 4",
     "synthcity": "n/a",
     "unit": "pass 13"
    },
@@ -315,9 +315,9 @@
   },
   "TabPFNUnsupervised": {
    "cells": {
-    "edge": "not run",
+    "edge": "no tests",
     "gpu": "mostly skipped: pass 3, 11 skipped",
-    "integration": "not run",
+    "integration": "skipped",
     "synthcity": "n/a",
     "unit": "mostly skipped: pass 3, 10 skipped"
    },
@@ -328,9 +328,9 @@
   },
   "TabSyn": {
    "cells": {
-    "edge": "not run",
+    "edge": "pass 17, 1 skipped",
     "gpu": "pass 14, 1 skipped, 1 known bug",
-    "integration": "not run",
+    "integration": "pass 6, 1 skipped, 1 known bug",
     "synthcity": "n/a",
     "unit": "pass 8"
    },
