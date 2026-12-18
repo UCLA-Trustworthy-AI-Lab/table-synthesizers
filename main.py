@@ -213,6 +213,10 @@ def main():
             # Use the appropriate training data (DataFrame or DataLoader)
             synthesizer.fit(training_data)
             sampled_data = synthesizer.sample(n=N)
+            # A run with fewer rows than N is not complete, so it gets no manifest (#82).
+            if len(sampled_data) < N:
+                raise ValueError(f"The model {model!r} returned {len(sampled_data)} rows, "
+                                 f"but the config asks for N = {N}. The run has no manifest.")
     except BaseException:
         # Keep the metrics of a failed run. The run has no manifest, so it is incomplete.
         try:

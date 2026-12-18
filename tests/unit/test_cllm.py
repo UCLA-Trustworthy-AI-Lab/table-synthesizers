@@ -355,6 +355,81 @@ def test_cllm_llm_model_selects_the_openai_model(no_key_env, sample_data, mock_o
 
 
 # ------------------------------------------------------------------
+# Failed API calls must fail the run (#82)
+# ------------------------------------------------------------------
+def _status_error(cls, status, message):
+    import httpx
+    request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+    return cls(message, response=httpx.Response(status, request=request), body=None)
+
+
+@pytest.fixture
+def no_sleep(monkeypatch):
+    monkeypatch.setattr("stg.CLLM.cllm_synthesizer.time.sleep", lambda s: None)
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_raises_when_every_retry_fails(trained_cllm, mock_openai_client, no_sleep):
+    _, mock_client = mock_openai_client
+    mock_client.chat.completions.create.side_effect = TimeoutError("read timed out")
+    trained_cllm.max_retries = 2
+    with pytest.raises(RuntimeError, match="after 2 attempts.*read timed out"):
+        trained_cllm.sample(5, return_dataframe=True)
+    assert mock_client.chat.completions.create.call_count == 2
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_raises_when_no_response_has_rows(trained_cllm, mock_openai_client, no_sleep):
+    _, mock_client = mock_openai_client
+    # An empty reply. Note: _parse_response accepts a prose sentence as a row, so do not use one here.
+    mock_client.chat.completions.create.return_value.choices[0].message.content = ""
+    with pytest.raises(RuntimeError, match="no rows"):
+        trained_cllm.sample(5, return_dataframe=True)
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_does_not_retry_an_authentication_error(trained_cllm, mock_openai_client, no_sleep):
+    import openai
+    _, mock_client = mock_openai_client
+    mock_client.chat.completions.create.side_effect = _status_error(
+        openai.AuthenticationError, 401, "Incorrect API key provided: sk-proj-abc123secretXYZ")
+    with pytest.raises(RuntimeError, match="AuthenticationError") as info:
+        trained_cllm.sample(5, return_dataframe=True)
+    assert mock_client.chat.completions.create.call_count == 1
+    assert "abc123secretXYZ" not in str(info.value)
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_does_not_retry_a_model_that_does_not_exist(trained_cllm, mock_openai_client, no_sleep):
+    import openai
+    _, mock_client = mock_openai_client
+    mock_client.chat.completions.create.side_effect = _status_error(
+        openai.NotFoundError, 404, "The model `CLLM` does not exist")
+    with pytest.raises(RuntimeError, match="does not exist"):
+        trained_cllm.sample(5, return_dataframe=True)
+    assert mock_client.chat.completions.create.call_count == 1
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_hides_a_key_in_a_retried_error(trained_cllm, mock_openai_client, no_sleep):
+    _, mock_client = mock_openai_client
+    mock_client.chat.completions.create.side_effect = ConnectionError("proxy refused sk-abc123secretXYZ")
+    trained_cllm.max_retries = 1
+    with pytest.raises(RuntimeError) as info:
+        trained_cllm.sample(5, return_dataframe=True)
+    assert "abc123secretXYZ" not in str(info.value)
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_retry_after_one_failure_still_succeeds(trained_cllm, mock_openai_client, no_sleep):
+    _, mock_client = mock_openai_client
+    good = mock_client.chat.completions.create.return_value
+    mock_client.chat.completions.create.side_effect = [TimeoutError("once"), good]
+    samples = trained_cllm.sample(5, return_dataframe=True)
+    assert len(samples) == 5
+
+
+# ------------------------------------------------------------------
 # Factory registration
 # ------------------------------------------------------------------
 @pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")

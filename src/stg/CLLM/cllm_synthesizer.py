@@ -4,6 +4,7 @@ import io
 import json
 import logging
 import math
+import re
 import time
 from typing import Dict, List, Optional
 
@@ -22,6 +23,17 @@ except ImportError:
     OPENAI_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
+
+# Errors that a retry cannot fix: a bad key, no access, a bad model name, a bad request (#82).
+_NO_RETRY = tuple(getattr(openai, name) for name in (
+    "AuthenticationError", "PermissionDeniedError", "NotFoundError", "BadRequestError")
+    if OPENAI_AVAILABLE and hasattr(openai, name))
+_KEY_PATTERN = re.compile(r"sk-[A-Za-z0-9_*\-]+")
+
+
+def _hide_keys(text: str) -> str:
+    """Replace each OpenAI-style key in text, so a log or an error never shows a key."""
+    return _KEY_PATTERN.sub("sk-[hidden]", text)
 
 
 class CLLMSynthesizer(BaseSynthesizer):
@@ -269,28 +281,35 @@ class CLLMSynthesizer(BaseSynthesizer):
             user_prompt = self._build_user_prompt(batch_n)
 
             parsed_df = pd.DataFrame(columns=self._column_names)
+            last_error = "the responses had no rows that match the columns"
             for attempt in range(self.max_retries):
                 try:
                     response_text = self._call_api(system_prompt, user_prompt)
                     parsed_df = self._parse_response(response_text, batch_n)
                     if len(parsed_df) > 0:
                         break
+                except _NO_RETRY as e:
+                    raise RuntimeError(
+                        f"CLLM: the OpenAI API refused the call ({type(e).__name__}): "
+                        f"{_hide_keys(str(e))}") from None
                 except Exception as e:
+                    last_error = f"{type(e).__name__}: {_hide_keys(str(e))}"
                     logger.warning(
                         "API call attempt %d/%d failed: %s",
                         attempt + 1,
                         self.max_retries,
-                        str(e),
+                        last_error,
                     )
-                    if attempt < self.max_retries - 1:
-                        time.sleep(2 ** attempt)
+                if attempt < self.max_retries - 1:
+                    time.sleep(2 ** attempt)
 
-            if len(parsed_df) > 0:
-                all_dfs.append(parsed_df)
-                remaining -= len(parsed_df)
-            else:
-                logger.warning("Failed to generate batch after %d retries", self.max_retries)
-                break
+            if len(parsed_df) == 0:
+                # Do not return fewer rows than requested without an error (#82).
+                raise RuntimeError(
+                    f"CLLM: could not generate a batch of {batch_n} rows after "
+                    f"{self.max_retries} attempts. Last error: {last_error}")
+            all_dfs.append(parsed_df)
+            remaining -= len(parsed_df)
 
         if all_dfs:
             result = pd.concat(all_dfs, ignore_index=True).head(n_samples)

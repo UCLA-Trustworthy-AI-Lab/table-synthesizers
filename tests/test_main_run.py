@@ -251,3 +251,17 @@ def test_main_gives_a_dataframe_to_each_model_that_refuses_a_dataloader():
     missing = sorted(name for name, cls in registry.items()
                      if cls in refuse and name.lower() not in listed)
     assert missing == []
+
+
+def test_a_run_with_fewer_rows_than_n_fails_and_writes_no_manifest(run_inputs, monkeypatch):
+    """#82: a model that returns fewer rows than N must not give a complete run folder."""
+    import pandas as pd
+    tmp, config, data = run_inputs
+    module = _main_in_process(monkeypatch, config, data, tmp / "out", "short")
+    monkeypatch.setattr(module.TableSynthesizer, "sample", lambda self, n: pd.DataFrame())
+    with pytest.raises(ValueError, match="0 rows.*N = 7"):
+        module.main()
+    run = tmp / "out" / "Identity" / "short"
+    assert not (run / "manifest.json").exists()
+    assert not (run / "synthetic_data.csv").exists()
+    assert (run / "metrics" / "system.jsonl").exists()
