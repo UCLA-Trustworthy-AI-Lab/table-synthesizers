@@ -205,6 +205,19 @@ def update_state(reports_dir, sha, run_url, scope="full", selected=None, previou
     return state
 
 
+def _quality_note(run_url):
+    """A pass shows only that the tests ran. Link the quality issue and the open bugs."""
+    base = run_url.split("/actions/", 1)[0] if "/actions/" in run_url else ""
+    if base:
+        quality = f"[#45]({base}/issues/45)"
+        bugs = f"[open issues with the label bug]({base}/issues?q=is%3Aissue+is%3Aopen+label%3Abug)"
+    else:
+        quality, bugs = "#45", "the open issues with the label bug"
+    return ("A `pass` cell shows that the tests of the model ran with no failure. Most tests "
+            f"check only that `fit` and `sample` run. They do not check the quality of the "
+            f"synthetic data ({quality}). Before you use a model, read the {bugs}.")
+
+
 def render_state(state):
     last = state.get("last_run", {})
     run_url = last.get("run_url", "")
@@ -234,6 +247,8 @@ def render_state(state):
         "results in the Synthcity image column), `n/a` (the model does not use this image), "
         "or `not run` (the stage did not run). "
         "LTM_VAE has no code on main.",
+        "",
+        _quality_note(run_url),
         "",
         "## Models",
         "",

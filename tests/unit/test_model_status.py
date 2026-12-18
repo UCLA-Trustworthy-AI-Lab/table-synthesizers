@@ -220,3 +220,19 @@ def test_readme_lists_every_model():
     missing = [m for m in model_status.MODELS if f"| **{m}** |" not in readme]
     assert missing == []
     assert model_status.OTHER_MODELS == []
+
+
+def test_header_says_that_pass_does_not_check_output_quality():
+    """A "pass" cell means only that the tests ran (#45, #80). The page must say so."""
+    state = {"last_run": {"sha": "abc1234", "date": "2026-12-18", "scope": "full",
+                          "run_url": "https://github.com/org/repo/actions/runs/1"}, "models": {}, "images": {}}
+    text = model_status.render_state(state)
+    assert "do not check the quality" in text
+    assert "https://github.com/org/repo/issues/45" in text
+    assert "https://github.com/org/repo/issues?q=is%3Aissue+is%3Aopen+label%3Abug" in text
+
+
+def test_header_note_has_no_links_without_a_run_url():
+    state = {"last_run": {"sha": "abc1234", "date": "2026-12-18", "scope": "full"}, "models": {}, "images": {}}
+    text = model_status.render_state(state)
+    assert "do not check the quality" in text and "#45" in text

@@ -8,6 +8,8 @@ Latest run: commit `bebe3f2` on 2026-12-18, tested all models ([run 50249049471]
 
 Each test cell shows the tests for that model in one CI stage: `pass N`, `FAIL F of N`, `skipped` (all tests skipped, usually because an optional dependency is missing), `mostly skipped` (no failures, but more tests skipped than passed), `no tests`, `excluded from CI` (CI skips the model's test files), `see synthcity image` (the model has its results in the Synthcity image column), `n/a` (the model does not use this image), or `not run` (the stage did not run). LTM_VAE has no code on main.
 
+A `pass` cell shows that the tests of the model ran with no failure. Most tests check only that `fit` and `sample` run. They do not check the quality of the synthetic data ([#45](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/45)). Before you use a model, read the [open issues with the label bug](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues?q=is%3Aissue+is%3Aopen+label%3Abug).
+
 ## Models
 
 | Model | In README | Images | Unit | Integration | Edge cases | GPU image (CPU) | Synthcity image | GHCR | Last tested |
