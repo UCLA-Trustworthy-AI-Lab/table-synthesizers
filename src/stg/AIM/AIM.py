@@ -107,6 +107,8 @@ class AIM(BaseSynthesizer):
         self.stored_data: Optional[pd.DataFrame] = None
         self._column_names = []
         self._dtypes: Dict[str, np.dtype] = {}
+        # Bin edges of each continuous column, so the output gives values, not bin numbers (#84).
+        self._bin_edges: Dict[str, list] = {}
         self.model = None  # kept for checkpoint compat
         self.model_loaded = False
 
@@ -175,13 +177,16 @@ class AIM(BaseSynthesizer):
         columns = [f"col_{i}" for i in range(num_cols)]
         df = pd.DataFrame(data, columns=columns)
 
-        # Discretize continuous columns for AIM
+        # Discretize continuous columns for AIM. Keep the bin edges, so that
+        # _decode_bins can change the sampled bin numbers back to values (#84).
+        self._bin_edges = {}
         for col in df.columns:
             if not (df[col] == df[col].astype(int)).all():
-                df[col] = pd.cut(
-                    df[col], bins=self.n_bins, labels=False, duplicates="drop"
+                binned, edges = pd.cut(
+                    df[col], bins=self.n_bins, labels=False, duplicates="drop", retbins=True
                 )
-                df[col] = df[col].fillna(0).astype(int)
+                df[col] = binned.fillna(0).astype(int)
+                self._bin_edges[col] = [float(e) for e in edges]
             else:
                 df[col] = df[col].astype(int)
 
@@ -208,6 +213,27 @@ class AIM(BaseSynthesizer):
     # Generation
     # ------------------------------------------------------------------
 
+    def _decode_bins(self, samples_df: pd.DataFrame) -> pd.DataFrame:
+        """Change the bin numbers of each continuous column to values in that bin (#84).
+
+        Each value is uniform between the two edges of its bin. pd.cut widens the
+        lowest edge by 0.1% of the range, so clip to the real minimum and maximum.
+        """
+        if not self._bin_edges:
+            return samples_df
+        out = samples_df.copy()
+        for col, edges in self._bin_edges.items():
+            if col not in out.columns:
+                continue
+            edges = np.asarray(edges, dtype=float)
+            idx = np.clip(pd.to_numeric(out[col], errors="coerce").fillna(0).astype(int),
+                          0, len(edges) - 2).to_numpy()
+            lo, hi = edges[idx], edges[idx + 1]
+            values = lo + (hi - lo) * self.prng.uniform(0.0, 1.0, size=len(idx))
+            low_edge = edges[0] + (edges[-1] - edges[0]) * 0.001 / 1.001
+            out[col] = np.clip(values, low_edge, edges[-1])
+        return out
+
     def _generate(self, n, condition=None):
         if self._aim_synth is None:
             raise RuntimeError("Model must be trained before generating samples")
@@ -218,6 +244,8 @@ class AIM(BaseSynthesizer):
         # Ensure column names match
         if self._column_names and len(samples_df.columns) == len(self._column_names):
             samples_df.columns = self._column_names
+
+        samples_df = self._decode_bins(samples_df)
 
         # Return as tensor (base class interface)
         data = samples_df.to_numpy(dtype=float, na_value=0)
@@ -235,6 +263,8 @@ class AIM(BaseSynthesizer):
         # Ensure column names match
         if self._column_names and len(samples_df.columns) == len(self._column_names):
             samples_df.columns = self._column_names
+
+        samples_df = self._decode_bins(samples_df)
 
         if return_dataframe:
             return samples_df
@@ -267,6 +297,7 @@ class AIM(BaseSynthesizer):
             "max_cells": self.max_cells,
             "rounds": self.rounds,
             "preprocessor_eps": self.preprocessor_eps,
+            "bin_edges": self._bin_edges,
         }
 
     def load_state(self, checkpoint):
@@ -286,6 +317,7 @@ class AIM(BaseSynthesizer):
         self.delta = state.get("delta", self.delta)
         self.max_model_size = state.get("max_model_size", self.max_model_size)
         self.degree = state.get("degree", self.degree)
+        self._bin_edges = state.get("bin_edges", {})
 
         # Re-train from stored data if available
         if self.stored_data is not None:
