@@ -142,3 +142,50 @@ def test_aim_train_failure_stops_progress_timer(monkeypatch):
     assert timer is not None, "start_threading() did not start a timer"
     timer.join(timeout=1)
     assert not timer.is_alive(), "progress timer still running after a failed fit"
+
+
+# ------------------------------------------------------------------
+# Continuous columns come back as values, not bin numbers (#84)
+# ------------------------------------------------------------------
+def _mixed_loader():
+    """The main.py path: a DataLoader of a z-score column and a whole-number label column."""
+    from torch.utils.data import DataLoader
+    rng = np.random.default_rng(0)
+    data = np.column_stack([rng.normal(0, 1, 300), rng.integers(0, 3, 300)]).astype(np.float32)
+    return data, DataLoader(torch.tensor(data), batch_size=32)
+
+
+def _assert_values_not_bins(out, data):
+    zscore, label = out[:, 0], out[:, 1]
+    assert zscore.min() >= data[:, 0].min() - 1e-3 and zscore.max() <= data[:, 0].max() + 1e-3
+    assert not np.allclose(zscore, np.round(zscore)), "the z-score column is bin numbers"
+    assert set(np.unique(label)) <= {0.0, 1.0, 2.0}
+
+
+@pytest.mark.skipif(not AIM_AVAILABLE, reason="smartnoise-synth / private-pgm not installed")
+def test_aim_gives_values_for_a_continuous_column():
+    from stg.tableSynthesizer import TableSynthesizer
+    data, loader = _mixed_loader()
+    ts = TableSynthesizer("AIM", config={"epsilon": 10.0})
+    ts.fit(loader)
+    out = ts.sample(200).numpy()
+    assert out.shape == (200, 2)
+    _assert_values_not_bins(out, data)
+
+
+@pytest.mark.skipif(not AIM_AVAILABLE, reason="smartnoise-synth / private-pgm not installed")
+def test_aim_sample_also_gives_values():
+    data, loader = _mixed_loader()
+    model = AIM(epsilon=10.0)
+    model.fit(loader)
+    _assert_values_not_bins(model.sample(200).numpy(), data)
+
+
+@pytest.mark.skipif(not AIM_AVAILABLE, reason="smartnoise-synth / private-pgm not installed")
+def test_aim_keeps_the_bin_edges_in_its_state():
+    data, loader = _mixed_loader()
+    model = AIM(epsilon=10.0)
+    model.fit(loader)
+    loaded = AIM(epsilon=10.0)
+    loaded.load_state(model.get_state())
+    _assert_values_not_bins(loaded.generate(200).numpy(), data)
