@@ -12,6 +12,7 @@ import pandas as pd
 import torch
 
 from ..base import BaseSynthesizer
+from ..storage import env_secret
 
 try:
     import openai
@@ -45,6 +46,7 @@ class CLLMSynthesizer(BaseSynthesizer):
         batch_size_per_call: int = 10,
         max_retries: int = 3,
         random_state: Optional[int] = None,
+        llm_model: Optional[str] = None,
         **kwargs,
     ):
         if not OPENAI_AVAILABLE:
@@ -55,7 +57,8 @@ class CLLMSynthesizer(BaseSynthesizer):
 
         super().__init__(data_info=data_info, **kwargs)
         self.api_key = api_key
-        self.model_name = model
+        # A run config uses "model" for the synthesizer name, so it selects the OpenAI model with llm_model.
+        self.model_name = llm_model or model
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.n_examples = n_examples
@@ -164,13 +167,15 @@ class CLLMSynthesizer(BaseSynthesizer):
     # API interaction
     # ------------------------------------------------------------------
     def _call_api(self, system_prompt: str, user_prompt: str) -> str:
-        if self.api_key is None:
+        # Read the environment at call time, so the key is never kept on the model (#78).
+        api_key = self.api_key or env_secret("OPENAI_API_KEY")
+        if not api_key:
             raise ValueError(
-                "API key is required for generation. Pass api_key in constructor "
-                "or set it before calling generate/sample."
+                "API key is required for generation. Set OPENAI_API_KEY, or set "
+                "OPENAI_API_KEY_FILE to a secret file, or pass api_key in the constructor."
             )
 
-        client = openai.OpenAI(api_key=self.api_key)
+        client = openai.OpenAI(api_key=api_key)
         response = client.chat.completions.create(
             model=self.model_name,
             messages=[
