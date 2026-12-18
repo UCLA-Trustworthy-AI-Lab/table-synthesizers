@@ -82,6 +82,7 @@ class Counts:
     passed: int = 0
     failed: int = 0
     skipped: int = 0
+    xfailed: int = 0  # expected failures: known bugs with an issue (#45)
     failures: List[str] = field(default_factory=list)
 
 
@@ -115,7 +116,10 @@ def collect(reports_dir: str) -> Dict[str, Dict[str, Counts]]:
                 counts.failed += 1
                 counts.failures.append(f"{classname}::{name}")
             elif case.find("skipped") is not None:
-                counts.skipped += 1
+                if case.find("skipped").get("type") == "pytest.xfail":
+                    counts.xfailed += 1
+                else:
+                    counts.skipped += 1
             else:
                 counts.passed += 1
         results[stage] = per_model
@@ -162,6 +166,9 @@ def _cell(stage_results: Optional[Dict[str, Counts]], model: str, stage: str = "
         text = "skipped"
     if counts.skipped and ran:
         text += f", {counts.skipped} skipped"
+    if counts.xfailed:
+        bugs = f"{counts.xfailed} known bug" + ("s" if counts.xfailed > 1 else "")
+        text = bugs if text == "skipped" and not counts.skipped else f"{text}, {bugs}"
     if not counts.failed and counts.skipped > counts.passed and ran:
         # More skipped than run: do not let it read as a plain pass.
         text = f"{MOSTLY_SKIPPED}: {text}"
@@ -242,7 +249,8 @@ def render_state(state):
         "Each test cell shows the tests for that model in one CI stage: "
         "`pass N`, `FAIL F of N`, `skipped` (all tests skipped, usually because "
         "an optional dependency is missing), `mostly skipped` (no failures, but more "
-        "tests skipped than passed), `no tests`, `excluded from CI` "
+        "tests skipped than passed), `N known bug(s)` (expected failures: tests marked "
+        "xfail that name an open issue), `no tests`, `excluded from CI` "
         "(CI skips the model's test files), `see synthcity image` (the model has its "
         "results in the Synthcity image column), `n/a` (the model does not use this image), "
         "or `not run` (the stage did not run). "

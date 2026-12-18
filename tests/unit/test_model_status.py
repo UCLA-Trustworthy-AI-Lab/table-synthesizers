@@ -26,6 +26,7 @@ def _case(classname, name, outcome="pass"):
         "fail": '<failure message="boom">trace</failure>',
         "error": '<error message="boom">trace</error>',
         "skip": '<skipped message="no dep"/>',
+        "xfail": '<skipped type="pytest.xfail" message="#85: needs one-hot input"/>',
     }[outcome]
     return f'<testcase classname="{classname}" name="{name}" time="0.1">{body}</testcase>'
 
@@ -236,3 +237,23 @@ def test_header_note_has_no_links_without_a_run_url():
     state = {"last_run": {"sha": "abc1234", "date": "2026-12-18", "scope": "full"}, "models": {}, "images": {}}
     text = model_status.render_state(state)
     assert "do not check the quality" in text and "#45" in text
+
+
+def test_an_expected_failure_counts_as_a_known_bug_not_a_skip(tmp_path):
+    """#45: pytest writes an xfail as <skipped type="pytest.xfail">. It is a known bug, not a skip."""
+    _write_junit(tmp_path / "integration.xml", [
+        _case("tests.integration.test_output_structure", "test_s[CTGAN]", "xfail"),
+        _case("tests.integration.test_ctgan_integration", "test_a"),
+        _case("tests.integration.test_ctgan_integration", "test_b", "skip"),
+    ])
+    counts = model_status.collect(str(tmp_path))["integration"]["CTGAN"]
+    assert (counts.passed, counts.skipped, counts.xfailed) == (1, 1, 1)
+
+
+def test_a_known_bug_shows_in_the_cell(tmp_path):
+    _write_junit(tmp_path / "integration.xml", [
+        _case("tests.integration.test_output_structure", "test_s[CTGAN]", "xfail"),
+        _case("tests.integration.test_ctgan_integration", "test_a"),
+    ])
+    text, _ = model_status.render(str(tmp_path), sha="0123456789abcdef", run_url="https://example/ci/2")
+    assert "| pass 1, 1 known bug |" in _row(text, "CTGAN")
