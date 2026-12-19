@@ -60,14 +60,15 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --system -r requirements-aim.txt \
     --override requirements-aim-overrides.txt
 
-# 4. Copy source and install package, with the llm extra (openai) for CLLM.
+# 4. Copy source and install package, with the llm extra (openai) for CLLM
+#    and the tabpfn extra for TabPFNUnsupervised.
 #    The unit stage tests CLLM in the base image, and the GPU stage in the gpu
 #    image (#44).
 COPY src/ src/
 COPY setup.cfg pyproject.toml ./
 
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --system -e ".[llm]"
+    uv pip install --system -e ".[llm,tabpfn]"
 
 # 5. Strip .pyc files, __pycache__, and test fixtures from site-packages
 #    Typically saves 100-300 MB
@@ -120,6 +121,9 @@ RUN python tests/integration/setup_sandbox_datasets.py
 # One task for each run (docker/run_mode.py):
 #   TEST_<STAGE>_ON=1  run one test stage. This image: UNIT, INTEGRATION, EDGE.
 #   no flag           train one model with main.py.
+# TabPFN: send no telemetry, and never open a browser for a license (#44).
+ENV TABPFN_DISABLE_TELEMETRY=1 \
+    TABPFN_NO_BROWSER=1
 ENV STG_IMAGE=base
 COPY --chmod=755 docker/run_mode.py /usr/local/bin/stg-run
 CMD ["stg-run"]
