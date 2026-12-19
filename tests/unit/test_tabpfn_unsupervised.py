@@ -120,6 +120,39 @@ class TestTabPFNUnsupervisedWithDeps:
         assert decoded.shape[0] == 5
 
 
+    # The default TabPFN weights (v3.5 in tabpfn 10) need a license that a
+    # person accepts in a browser, so CI and jobs cannot download them (#44).
+    def test_default_uses_the_open_v2_weights(self):
+        assert TabPFNUnsupervisedSynthesizer().model_version == "v2"
+
+    def test_fit_builds_both_models_with_the_chosen_version(self, sample_data, monkeypatch):
+        from stg.TabPFNUnsupervised import tabpfn_unsupervised_synthesizer as module
+
+        versions = []
+        for cls in (module.TabPFNClassifier, module.TabPFNRegressor):
+            original = cls.create_default_for_version.__func__
+
+            def spy(klass, version, *args, _original=original, **kwargs):
+                versions.append((klass.__name__, str(version.value)))
+                return _original(klass, version, *args, **kwargs)
+
+            monkeypatch.setattr(cls, "create_default_for_version", classmethod(spy))
+        TabPFNUnsupervisedSynthesizer(t=1.0, n_permutations=1).fit(sample_data)
+        assert sorted(versions) == [("TabPFNClassifier", "v2"), ("TabPFNRegressor", "v2")]
+
+    def test_unknown_model_version_is_an_error(self):
+        with pytest.raises(ValueError, match="model_version.*v2"):
+            TabPFNUnsupervisedSynthesizer(model_version="v9")
+
+    def test_state_keeps_the_model_version(self):
+        model = TabPFNUnsupervisedSynthesizer(model_version="v2.5")
+        state = model.get_state()
+        assert state["model_version"] == "v2.5"
+        other = TabPFNUnsupervisedSynthesizer()
+        other.load_state(state)
+        assert other.model_version == "v2.5"
+
+
 # ------------------------------------------------------------------
 # Test that runs when deps are NOT available
 # ------------------------------------------------------------------

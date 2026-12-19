@@ -11,6 +11,7 @@ from ..base import BaseSynthesizer
 
 try:
     from tabpfn import TabPFNClassifier, TabPFNRegressor
+    from tabpfn.constants import ModelVersion
     from tabpfn_extensions.unsupervised import TabPFNUnsupervisedModel
 
     TABPFN_EXTENSIONS_AVAILABLE = True
@@ -33,6 +34,7 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
         t: float = 1.0,
         n_permutations: int = 3,
         device: str = "auto",
+        model_version: str = "v2",
         **kwargs,
     ):
         if not TABPFN_EXTENSIONS_AVAILABLE:
@@ -45,6 +47,10 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
         self.t = t
         self.n_permutations = n_permutations
         self._device_str = device
+        # The v2 weights download without a token. The newer default weights
+        # of tabpfn (v2.5 and later) need a license that a person accepts in
+        # a browser, so CI and jobs cannot download them (#44).
+        self.model_version = self._check_version(model_version)
 
         self.model: Optional[TabPFNUnsupervisedModel] = None
         self.stored_data: Optional[pd.DataFrame] = None
@@ -98,8 +104,9 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
 
         # Build the unsupervised model
         device = self._resolve_device()
-        clf = TabPFNClassifier(device=device)
-        reg = TabPFNRegressor(device=device)
+        version = ModelVersion(self.model_version)
+        clf = TabPFNClassifier.create_default_for_version(version, device=device)
+        reg = TabPFNRegressor.create_default_for_version(version, device=device)
         self.model = TabPFNUnsupervisedModel(clf, reg)
 
         if self._categorical_indices:
@@ -233,6 +240,7 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
             "label_encoders": self._label_encoders,
             "t": self.t,
             "n_permutations": self.n_permutations,
+            "model_version": self.model_version,
         }
 
     def load_state(self, checkpoint):
@@ -243,6 +251,9 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
         self._label_encoders = checkpoint["label_encoders"]
         self.t = checkpoint["t"]
         self.n_permutations = checkpoint["n_permutations"]
+        # Checkpoints from before #44 have no version. They get v2, because
+        # the default weights of tabpfn need a license token.
+        self.model_version = self._check_version(checkpoint.get("model_version", "v2"))
         # Re-train the model from stored data
         if self.stored_data is not None:
             self.train(self.stored_data)
@@ -250,6 +261,16 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
+    @staticmethod
+    def _check_version(model_version: str) -> str:
+        known = [v.value for v in ModelVersion]
+        if model_version not in known:
+            raise ValueError(
+                f"model_version must be one of {known}, not {model_version!r}. "
+                "Only v2 downloads without a license token."
+            )
+        return model_version
+
     def _resolve_device(self) -> str:
         if self._device_str != "auto":
             return self._device_str

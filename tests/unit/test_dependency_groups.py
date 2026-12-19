@@ -152,19 +152,45 @@ def test_model_imports_are_declared(model):
     )
 
 
-# The images that run the CLLM tests: the unit stage runs in the base image,
-# and the GPU stage runs in the gpu image (#44).
-LLM_IMAGES = ["base", "gpu"]
+# The extras that each image installs. The unit and integration stages run
+# in the base image, and the GPU stage runs in the gpu image (#44).
+IMAGE_EXTRAS = [("base", "llm"), ("gpu", "llm"), ("base", "tabpfn"), ("gpu", "tabpfn")]
 
 
 @pytest.mark.skipif(not (ROOT / "docker").is_dir(), reason="the images do not contain docker/")
-@pytest.mark.parametrize("image", LLM_IMAGES)
-def test_image_installs_the_llm_extra_with_pinned_versions(image):
+@pytest.mark.parametrize("image, extra", IMAGE_EXTRAS)
+def test_image_installs_the_extra_with_pinned_versions(image, extra):
     dockerfile = (ROOT / "docker" / f"Dockerfile.{image}").read_text()
-    assert re.search(r'uv pip install[^\n]*-e "\.\[llm\]"', dockerfile), (
-        f"Dockerfile.{image} must install the llm extra, so CI tests CLLM (#44)"
+    match = re.search(r'uv pip install[^\n]*-e "\.\[([a-z,]+)\]"', dockerfile)
+    assert match and extra in match.group(1).split(","), (
+        f"Dockerfile.{image} must install the {extra} extra, so CI tests its models (#44)"
     )
     pins = (ROOT / "docker" / "constraints" / f"{image}.txt").read_text().splitlines()
     pinned = {line.split("==")[0] for line in pins if "==" in line}
-    for name in sorted(_names(_config()["options.extras_require"]["llm"])):
+    for name in sorted(_names(_config()["options.extras_require"][extra])):
         assert name in pinned, f"docker/constraints/{image}.txt has no pin for {name}"
+
+
+# TabPFNUnsupervised selects the weights with ModelVersion and
+# create_default_for_version (#44). tabpfn 6.0.0 is the first release with
+# this API, and tabpfn-extensions 0.2.1 is the first release that accepts it.
+API_FLOORS = {"tabpfn": "6.0.0", "tabpfn-extensions": "0.2.1"}
+
+
+@pytest.mark.parametrize("extra", ["tabpfn", "all"])
+@pytest.mark.parametrize("name", sorted(API_FLOORS))
+def test_tabpfn_minimum_has_the_model_version_api(extra, name):
+    from packaging.requirements import Requirement
+    from packaging.version import Version
+
+    block = _config()["options.extras_require"][extra]
+    reqs = [
+        Requirement(line.split("#", 1)[0].strip())
+        for line in block.splitlines()
+        if line.split("#", 1)[0].strip()
+    ]
+    (req,) = [r for r in reqs if _norm(r.name) == name]
+    floors = [Version(s.version) for s in req.specifier if s.operator == ">="]
+    assert floors and min(floors) >= Version(API_FLOORS[name]), (
+        f"setup.cfg [{extra}] allows {req}, but the code needs {name}>={API_FLOORS[name]}"
+    )
