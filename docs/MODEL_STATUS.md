@@ -4,7 +4,7 @@
 
 CI tests only the models that a change touches. A change to shared code, and a weekly scheduled run, test every model. Each row shows the latest CI run that tested that model (the "Last tested" column).
 
-Latest run: commit `b7215c3` on 2026-12-19, tested all models ([run 50422009810](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810)).
+Latest run: commit `35de001` on 2026-12-19, tested all models ([run 50430345888](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888)).
 
 Each test cell shows the tests for that model in one CI stage: `pass N`, `FAIL F of N`, `skipped` (all tests skipped, usually because an optional dependency is missing), `mostly skipped` (no failures, but more tests skipped than passed), `N known bug(s)` (expected failures: tests marked xfail that name an open issue), `no tests`, `excluded from CI` (CI skips the model's test files), `see synthcity image` (the model has its results in the Synthcity image column), `n/a` (the model does not use this image), or `not run` (the stage did not run). LTM_VAE has no code on main.
 
@@ -14,41 +14,41 @@ A `pass` cell shows that the tests of the model ran with no failure. Most tests 
 
 | Model | In README | Images | Unit | Integration | Edge cases | GPU image (CPU) | Synthcity image | GHCR | Last tested |
 |---|---|---|---|---|---|---|---|---|---|
-| Identity | yes | base | pass 1 | pass 5, 2 skipped | pass 36 | pass 6, 2 skipped | n/a | base: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| TVAE | yes | base, gpu | pass 5 | pass 4, 1 known bug | pass 34, 2 skipped | pass 9, 1 known bug | n/a | base: success, gpu: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| SMOTE | yes | base | pass 1 | pass 6, 2 skipped | excluded from CI | pass 7, 2 skipped | n/a | base: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| CART | yes | base | pass 4 | pass 4 | pass 35, 2 skipped | pass 8 | n/a | base: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| DPCART | yes | base | pass 4 | pass 3, 1 known bug | pass 31, 6 skipped | pass 7, 1 known bug | n/a | base: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| AIM | yes | base, gpu | pass 13 | pass 1 | no tests | pass 18 | n/a | base: success, gpu: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| TabDDPM | yes | gpu | pass 4 | pass 2, 2 skipped, 1 known bug | pass 16, 2 skipped | pass 6, 2 skipped, 1 known bug | n/a | gpu: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| AutoDiff | yes | gpu | pass 5 | pass 6, 1 known bug | pass 17, 1 skipped | pass 11, 1 known bug | n/a | gpu: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| CTGAN | yes | base, gpu | pass 6 | pass 3, 2 skipped, 1 known bug | pass 17, 1 skipped | pass 9, 2 skipped, 1 known bug | n/a | base: success, gpu: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| PATECTGAN | yes | base, gpu | pass 4 | pass 2, 1 known bug | pass 17, 1 skipped | pass 6, 1 known bug | n/a | base: success, gpu: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| TabSyn | yes | gpu | pass 8 | pass 6, 1 skipped, 1 known bug | pass 17, 1 skipped | pass 14, 1 skipped, 1 known bug | n/a | gpu: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| LTM_VAE | yes | gpu | skipped | skipped | no tests | skipped | n/a | gpu: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| TabDiff | yes | base, gpu | pass 19 | pass 3, 1 known bug | pass 37 | pass 22, 1 known bug | n/a | base: success, gpu: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| GaussianCopula | yes | base, gpu | pass 5 | pass 4 | pass 36 | pass 9 | n/a | base: success, gpu: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| TabPFGen | yes | base, gpu | pass 13 | pass 4 | pass 32, 4 skipped | pass 17 | n/a | base: success, gpu: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| TabPFNUnsupervised | yes | gpu | mostly skipped: pass 3, 10 skipped | skipped | no tests | mostly skipped: pass 3, 11 skipped | n/a | gpu: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| CLLM | yes | gpu | pass 36 | no tests | no tests | pass 36 | n/a | gpu: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| ARF | yes | synthcity | pass 1 | skipped | see synthcity image | pass 1, 1 skipped | pass 28 | synthcity: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| NFlow | yes | synthcity | pass 1 | skipped | see synthcity image | pass 1, 1 skipped | pass 25, 1 skipped | synthcity: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| BayesianNetwork | yes | synthcity | pass 1 | skipped | see synthcity image | pass 1, 1 skipped | pass 29, 1 skipped | synthcity: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
-| GREAT | yes | synthcity | pass 1 | skipped | see synthcity image | pass 1 | mostly skipped: pass 8, 18 skipped | synthcity: success | [`b7215c3`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009810) 2026-12-19 |
+| Identity | yes | base | pass 1 | pass 5, 2 skipped | pass 36 | pass 6, 2 skipped | n/a | base: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| TVAE | yes | base, gpu | pass 5 | pass 4, 1 known bug | pass 34, 2 skipped | pass 9, 1 known bug | n/a | base: success, gpu: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| SMOTE | yes | base | pass 1 | pass 6, 2 skipped | excluded from CI | pass 7, 2 skipped | n/a | base: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| CART | yes | base | pass 4 | pass 4 | pass 35, 2 skipped | pass 8 | n/a | base: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| DPCART | yes | base | pass 4 | pass 3, 1 known bug | pass 31, 6 skipped | pass 7, 1 known bug | n/a | base: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| AIM | yes | base, gpu | pass 13 | pass 1 | no tests | pass 18 | n/a | base: success, gpu: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| TabDDPM | yes | gpu | pass 4 | pass 2, 2 skipped, 1 known bug | pass 16, 2 skipped | pass 6, 2 skipped, 1 known bug | n/a | gpu: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| AutoDiff | yes | gpu | pass 5 | pass 6, 1 known bug | pass 17, 1 skipped | pass 11, 1 known bug | n/a | gpu: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| CTGAN | yes | base, gpu | pass 6 | pass 3, 2 skipped, 1 known bug | pass 17, 1 skipped | pass 9, 2 skipped, 1 known bug | n/a | base: success, gpu: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| PATECTGAN | yes | base, gpu | pass 4 | pass 2, 1 known bug | pass 17, 1 skipped | pass 6, 1 known bug | n/a | base: success, gpu: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| TabSyn | yes | gpu | pass 8 | pass 6, 1 skipped, 1 known bug | pass 17, 1 skipped | pass 14, 1 skipped, 1 known bug | n/a | gpu: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| LTM_VAE | yes | gpu | skipped | skipped | no tests | skipped | n/a | gpu: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| TabDiff | yes | base, gpu | pass 19 | pass 3, 1 known bug | pass 37 | pass 22, 1 known bug | n/a | base: success, gpu: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| GaussianCopula | yes | base, gpu | pass 5 | pass 4 | pass 36 | pass 9 | n/a | base: success, gpu: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| TabPFGen | yes | base, gpu | pass 13 | pass 4 | pass 32, 4 skipped | pass 17 | n/a | base: success, gpu: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| TabPFNUnsupervised | yes | gpu | mostly skipped: pass 3, 10 skipped | skipped | no tests | mostly skipped: pass 3, 11 skipped | n/a | gpu: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| CLLM | yes | gpu | pass 36 | no tests | no tests | pass 36 | n/a | gpu: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| ARF | yes | synthcity | pass 1 | skipped | see synthcity image | pass 1, 1 skipped | pass 28 | synthcity: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| NFlow | yes | synthcity | pass 1 | skipped | see synthcity image | pass 1, 1 skipped | pass 25, 1 skipped | synthcity: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| BayesianNetwork | yes | synthcity | pass 1 | skipped | see synthcity image | pass 1, 1 skipped | pass 29, 1 skipped | synthcity: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
+| GREAT | yes | synthcity | pass 1 | skipped | see synthcity image | pass 1 | mostly skipped: pass 8, 18 skipped | synthcity: success | [`35de001`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345888) 2026-12-19 |
 
 ## Images
 
 | CI stage | Image | Python | torch | As of |
 |---|---|---|---|---|
-| Unit | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.14.1+cpu | `b7215c3` 2026-12-19 |
-| Integration | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.14.1+cpu | `b7215c3` 2026-12-19 |
-| Edge cases | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.15 | 2.14.1+cu130 | `b7215c3` 2026-12-19 |
-| GPU image (CPU) | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.15 | 2.14.1+cu130 | `b7215c3` 2026-12-19 |
-| Synthcity image | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-synthcity:latest` | 3.11.15 | 2.14.1+cu130 | `b7215c3` 2026-12-19 |
+| Unit | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.14.1+cpu | `35de001` 2026-12-19 |
+| Integration | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.14.1+cpu | `35de001` 2026-12-19 |
+| Edge cases | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.15 | 2.14.1+cu130 | `35de001` 2026-12-19 |
+| GPU image (CPU) | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.15 | 2.14.1+cu130 | `35de001` 2026-12-19 |
+| Synthcity image | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-synthcity:latest` | 3.11.15 | 2.14.1+cu130 | `35de001` 2026-12-19 |
 
 ## GHCR deployment
 
-Latest "Publish Images to GHCR" run on main: **success** for commit `b7215c3` ([run](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50422009859)).
+Latest "Publish Images to GHCR" run on main: **success** for commit `35de001` ([run](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/50430345832)).
 
 | Image | Result |
 |---|---|
