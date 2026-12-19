@@ -150,3 +150,21 @@ def test_model_imports_are_declared(model):
         f"{model} (group {group!r}) imports libraries that setup.cfg does not declare "
         f"for that group: {missing}"
     )
+
+
+# The images that run the CLLM tests: the unit stage runs in the base image,
+# and the GPU stage runs in the gpu image (#44).
+LLM_IMAGES = ["base", "gpu"]
+
+
+@pytest.mark.skipif(not (ROOT / "docker").is_dir(), reason="the images do not contain docker/")
+@pytest.mark.parametrize("image", LLM_IMAGES)
+def test_image_installs_the_llm_extra_with_pinned_versions(image):
+    dockerfile = (ROOT / "docker" / f"Dockerfile.{image}").read_text()
+    assert re.search(r'uv pip install[^\n]*-e "\.\[llm\]"', dockerfile), (
+        f"Dockerfile.{image} must install the llm extra, so CI tests CLLM (#44)"
+    )
+    pins = (ROOT / "docker" / "constraints" / f"{image}.txt").read_text().splitlines()
+    pinned = {line.split("==")[0] for line in pins if "==" in line}
+    for name in sorted(_names(_config()["options.extras_require"]["llm"])):
+        assert name in pinned, f"docker/constraints/{image}.txt has no pin for {name}"

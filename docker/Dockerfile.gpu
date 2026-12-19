@@ -94,12 +94,14 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install -r requirements-aim.txt \
     --override requirements-aim-overrides.txt
 
-# 4. Copy source and install package
+# 4. Copy source and install package, with the llm extra (openai) for CLLM.
+#    The unit stage tests CLLM in the base image, and the GPU stage in the gpu
+#    image (#44).
 COPY src/ src/
 COPY setup.cfg pyproject.toml ./
 
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install -e .
+    uv pip install -e ".[llm]"
 
 # 5. Strip compiled bytecode and third-party test dirs (~100–200 MB)
 RUN find /opt/venv/lib/python3.11/site-packages -type d -name "__pycache__" \

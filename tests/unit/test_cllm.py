@@ -358,7 +358,12 @@ def test_cllm_llm_model_selects_the_openai_model(no_key_env, sample_data, mock_o
 # Failed API calls must fail the run (#82)
 # ------------------------------------------------------------------
 def _status_error(cls, status, message):
-    import httpx
+    # openai 3.x uses httpx2, and openai 1.x uses httpx. The base image has
+    # only httpx2.
+    try:
+        import httpx2 as httpx
+    except ImportError:
+        import httpx
     request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
     return cls(message, response=httpx.Response(status, request=request), body=None)
 
