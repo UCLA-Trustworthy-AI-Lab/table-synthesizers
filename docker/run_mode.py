@@ -3,8 +3,8 @@
 
 Set one flag to 1 to run one test stage. Each image runs only its own stages:
 
-    base       TEST_UNIT_ON, TEST_INTEGRATION_ON, TEST_EDGE_ON
-    gpu        TEST_GPU_ON
+    base       TEST_UNIT_ON, TEST_INTEGRATION_ON
+    gpu        TEST_GPU_ON, TEST_EDGE_ON
     synthcity  TEST_SYNTHCITY_ON
 
 With no flag, the image trains one model with /app/main.py. main.py reads
@@ -36,14 +36,17 @@ STAGES = {
                                "--ignore-glob=**/test_edge_cases.py",
                                "--ignore-glob=**/test_aim_integration.py", *_PYTEST]],
     "EDGE": [_SANDBOX, ["pytest", "tests/integration/test_edge_cases.py", "-m", "not repo", *_PYTEST]],
+    # The EDGE stage runs the edge cases, so the GPU stage skips them (#91).
     "GPU": [_SANDBOX, ["pytest", "tests/", "-m", "not synthcity and not repo",
-                       *_IGNORE_SYNTHCITY, *_PYTEST]],
+                       *_IGNORE_SYNTHCITY, "--ignore-glob=**/test_edge_cases.py", *_PYTEST]],
     "SYNTHCITY": [_SANDBOX, ["pytest", "tests/", "-m", "(synthcity or edge_synthcity) and not repo",
                              *_PYTEST]],
 }
 IMAGE_STAGES = {
-    "base": ("UNIT", "INTEGRATION", "EDGE"),
-    "gpu": ("GPU",),
+    "base": ("UNIT", "INTEGRATION"),
+    # The edge cases run in the gpu image. It has every model that is not a
+    # synthcity model (#91).
+    "gpu": ("GPU", "EDGE"),
     "synthcity": ("SYNTHCITY",),
 }
 TRAIN = [["python", "main.py"]]

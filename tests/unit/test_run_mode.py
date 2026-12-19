@@ -4,6 +4,7 @@ TEST_<STAGE>_ON=1 runs one test stage. With no flag, the image trains one model.
 """
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
@@ -48,7 +49,7 @@ def test_lowercase_flag_works():
 
 @pytest.mark.parametrize("stage, image, path", [
     ("INTEGRATION", "base", "tests/integration"),
-    ("EDGE", "base", "tests/integration/test_edge_cases.py"),
+    ("EDGE", "gpu", "tests/integration/test_edge_cases.py"),
     ("GPU", "gpu", "tests/"),
     ("SYNTHCITY", "synthcity", "tests/"),
 ])
@@ -75,7 +76,9 @@ def test_flag_value_must_be_0_or_1():
         run_mode.plan({"TEST_UNIT_ON": "yes"}, "base")
 
 
-@pytest.mark.parametrize("stage, image", [("SYNTHCITY", "base"), ("UNIT", "synthcity"), ("GPU", "base")])
+@pytest.mark.parametrize("stage, image", [
+    ("SYNTHCITY", "base"), ("UNIT", "synthcity"), ("GPU", "base"), ("EDGE", "base"),
+])
 def test_stage_must_belong_to_the_image(stage, image):
     with pytest.raises(run_mode.ModeError, match=f"{image} image"):
         run_mode.plan({f"TEST_{stage}_ON": "1"}, image)
@@ -95,10 +98,25 @@ def test_main_returns_2_and_runs_nothing_on_an_error(monkeypatch, capsys):
 
 def test_main_stops_when_a_setup_step_fails(monkeypatch):
     monkeypatch.setenv("TEST_EDGE_ON", "1")
-    monkeypatch.setenv("STG_IMAGE", "base")
+    monkeypatch.setenv("STG_IMAGE", "gpu")
     execs = []
     monkeypatch.setattr(run_mode.os, "execvp", lambda *a: execs.append(a))
     monkeypatch.setattr(run_mode.subprocess, "run",
                         lambda *a, **k: type("R", (), {"returncode": 3})())
     assert run_mode.main() == 3
     assert execs == []
+
+
+def test_gpu_stage_does_not_run_the_edge_cases():
+    """The EDGE stage runs the edge cases in the gpu image, so GPU skips them (#91)."""
+    step = _pytest_step(run_mode.plan({"TEST_GPU_ON": "1"}, "gpu"))
+    assert "--ignore-glob=**/test_edge_cases.py" in step
+
+
+def test_ci_checks_the_run_modes_of_each_image():
+    """Each "Check the run modes" step in CI names the stages of IMAGE_STAGES."""
+    workflow = (_SCRIPT.parents[1] / ".github" / "workflows" / "ci-cd.yaml").read_text()
+    found = dict(re.findall(
+        r"Check the run modes of the (\w+) image\n(?:.*\n)*?\s+run: scripts/check_image_modes.sh \"\$IMAGE\" ([A-Z ]+)\n",
+        workflow))
+    assert {image: tuple(stages.split()) for image, stages in found.items()} == run_mode.IMAGE_STAGES
