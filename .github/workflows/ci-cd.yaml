@@ -162,7 +162,7 @@ jobs:
       - name: Check the run modes of the base image
         # Each TEST_<STAGE>_ON flag collects its tests, two flags stop the run, and
         # with no flag the image trains one model (scripts/check_image_modes.sh).
-        run: scripts/check_image_modes.sh "$IMAGE" UNIT INTEGRATION EDGE
+        run: scripts/check_image_modes.sh "$IMAGE" UNIT INTEGRATION
       - name: Record image versions (unit)
         if: ${{ !cancelled() }}
         run: |
@@ -345,7 +345,7 @@ jobs:
       - name: Check the run modes of the gpu image
         # Each TEST_<STAGE>_ON flag collects its tests, two flags stop the run, and
         # with no flag the image trains one model (scripts/check_image_modes.sh).
-        run: scripts/check_image_modes.sh "$IMAGE" GPU
+        run: scripts/check_image_modes.sh "$IMAGE" GPU EDGE
       - name: Record image versions (GPU)
         if: ${{ !cancelled() }}
         run: |

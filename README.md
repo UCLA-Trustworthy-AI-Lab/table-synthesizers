@@ -83,8 +83,8 @@ Each container run does one task. Set one flag to 1 to run one test stage. With 
 
 | Image | Test flags |
 |-------|------------|
-| base | `TEST_UNIT_ON`, `TEST_INTEGRATION_ON`, `TEST_EDGE_ON` |
-| gpu | `TEST_GPU_ON` |
+| base | `TEST_UNIT_ON`, `TEST_INTEGRATION_ON` |
+| gpu | `TEST_GPU_ON`, `TEST_EDGE_ON` |
 | synthcity | `TEST_SYNTHCITY_ON` |
 
 ```bash
