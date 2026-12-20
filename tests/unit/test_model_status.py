@@ -257,3 +257,21 @@ def test_a_known_bug_shows_in_the_cell(tmp_path):
     ])
     text, _ = model_status.render(str(tmp_path), sha="0123456789abcdef", run_url="https://example/ci/2")
     assert "| pass 1, 1 known bug |" in _row(text, "CTGAN")
+
+
+def test_synthcity_models_skipped_in_a_base_stage_point_to_the_synthcity_column(tmp_path):
+    """The base image has no synthcity, so these skips are expected, not gaps (#44)."""
+    _write_junit(tmp_path / "integration.xml", [
+        _case("tests.integration.test_arf_integration", "test_ARF_initialization", "skip"),
+        _case("tests.integration.test_arf_integration", "test_ARF_availability", "skip"),
+        _case("tests.integration.test_nflow_integration", "test_NFlow_initialization", "fail"),
+        _case("tests.integration.test_cart_integration", "test_CART_x", "skip"),
+    ])
+    state = model_status.update_state(str(tmp_path), "abc1234", "u")
+    cells = {m: state["models"][m]["cells"]["integration"] for m in ("ARF", "NFlow", "CART")}
+    assert cells["ARF"] == "see synthcity image"
+    assert cells["NFlow"] == "FAIL 1 of 1"  # a failure stays visible
+    assert cells["CART"] == "skipped"  # a base model is not changed
+    section = model_status.render_state(state).split("## Mostly skipped", 1)[1].split("\n## ", 1)[0]
+    assert "**ARF**" not in section
+    assert "**CART** (integration): skipped" in section
