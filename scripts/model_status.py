@@ -158,6 +158,9 @@ def _cell(stage_results: Optional[Dict[str, Counts]], model: str, stage: str = "
             return "see synthcity image"
         return "no tests"
     ran = counts.passed + counts.failed
+    if not ran and not counts.xfailed and model in SYNTHCITY_MODELS and stage != "synthcity":
+        # The tests skip on purpose here: only the synthcity image has the model.
+        return "see synthcity image"
     if counts.failed:
         text = f"FAIL {counts.failed} of {ran}"
     elif ran:

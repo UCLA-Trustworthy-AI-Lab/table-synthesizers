@@ -141,7 +141,7 @@ jobs:
               --ignore-glob='**/test_great.py' \
               --ignore-glob='**/test_nflow.py' \
               --ignore-glob='**/test_smote.py' \
-              $PYTEST_SELECT --junitxml=reports/unit.xml -v --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
+              $PYTEST_SELECT --junitxml=reports/unit.xml -v -rs --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
       - name: Run unit tests in the image layout
         # The images hold only src/, tests/, config/, setup.cfg, pyproject.toml
         # and main.py.
@@ -158,7 +158,7 @@ jobs:
               --ignore-glob='**/test_great.py' \
               --ignore-glob='**/test_nflow.py' \
               --ignore-glob='**/test_smote.py' \
-              -q --tb=short
+              -q -rs --tb=short
       - name: Check the run modes of the base image
         # Each TEST_<STAGE>_ON flag collects its tests, two flags stop the run, and
         # with no flag the image trains one model (scripts/check_image_modes.sh).
@@ -220,7 +220,7 @@ jobs:
             bash -c "pytest tests/integration/ \
               --ignore-glob='**/test_edge_cases.py' \
               --ignore-glob='**/test_aim_integration.py' \
-              $PYTEST_SELECT --junitxml=reports/integration.xml -v --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
+              $PYTEST_SELECT --junitxml=reports/integration.xml -v -rs --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
       - name: Record image versions (integration)
         if: ${{ !cancelled() }}
         run: |
@@ -279,7 +279,7 @@ jobs:
       - name: Run edge case tests in Docker
         run: |
           docker run --rm -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
-            bash -c "pytest tests/integration/test_edge_cases.py $PYTEST_SELECT --junitxml=reports/edge.xml -v --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
+            bash -c "pytest tests/integration/test_edge_cases.py $PYTEST_SELECT --junitxml=reports/edge.xml -v -rs --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
       - name: Record image versions (edge cases)
         if: ${{ !cancelled() }}
         run: |
@@ -341,7 +341,7 @@ jobs:
               --ignore-glob='**/test_great.py' \
               --ignore-glob='**/test_nflow.py' \
               --ignore-glob='**/test_smote.py' \
-              $PYTEST_SELECT --junitxml=reports/gpu.xml -v --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
+              $PYTEST_SELECT --junitxml=reports/gpu.xml -v -rs --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
       - name: Check the run modes of the gpu image
         # Each TEST_<STAGE>_ON flag collects its tests, two flags stop the run, and
         # with no flag the image trains one model (scripts/check_image_modes.sh).
@@ -409,7 +409,7 @@ jobs:
           docker run --rm -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
             bash -c "python -c 'import stg; print(\"stg from\", stg.__file__)' && \
               timeout 55m pytest tests/unit tests/integration --models \"$SYNTHCITY_MODELS\" \
-              --junitxml=reports/synthcity.xml -v --tb=short --durations=15"
+              --junitxml=reports/synthcity.xml -v -rs --tb=short --durations=15"
       - name: Check the run modes of the synthcity image
         # Each TEST_<STAGE>_ON flag collects its tests, two flags stop the run, and
         # with no flag the image trains one model (scripts/check_image_modes.sh).

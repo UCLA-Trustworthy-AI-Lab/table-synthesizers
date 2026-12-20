@@ -120,3 +120,11 @@ def test_ci_checks_the_run_modes_of_each_image():
         r"Check the run modes of the (\w+) image\n(?:.*\n)*?\s+run: scripts/check_image_modes.sh \"\$IMAGE\" ([A-Z ]+)\n",
         workflow))
     assert {image: tuple(stages.split()) for image, stages in found.items()} == run_mode.IMAGE_STAGES
+
+
+def test_each_pytest_command_in_ci_prints_the_skip_reasons():
+    """-rs prints the reason of each skip, so a skip in the CI log needs no guess."""
+    workflow = (_SCRIPT.parents[1] / ".github" / "workflows" / "ci-cd.yaml").read_text()
+    commands = re.findall(r"pytest tests.*?--tb=short", workflow, flags=re.S)
+    assert len(commands) >= 6
+    assert all("-rs" in c.split() for c in commands), [c for c in commands if "-rs" not in c.split()]
