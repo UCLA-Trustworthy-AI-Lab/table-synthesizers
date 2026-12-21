@@ -7,6 +7,7 @@ test skip, and before -rs the CI log did not say why.
 
 import importlib.util
 import re
+import shutil
 from pathlib import Path
 
 INTEGRATION = Path(__file__).resolve().parents[1] / "integration"
@@ -42,3 +43,22 @@ def test_each_dataset_that_a_test_asks_for_is_set_up():
 
 def test_each_dataset_that_ci_sets_up_is_used():
     assert _set_up() <= set(_asked_for())
+
+
+def test_setup_downloads_the_same_files_as_ci(tmp_path, monkeypatch):
+    """A local copy (data_splits/) is a cleaned split, not the CI file (#97).
+
+    With the cleaned Titanic split, the strict xfails for #85 and #96 pass
+    and fail the run. So the setup must download on every machine.
+    """
+    spec = importlib.util.spec_from_file_location(
+        "setup_sandbox_datasets", INTEGRATION / "setup_sandbox_datasets.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    copied = []
+    monkeypatch.setattr(shutil, "copy2", lambda src, dst: copied.append(src))
+    monkeypatch.setattr(module.urllib.request, "urlretrieve",
+                        lambda url, dest: Path(dest).write_text(url))
+    module.main(str(tmp_path))
+    assert copied == []
+    assert {p.name: p.read_text() for p in tmp_path.iterdir()} == module.DATASETS
