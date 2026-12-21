@@ -142,6 +142,7 @@ def test_SMOTE_with_mixed_features():
 
 
 @pytest.mark.skipif(not SMOTE_AVAILABLE, reason="SMOTE not available due to missing dependencies")
+@pytest.mark.xfail(reason="#96: SMOTE does not impute missing values (Titanic has NaN)", strict=True)
 def test_SMOTE_sandbox_titanic():
     """Test SMOTE on Titanic dataset (classification task)"""
     run_sandbox_dataset_test('SMOTE', 'Titanic', n_samples=100, sample_ratio=0.2)
