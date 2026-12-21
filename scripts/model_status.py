@@ -59,9 +59,6 @@ IMAGES = {
     "BayesianNetwork": "synthcity", "GREAT": "synthcity",
 }
 
-# CI skips these test files with --ignore-glob (see .github/workflows/ci-cd.yaml).
-EXCLUDED_FROM_CI = {"SMOTE"}
-
 # These models need the synthcity image. Only the "Synthcity Tests" job runs it.
 SYNTHCITY_MODELS = {m for m, tiers in IMAGES.items() if tiers == "synthcity"}
 
@@ -152,8 +149,6 @@ def _cell(stage_results: Optional[Dict[str, Counts]], model: str, stage: str = "
         return "not run"
     counts = stage_results.get(model)
     if counts is None:
-        if model in EXCLUDED_FROM_CI:
-            return "excluded from CI"
         if model in SYNTHCITY_MODELS:
             return "see synthcity image"
         return "no tests"
@@ -253,8 +248,7 @@ def render_state(state):
         "`pass N`, `FAIL F of N`, `skipped` (all tests skipped, usually because "
         "an optional dependency is missing), `mostly skipped` (no failures, but more "
         "tests skipped than passed), `N known bug(s)` (expected failures: tests marked "
-        "xfail that name an open issue), `no tests`, `excluded from CI` "
-        "(CI skips the model's test files), `see synthcity image` (the model has its "
+        "xfail that name an open issue), `no tests`, `see synthcity image` (the model has its "
         "results in the Synthcity image column), `n/a` (the model does not use this image), "
         "or `not run` (the stage did not run). "
         "LTM_VAE has no code on main.",

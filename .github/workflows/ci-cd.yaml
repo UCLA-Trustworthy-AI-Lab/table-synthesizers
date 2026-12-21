@@ -140,7 +140,6 @@ jobs:
               --ignore-glob='**/test_bayesian_network.py' \
               --ignore-glob='**/test_great.py' \
               --ignore-glob='**/test_nflow.py' \
-              --ignore-glob='**/test_smote.py' \
               $PYTEST_SELECT --junitxml=reports/unit.xml -v -rs --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
       - name: Run unit tests in the image layout
         # The images hold only src/, tests/, config/, setup.cfg, pyproject.toml
@@ -157,7 +156,6 @@ jobs:
               --ignore-glob='**/test_bayesian_network.py' \
               --ignore-glob='**/test_great.py' \
               --ignore-glob='**/test_nflow.py' \
-              --ignore-glob='**/test_smote.py' \
               -q -rs --tb=short
       - name: Check the run modes of the base image
         # Each TEST_<STAGE>_ON flag collects its tests, two flags stop the run, and
@@ -340,7 +338,6 @@ jobs:
               --ignore-glob='**/test_bayesian_network.py' \
               --ignore-glob='**/test_great.py' \
               --ignore-glob='**/test_nflow.py' \
-              --ignore-glob='**/test_smote.py' \
               $PYTEST_SELECT --junitxml=reports/gpu.xml -v -rs --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
       - name: Check the run modes of the gpu image
         # Each TEST_<STAGE>_ON flag collects its tests, two flags stop the run, and
