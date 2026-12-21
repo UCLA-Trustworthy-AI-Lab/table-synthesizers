@@ -99,12 +99,16 @@ def test_render_lists_every_model_and_marks_missing_stages(tmp_path):
     assert "gpu: success" in text and "base: failure" in text
 
 
-def test_models_excluded_from_ci_say_so(tmp_path):
-    _write_junit(tmp_path / "unit.xml", [_case("tests.unit.test_aim", "test_a")])
+def test_smote_row_shows_its_ci_results(tmp_path):
+    """CI runs the SMOTE tests since #54, so the row shows results, not an exclusion."""
+    _write_junit(tmp_path / "unit.xml", [_case("tests.unit.test_smote", "test_smote_fit_and_sample")])
+    _write_junit(tmp_path / "edge.xml", [_case("tests.integration.test_edge_cases.TestTiny", "test_fit[CTGAN]")])
     text, _ = model_status.render(str(tmp_path), sha="0" * 40, run_url="https://example/ci/2")
     smote_row = next(line for line in text.splitlines() if line.startswith("| SMOTE |"))
-    assert "excluded from CI" in smote_row
+    assert "pass 1" in smote_row
+    assert "no tests" in smote_row     # the edge stage has no SMOTE case
     assert "not run" in smote_row      # stages that did not run stay "not run"
+    assert "excluded from CI" not in text
 
 
 def _row(text, model):
@@ -209,7 +213,7 @@ def test_synthcity_stage_has_its_own_column(tmp_path):
     assert cells["CTGAN"]["synthcity"] == "n/a"
     # The base image has no synthcity, so its stages point to the synthcity column.
     assert cells["ARF"]["edge"] == "see synthcity image"
-    assert cells["SMOTE"]["edge"] == "excluded from CI"
+    assert cells["SMOTE"]["edge"] == "no tests"
     assert "Synthcity image" in model_status.render_state(state)
 
 

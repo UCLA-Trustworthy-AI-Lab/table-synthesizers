@@ -24,7 +24,6 @@ _IGNORE_SYNTHCITY = [
     "--ignore-glob=**/test_bayesian_network.py",
     "--ignore-glob=**/test_great.py",
     "--ignore-glob=**/test_nflow.py",
-    "--ignore-glob=**/test_smote.py",
 ]
 _SANDBOX = ["python", "tests/integration/setup_sandbox_datasets.py"]
 _PYTEST = ["-v", "--tb=short"]
