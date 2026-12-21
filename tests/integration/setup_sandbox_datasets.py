@@ -3,25 +3,27 @@ import shutil
 import urllib.request
 import traceback
 
+# The file name without ".csv" is the name that run_sandbox_dataset_test asks for.
+DATASETS = {
+    'insurance.csv': 'https://raw.githubusercontent.com/stedy/Machine-Learning-with-R-datasets/master/insurance.csv',
+    'Titanic.csv': 'https://raw.githubusercontent.com/datasciencedojo/datasets/master/titanic.csv'
+}
+
+
 def main():
     base_dir = os.path.dirname(os.path.abspath(__file__))
     sandbox_dir = os.path.join(base_dir, 'test_data', 'sandbox_datasets')
     
     os.makedirs(sandbox_dir, exist_ok=True)
     
-    datasets = {
-        'insurance.csv': 'https://raw.githubusercontent.com/stedy/Machine-Learning-with-R-datasets/master/insurance.csv',
-        'titanic.csv': 'https://raw.githubusercontent.com/datasciencedojo/datasets/master/titanic.csv'
-    }
-    
     # Try local data_splits first
     repo_root = os.path.dirname(os.path.dirname(base_dir))
     local_sources = {
         'insurance.csv': os.path.join(repo_root, 'data_splits', 'insurance_train.csv'),
-        'titanic.csv': os.path.join(repo_root, 'data_splits', 'Titanic_train.csv')
+        'Titanic.csv': os.path.join(repo_root, 'data_splits', 'Titanic_train.csv')
     }
     
-    for filename, url in datasets.items():
+    for filename, url in DATASETS.items():
         dest_path = os.path.join(sandbox_dir, filename)
         if os.path.exists(dest_path):
             print(f"Skipping {filename}, already exists")
