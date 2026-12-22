@@ -60,8 +60,12 @@ class TabDDPM(BaseSynthesizer):
     scheduler = 'cosine',
     seed = 0,
     sample_batch_size = 2000,
+    cuda = True,
     checkpoint_interval_seconds=None,**kwarg):
     BaseSynthesizer.__init__(self, data_info, checkpoint_interval_seconds, **kwarg)
+    if not cuda:
+        # Without this, train() auto-detects the device and can pick CUDA (#102).
+        self.set_device('cpu')
     self.target = target
     self.steps = steps
     self.lr = lr
