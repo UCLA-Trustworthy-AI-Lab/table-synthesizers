@@ -174,7 +174,9 @@ class BaseSynthesizer:
     try:
         # Set seed deterministically if provided
         self.set_seed(self._seed)
-        self.set_device()
+        # Keep a device that the model set in __init__ (for example cuda=False).
+        # Auto-detect only when no device is set (#102).
+        self.set_device(getattr(self, 'device', None))
 
         # Handle different input types
         if isinstance(train_data, pd.DataFrame):
