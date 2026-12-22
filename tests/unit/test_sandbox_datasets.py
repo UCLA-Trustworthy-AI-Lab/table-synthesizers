@@ -8,13 +8,13 @@ test skip, and before -rs the CI log did not say why.
 import importlib.util
 import re
 import shutil
+import zipfile
 from pathlib import Path
 
 INTEGRATION = Path(__file__).resolve().parents[1] / "integration"
 
-# No source in setup_sandbox_datasets.py yet. Dry Bean is UCI dataset 602
-# (see scripts/download_synthony_datasets.py). These tests skip in CI.
-NOT_SET_UP = {"Bean"}
+# Datasets that a test asks for, but that the setup does not download yet.
+NOT_SET_UP = set()
 
 
 def _set_up():
@@ -57,8 +57,65 @@ def test_setup_downloads_the_same_files_as_ci(tmp_path, monkeypatch):
     spec.loader.exec_module(module)
     copied = []
     monkeypatch.setattr(shutil, "copy2", lambda src, dst: copied.append(src))
-    monkeypatch.setattr(module.urllib.request, "urlretrieve",
-                        lambda url, dest: Path(dest).write_text(url))
+    monkeypatch.setattr(module.urllib.request, "urlretrieve", _fake_download(module))
     module.main(str(tmp_path))
     assert copied == []
-    assert {p.name: p.read_text() for p in tmp_path.iterdir()} == module.DATASETS
+    files = {p.name: p.read_text() for p in tmp_path.iterdir()}
+    assert sorted(files) == sorted(module.DATASETS)
+    for name, url in module.DATASETS.items():
+        if name not in module.ARFF_IN_ZIP:
+            assert files[name] == url
+
+
+_ARFF = """% comment
+@RELATION beans
+@ATTRIBUTE Area\tINTEGER
+@ATTRIBUTE roundness\tREAL
+@ATTRIBUTE Class\t{SEKER, BOMBAY}
+
+@DATA
+28395,0.958,SEKER
+% comment inside the data
+114004,0.873,BOMBAY
+"""
+
+
+def _fake_download(module):
+    """Write the URL as the file. For a zip, write a zip with a small ARFF."""
+    def download(url, dest):
+        name = next(n for n, u in module.DATASETS.items() if u == url)
+        if name in module.ARFF_IN_ZIP:
+            with zipfile.ZipFile(dest, "w") as archive:
+                archive.writestr(module.ARFF_IN_ZIP[name], _ARFF)
+        else:
+            Path(dest).write_text(url)
+    return download
+
+
+def _load_setup():
+    spec = importlib.util.spec_from_file_location(
+        "setup_sandbox_datasets", INTEGRATION / "setup_sandbox_datasets.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_setup_converts_the_bean_arff_in_the_uci_zip_to_csv(tmp_path, monkeypatch):
+    """Dry Bean (UCI 602) comes only as a zip with ARFF, XLSX and TXT files."""
+    module = _load_setup()
+    monkeypatch.setattr(module.urllib.request, "urlretrieve", _fake_download(module))
+    module.main(str(tmp_path))
+    assert (tmp_path / "Bean.csv").read_text().splitlines() == [
+        "Area,roundness,Class", "28395,0.958,SEKER", "114004,0.873,BOMBAY"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(module.DATASETS)
+
+
+def test_a_failed_bean_download_leaves_no_file(tmp_path, monkeypatch):
+    """A partial Bean.csv would make each later setup skip the download."""
+    module = _load_setup()
+    def broken(url, dest):
+        Path(dest).write_bytes(b"not a zip")
+    monkeypatch.setattr(module.urllib.request, "urlretrieve", broken)
+    module.main(str(tmp_path))
+    assert not (tmp_path / "Bean.csv").exists()
+    assert [p.name for p in tmp_path.iterdir() if "Bean" in p.name] == []
