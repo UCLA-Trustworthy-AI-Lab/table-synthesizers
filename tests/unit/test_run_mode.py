@@ -136,3 +136,16 @@ def test_no_pytest_command_ignores_the_smote_tests():
     commands = re.findall(r"pytest tests.*?--tb=short", workflow, flags=re.S)
     commands += [" ".join(step) for steps in run_mode.STAGES.values() for step in steps]
     assert [c for c in commands if "test_smote.py" in c] == []
+
+
+def test_each_scheduled_workflow_says_how_to_restart_it():
+    """GitHub turns off a schedule after 60 days with no activity (#57).
+
+    Each workflow with a schedule must say so, and name "Run workflow".
+    """
+    workflows = sorted((_SCRIPT.parents[1] / ".github" / "workflows").glob("*.y*ml"))
+    scheduled = {p.name: p.read_text() for p in workflows if "\n  schedule:" in p.read_text()}
+    assert len(scheduled) >= 2, sorted(scheduled)
+    missing = [name for name, text in scheduled.items()
+               if not ("60 days" in text and "(see #57)" in text and '"Run workflow"' in text)]
+    assert missing == []
