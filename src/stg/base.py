@@ -479,6 +479,39 @@ class BaseSynthesizer:
     else:
         return self._default_encode_dataframe(df)
   
+  def _find_categorical_columns(self, df):
+    """Columns to model as categories: not numeric, or categorical in data_info.
+
+    main.py gives class labels as whole numbers, so the dtype alone is not enough (#87).
+    """
+    transform_info = (self.data_info or {}).get('transform_info', {})
+    declared = {name for info in transform_info.values()
+                for name, kind in info.get('transformed_dtypes', {}).items()
+                if kind in ('categorical', 'binary')}
+    return [col for col in df.columns
+            if col in declared or not pd.api.types.is_numeric_dtype(df[col])]
+
+  def _categories_to_tokens(self, df, columns):
+    """Replace each category with a text token ("c0", "c1", ...) and remember the categories.
+
+    A token stays text in a CSV file. A label such as 1 or "01" becomes a number.
+    """
+    df = df.copy()
+    self._token_columns = {}
+    for col in columns:
+        categorical = pd.Categorical(df[col])
+        self._token_columns[col] = (categorical.categories, df[col].dtype)
+        df[col] = pd.Series([f'c{code}' for code in categorical.codes], index=df.index, dtype=object)
+    return df
+
+  def _tokens_to_categories(self, df):
+    """Undo _categories_to_tokens. The token "c-1" is a missing value."""
+    df = df.copy()
+    for col, (categories, dtype) in self._token_columns.items():
+        codes = df[col].str[1:].astype(int)
+        df[col] = pd.Series(pd.Categorical.from_codes(codes, categories), index=df.index).astype(dtype)
+    return df
+
   def _default_encode_dataframe(self, df):
     """Default encoding: MinMax for numerical, OneHot for categorical"""
     df = df.copy()

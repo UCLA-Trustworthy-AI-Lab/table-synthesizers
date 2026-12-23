@@ -120,17 +120,15 @@ class TabSynSynthesizer(BaseSynthesizer):
             prep_start = time.time()
             print("[TabSyn][train] Preparing dataset and metadata...", flush=True)
 
-            # Infer task type using the DataFrame to correctly detect categorical targets
-            task_type = infer_task_type(train_data)
+            # Categories go in as text tokens. TabSyn models a numeric column as a continuous number (#87).
+            train_data_encoded = self._categories_to_tokens(
+                train_data, self._find_categorical_columns(train_data))
+            task_type = infer_task_type(train_data_encoded)
 
-            # Encode categorical columns before converting to numpy
-            train_data_encoded = train_data.copy()
-            for col in train_data_encoded.columns:
-                if train_data_encoded[col].dtype == 'object' or isinstance(train_data_encoded[col].dtype, pd.CategoricalDtype):
-                    # Convert categorical to numeric codes
-                    train_data_encoded[col] = pd.Categorical(train_data_encoded[col]).codes
-
-            create_dataset_with_metadata(train_data_encoded.values, self.dataset_name, task_type)
+            # Keep the DataFrame: .values would change numeric columns to object next to the tokens.
+            create_dataset_with_metadata(
+                train_data_encoded.set_axis(range(train_data_encoded.shape[1]), axis=1),
+                self.dataset_name, task_type)
             process_data(self.dataset_name)
             print(f"[TabSyn][train] Dataset prep done in {time.time()-prep_start:.2f}s", flush=True)
             
@@ -263,6 +261,7 @@ class TabSynSynthesizer(BaseSynthesizer):
             if self.stored_data is not None and synthetic_df.shape[1] == len(self.stored_data.columns):
                 synthetic_df.columns = self.stored_data.columns
                 print(f"[TabSyn][sample] Restored original column names: {list(synthetic_df.columns)}", flush=True)
+                synthetic_df = self._tokens_to_categories(synthetic_df)
             
             # Ensure we get the requested number of samples
             if len(synthetic_df) > n_samples:
@@ -310,8 +309,9 @@ class TabSynSynthesizer(BaseSynthesizer):
         for col in df.columns:
             if not pd.api.types.is_numeric_dtype(df[col]):
                 # Encode categorical column to integers
-                categories = pd.Categorical(df[col])
-                encoded_df[col] = categories.codes
+                # Use the training categories, so a code does not depend on the sampled rows
+                known = pd.Categorical(self.stored_data[col]).categories
+                encoded_df[col] = pd.Categorical(df[col], categories=known).codes
         
         return encoded_df
     
