@@ -83,17 +83,13 @@ class DataSampler(object):
             st = 0
             current_cond_st = 0
             data = batch.numpy()
+            num_rows += len(data)
             current_id = 0
             for t in self._transformers:
                 #print(current_id, t.output_width)
                 if t.is_categorical:
                     ed = st + t.output_width
-                    category_freq = np.sum(data[:, st:ed], axis=0)
-                    category_freq = [1 if v < 1 else v for v in category_freq]
-                    category_freq = np.array(category_freq, dtype='float64')
-                    #category_prob = category_freq / np.sum(category_freq)
-                    #print("Shape of self._discrete_column_category_prob:",self._discrete_column_category_prob.shape)
-                    #print("category_prob:",category_prob)
+                    category_freq = np.sum(data[:, st:ed], axis=0, dtype='float64')
                     self._discrete_column_category_freq[current_id, :t.output_width] += (
                         category_freq)
                     self._discrete_column_matrix_st[current_id] = st
@@ -101,12 +97,15 @@ class DataSampler(object):
                     self._discrete_column_n_category[current_id] = t.output_width
                     current_cond_st += t.output_width
                     current_id += 1
-                    num_rows += len(data)
                     st = ed
                 else:
                     st += t.output_width
 
-        self._discrete_column_category_prob = self._discrete_column_category_freq / num_rows
+        # Each category can be sampled, also one with no rows (a data partition can have none).
+        for i, width in enumerate(self._discrete_column_n_category):
+            freq = np.maximum(self._discrete_column_category_freq[i, :width], 1)
+            self._discrete_column_category_freq[i, :width] = freq
+            self._discrete_column_category_prob[i, :width] = freq / freq.sum()
 
         if discrete_column_category_prob is not None:
             assert len(discrete_column_category_prob) == n_discrete_columns

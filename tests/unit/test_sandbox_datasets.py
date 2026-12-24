@@ -48,7 +48,7 @@ def test_each_dataset_that_ci_sets_up_is_used():
 def test_setup_downloads_the_same_files_as_ci(tmp_path, monkeypatch):
     """A local copy (data_splits/) is a cleaned split, not the CI file (#97).
 
-    With the cleaned Titanic split, the strict xfails for #85 and #96 pass
+    With the cleaned Titanic split, the strict xfails for missing values (PATECTGAN, and SMOTE #96) pass
     and fail the run. So the setup must download on every machine.
     """
     spec = importlib.util.spec_from_file_location(

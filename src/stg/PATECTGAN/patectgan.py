@@ -24,6 +24,7 @@ from torch.utils.data import DataLoader, Subset
 
 
 from ..CTGAN.data_sampler import DataSampler
+from ..CTGAN.model_format import ModelFormatMixin
 
 from .privacy_utils import weights_init, pate, moments_acc
 
@@ -152,7 +153,7 @@ def split_dataloader(dataloader, num_splits):
     
     return dataloaders
 
-class PATECTGAN(BaseSynthesizer):
+class PATECTGAN(ModelFormatMixin, BaseSynthesizer):
     """
         CTGAN with PATE framework applied to enable differential privacy. Based on: https://github.com/opendp/smartnoise-sdk/blob/main/synth/snsynth/pytorch/nn/patectgan.py
     """
@@ -238,9 +239,9 @@ class PATECTGAN(BaseSynthesizer):
     ):
         #self.start_threading()
 
-        # Create transformer from data_info if needed
-        if self._transformer is None and self.data_info is not None:
-            self._transformer = TableTransformerInfo(self.data_info['transform_info'])
+        # Each training builds new networks, so it also learns the format again.
+        train_dataloader = self._to_model_format(train_dataloader)
+        self._transformer = TableTransformerInfo(self._format.transform_info)
 
         self._batch_size = min(self._batch_size, len(train_dataloader.dataset))
 
@@ -590,12 +591,13 @@ class PATECTGAN(BaseSynthesizer):
 
         data = torch.cat(data, dim=0)
 
-        return data[:n]
+        return self._to_input_format(data[:n])
 
     def get_state(self):
         state = {
           'cond_generator':self.cond_generator,
           'transformer':self._transformer,
+          'format': self._format,
           'generator': self._generator.state_dict(),
           'student_disc': self.student_disc.state_dict(),
           'teacher_disc': {},
@@ -615,6 +617,7 @@ class PATECTGAN(BaseSynthesizer):
         state = torch.load(checkpoint, weights_only=False)
         
         self._transformer = state['transformer']
+        self._format = state.get('format')  # An old checkpoint has no format.
         data_dim = self._transformer.output_width
         
         self.cond_generator = state['cond_generator']

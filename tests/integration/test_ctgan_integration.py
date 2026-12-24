@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../.
 
 from stg.tableSynthesizer import TableSynthesizer
 from test_data.data_info import load_and_process_data
-from utils import get_realistic_test_config, run_sandbox_dataset_test
+from utils import run_sandbox_dataset_test
 
 pytestmark = pytest.mark.gpu
 
@@ -70,13 +70,10 @@ def test_PATECTGAN_sandbox_insurance():
 
 
 @skip_if_no_sandbox
-@pytest.mark.xfail(reason="#85: needs one-hot categorical and [-1, 1] numeric input", strict=True)
+@pytest.mark.xfail(reason="PATECTGAN cannot train on missing values (Titanic: Age)", raises=ValueError, strict=True)
 def test_PATECTGAN_sandbox_titanic():
     """Test PATECTGAN on Titanic dataset (skipped if sandbox data unavailable)"""
-    # Run on CPU. On a GPU, #85 fails with a CUDA device-side assert, and that
-    # breaks the CUDA context for each later test in the same process.
-    config = {**get_realistic_test_config('Titanic', 'PATECTGAN'), "cuda": False}
-    run_sandbox_dataset_test('PATECTGAN', 'Titanic', config=config, n_samples=50, sample_ratio=0.2)
+    run_sandbox_dataset_test('PATECTGAN', 'Titanic', n_samples=50, sample_ratio=0.2)
 
 
 @skip_if_no_sandbox

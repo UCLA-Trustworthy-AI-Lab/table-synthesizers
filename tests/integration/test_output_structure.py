@@ -29,8 +29,9 @@ N_ROWS, N_SAMPLES = 400, 200
 # Small settings, so that each model trains in seconds.
 CONFIGS = {
     "Identity": {},
-    "CTGAN": {"epochs": 2, "batch_size": 100},
-    "TVAE": {"epochs": 2, "batch_size": 100},
+    # With fewer epochs, or with early stopping, the numeric spread is still too small.
+    "CTGAN": {"epochs": 100, "batch_size": 100, "patience": 100},
+    "TVAE": {"epochs": 20, "batch_size": 100},
     "PATECTGAN": {"epochs": 3, "batch_size": 10, "teacher_iters": 1, "student_iters": 1},
     "CART": {"max_depth": 10},
     "DPCART": {"max_depth": 10, "epsilon": 1.0},
@@ -54,9 +55,6 @@ CONFIGS = {
 # the test pass and pytest reports it. strict=False: the bug depends on the
 # random sampling.
 KNOWN_BUGS = {
-    "CTGAN": ("#85: needs one-hot categorical and [-1, 1] numeric input", True),
-    "PATECTGAN": ("#85: needs one-hot categorical and [-1, 1] numeric input", True),
-    "TVAE": ("#85: needs one-hot categorical and [-1, 1] numeric input", True),
     "DPCART": ("#86: gives averages, not samples", True),
     "TabDDPM": ("#80: a numeric target is 0 and numeric values explode", False),
     "AutoDiff": ("#89: numeric spread shrinks and minority classes disappear", False),
