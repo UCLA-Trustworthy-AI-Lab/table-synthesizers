@@ -1,5 +1,6 @@
 from .models import Discriminator, Generator, Residual
 from .data_sampler import DataSampler
+from .model_format import ModelFormatMixin
 
 import numpy as np
 import torch
@@ -36,7 +37,7 @@ class TableTransformerInfo:
             self.transformers.append(TransformerInfo(is_categorical, ed-st))
             self.output_width += ed-st
 
-class CTGAN(BaseSynthesizer):
+class CTGAN(ModelFormatMixin, BaseSynthesizer):
   """
   This model applies conditional generation and model-specific regularization to generated dataset with both categorical and continous columns. Implementation based on: https://github.com/sdv-dev/CTGAN/blob/main/ctgan/synthesizers/ctgan.py
   """
@@ -112,6 +113,9 @@ class CTGAN(BaseSynthesizer):
 
     epochs = self._epochs
 
+    train_dataloader = self._to_model_format(train_dataloader, keep_format=self.model_loaded)
+    if not self.model_loaded:
+        self._transformer = TableTransformerInfo(self._format.transform_info)
     self.init_model(train_dataloader)
 
     mean = torch.zeros(self._batch_size, self._embedding_dim, device=self._device)
@@ -302,7 +306,7 @@ class CTGAN(BaseSynthesizer):
             data.append(fakeact.detach().cpu()) # keep as tensor, not numpy
 
         data = torch.cat(data, axis=0)
-        data = data[:n]
+        data = self._to_input_format(data[:n])
 
         ed = time.time()
         self._logger.debug("Sampling time: %.3fs", ed - st)
@@ -366,6 +370,7 @@ class CTGAN(BaseSynthesizer):
       """Write necessary model states into one dictionary."""
       state = {
         'data_sampler':self._data_sampler,
+        'format': self._format,
         'generator': self._generator.state_dict(),
         'discriminator': self.discriminator.state_dict(),
         'optimizerG_state' : self.optimizerG.state_dict(),
@@ -380,6 +385,9 @@ class CTGAN(BaseSynthesizer):
       if not hasattr(self, '_device'):
           self.set_device()
       
+      self._format = state.get('format')  # An old checkpoint has no format.
+      if self._format is not None:
+          self._transformer = TableTransformerInfo(self._format.transform_info)
       data_dim = self._transformer.output_width
       
       self._data_sampler = state['data_sampler']

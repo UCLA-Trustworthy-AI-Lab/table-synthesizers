@@ -12,6 +12,7 @@ import time
 import threading
 
 from ..base import BaseSynthesizer
+from ..CTGAN.model_format import ModelFormatMixin
 from ..run_metrics import grad_norm, weight_norm
 from ..training import EarlyStopping, TrainingProgress, setting_alias
 
@@ -97,6 +98,18 @@ class TableTransformerInfo:
             self.transformers.append(TransformerInfo(is_categorical, ed-st))
             self.output_width += ed-st
 
+def _activate(recon_x, transformers):
+    """The same functions as in the loss: tanh for a number, softmax for a category.
+
+    A tanh of category logits is 1.0 for each large logit, so the best category is not clear.
+    """
+    out, st = [], 0
+    for transformer in transformers:
+        block = recon_x[:, st:st + transformer.output_width]
+        out.append(torch.softmax(block, dim=1) if transformer.is_categorical else torch.tanh(block))
+        st += transformer.output_width
+    return torch.cat(out, dim=1)
+
 def _loss_function(recon_x, x, sigmas, mu, logvar, transformers, factor):
     # Change output_info to transformers, which also contains type and dim information. 
     st = 0
@@ -119,7 +132,7 @@ def _loss_function(recon_x, x, sigmas, mu, logvar, transformers, factor):
     KLD = -0.5 * torch.sum(1 + logvar - mu**2 - logvar.exp())
     return sum(loss) * factor / x.size()[0], KLD / x.size()[0]
 
-class TVAE(BaseSynthesizer):
+class TVAE(ModelFormatMixin, BaseSynthesizer):
   """
   """
   # Old attribute names. The values live in self.train_settings.
@@ -169,6 +182,9 @@ class TVAE(BaseSynthesizer):
     """Train the TVAE model using tensor data from dataloader"""
     logging.getLogger(__name__).debug("TVAE device: %s", str(self._device))
     
+    train_dataloader = self._to_model_format(train_dataloader, keep_format=self.model_loaded)
+    if not self.model_loaded:
+        self._transformer = TableTransformerInfo(self._format.transform_info)
     self.init_model(train_dataloader)
     
     self.encoder.to(self._device)
@@ -246,13 +262,13 @@ class TVAE(BaseSynthesizer):
                 std = mean + 1
                 noise = torch.normal(mean=mean, std=std).to(self._device)
                 fake, sigmas = self.decoder(noise)
-                fake = torch.tanh(fake)
+                fake = _activate(fake, self._transformer.transformers)
                 data.append(fake.cpu())
 
         self.decoder.train()
 
         data = torch.cat(data, dim=0)
-        data = data[:n]
+        data = self._to_input_format(data[:n])
 
         ed = time.time()
         logging.getLogger(__name__).debug("TVAE sampling time: %.3fs", ed - st)
@@ -281,6 +297,7 @@ class TVAE(BaseSynthesizer):
       """Write necessary model states into one dictionary."""
       state = {
         'transformer':self._transformer,
+        'format': self._format,
         'encoder': self.encoder.state_dict(),
         'decoder': self.decoder.state_dict(),
         'optimizerAE' : self.optimizerAE.state_dict(),
@@ -296,6 +313,7 @@ class TVAE(BaseSynthesizer):
           state = torch.load(checkpoint, weights_only=False)
       
       self._transformer = state['transformer']
+      self._format = state.get('format')  # An old checkpoint has no format.
       data_dim = self._transformer.output_width
       self.encoder = Encoder(data_dim, self.compress_dims, self.embedding_dim).to(self._device)
       self.decoder = Decoder(self.embedding_dim, self.decompress_dims, data_dim).to(self._device)
