@@ -310,7 +310,7 @@ class TVAE(ModelFormatMixin, BaseSynthesizer):
       if isinstance(checkpoint, dict):
           state = checkpoint
       else:
-          state = torch.load(checkpoint, weights_only=False)
+          state = torch.load(checkpoint, map_location="cpu", weights_only=False)
       
       self._transformer = state['transformer']
       self._format = state.get('format')  # An old checkpoint has no format.

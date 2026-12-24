@@ -227,3 +227,15 @@ def test_the_service_names_no_cloud_provider(name):
     text = (Path(service.__file__).parent / name).read_text().lower()
     for word in ("aws", "sagemaker", "s3://", "boto", "gcp", "azure", "codas", "arn:"):
         assert word not in text, word
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_a_model_from_a_gpu_can_sample_on_a_cpu(tmp_path, model, monkeypatch):
+    """Train on a GPU machine, then sample on a CPU machine, which costs less."""
+    run = Run(tmp_path, model)
+    with monkeypatch.context() as gpu:  # the file says that each tensor was on a GPU
+        gpu.setattr(torch.serialization, "location_tag", lambda storage: "cuda:0")
+        assert run.train() == 0, run.reason.read_text()
+    assert b"cuda:0" in (run.model / "model.pt").read_bytes()
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    assert run.sample() == 0, run.reason.read_text()
