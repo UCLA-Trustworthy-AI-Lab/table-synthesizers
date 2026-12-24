@@ -380,7 +380,7 @@ class CTGAN(ModelFormatMixin, BaseSynthesizer):
         
   def load_state(self, checkpoint):
       """Load state from checkpoint"""
-      state = torch.load(checkpoint, weights_only=False)
+      state = torch.load(checkpoint, map_location="cpu", weights_only=False)
 
       if not hasattr(self, '_device'):
           self.set_device()

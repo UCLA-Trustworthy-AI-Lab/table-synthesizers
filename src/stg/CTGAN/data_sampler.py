@@ -1,3 +1,5 @@
+import copy
+
 import numpy as np
 import torch
 from torch.utils.data import DataLoader, Dataset
@@ -133,6 +135,19 @@ class DataSampler(object):
             for cat_val in range(n_cat):
                 self._category_row_indices[col_idx][cat_val] = np.where(category_choices == cat_val)[0]
 
+    def without_rows(self):
+        """A copy that does not hold the training rows. It can generate, but it cannot train.
+
+        sample_original_condvec needs one class of one random row. The class counts of each
+        column give the same distribution.
+        """
+        small = copy.copy(self)
+        small._class_counts = [
+            np.array([len(rows) for _, rows in sorted(self._category_row_indices[col].items())], dtype=float)
+            for col in range(self._n_discrete_columns)]
+        small._data_loader = small._cached_data = small._category_row_indices = None
+        return small
+
     def _random_choice_prob_index(self, discrete_column_id):
         probs = self._discrete_column_category_prob[discrete_column_id]
         r = np.expand_dims(np.random.rand(probs.shape[0]), axis=1)
@@ -173,6 +188,13 @@ class DataSampler(object):
             return None
 
         cond = np.zeros((batch_size, self._n_categories), dtype='float32')
+
+        if self._cached_data is None:  # without_rows(): draw from the class counts
+            for i, col_idx in enumerate(np.random.randint(0, self._n_discrete_columns, size=batch_size)):
+                counts = self._class_counts[col_idx]
+                pick = np.random.choice(len(counts), p=counts / counts.sum())
+                cond[i, pick + self._discrete_column_cond_st[col_idx]] = 1
+            return cond
 
         row_indices = np.random.randint(0, self._cached_data.shape[0], size=batch_size)
         col_indices = np.random.randint(0, self._n_discrete_columns, size=batch_size)

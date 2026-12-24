@@ -113,3 +113,20 @@ def test_the_sampler_uses_the_real_class_shares():
     np.testing.assert_allclose(sampler._discrete_column_category_prob, real, atol=1e-6)
     _, _, column, category = sampler.sample_condvec(30000)
     assert (category[column == 0] == 0).mean() == pytest.approx(real[0, 0], abs=0.03)
+
+
+def test_a_sampler_without_rows_draws_the_classes_with_the_same_shares():
+    """A kept model must not hold the training rows. The class counts are sufficient to sample."""
+    class Column:
+        def __init__(self, width):
+            self.output_width, self.is_categorical = width, True
+
+    classes = np.array([0] * 600 + [1] * 300 + [2] * 100)
+    table = np.hstack([np.eye(4)[classes], np.eye(2)[classes % 2]]).astype("float32")
+    sampler = DataSampler(DataLoader(torch.tensor(table), batch_size=100), [Column(4), Column(2)])
+    small = sampler.without_rows()
+    assert small._cached_data is None and sampler._cached_data is not None
+
+    share = small.sample_original_condvec(40_000).mean(axis=0) * 2   # each column in half of the draws
+    np.testing.assert_allclose(share, [0.6, 0.3, 0.1, 0, 0.7, 0.3], atol=0.03)
+    assert share[3] == 0   # a class with no rows is never drawn, as with the rows
