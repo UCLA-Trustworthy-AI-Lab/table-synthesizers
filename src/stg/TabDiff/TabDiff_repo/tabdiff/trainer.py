@@ -61,6 +61,7 @@ class Trainer:
         self.init_lr = lr
         self.optimizer = torch.optim.AdamW(self.diffusion.parameters(), lr=lr, weight_decay=weight_decay)
         self.ema_decay = ema_decay
+        self.ema_updates = 0    # stg: not curr_epoch, because a resumed run starts with a new EMA
         self.lr_scheduler = lr_scheduler
         self.scheduler = ReduceLROnPlateau(self.optimizer, mode='min', factor=factor, patience=reduce_lr_patience)
         self.closs_weight_schedule = closs_weight_schedule
@@ -223,9 +224,14 @@ class Trainer:
                 raise NotImplementedError(f"LR scheduler with name '{self.lr_scheduler}' is not implemented")
             
             # Update EMA models
-            update_ema(self.ema_model.parameters(), self.diffusion._denoise_fn.parameters(), rate=self.ema_decay)
-            update_ema(self.ema_num_schedule.parameters(), self.diffusion.num_schedule.parameters(), rate=self.ema_decay)
-            update_ema(self.ema_cat_schedule.parameters(), self.diffusion.cat_schedule.parameters(), rate=self.ema_decay)
+            # stg: the EMA is updated once per epoch and starts from the random start weights. With a
+            # fixed decay of 0.997, they are still 55% of the EMA after 200 epochs (#108). A smaller
+            # decay in the first epochs removes them. It reaches 0.997 after about 3000 epochs.
+            self.ema_updates += 1
+            ema_rate = min(self.ema_decay, (1 + self.ema_updates) / (10 + self.ema_updates))
+            update_ema(self.ema_model.parameters(), self.diffusion._denoise_fn.parameters(), rate=ema_rate)
+            update_ema(self.ema_num_schedule.parameters(), self.diffusion.num_schedule.parameters(), rate=ema_rate)
+            update_ema(self.ema_cat_schedule.parameters(), self.diffusion.cat_schedule.parameters(), rate=ema_rate)
 
             # Save ckpt base on the best training loss
             if total_loss < best_loss and self.curr_epoch > self.best_ckpt_after_epoch:
