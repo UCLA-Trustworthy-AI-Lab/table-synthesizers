@@ -97,3 +97,31 @@ def test_cleanup_removes_tracked_dirs(tmp_path):
     assert not fake_dir.exists()
     assert not fake_file.exists()
     assert model._cleaned_up is True
+
+
+# ------------------------------------------------------------------
+# VAE loss with categorical columns (#87)
+# ------------------------------------------------------------------
+
+@pytest.mark.skipif(not TABSYN_AVAILABLE, reason="TabSyn dependencies not installed")
+def test_vae_category_loss_is_the_mean_cross_entropy():
+    from stg.TabSyn.tabsyn.vae.main import compute_loss
+
+    logits = [torch.tensor([[2.0, 0.0], [0.0, 1.0]]), torch.tensor([[0.0, 1.0], [3.0, 0.0]])]
+    labels = torch.tensor([[0, 1], [0, 0]])
+    x = torch.zeros(2, 1)
+    _, ce_loss, _, acc = compute_loss(x, labels, x, logits, torch.zeros(2, 3, 4), torch.zeros(2, 3, 4))
+
+    expected = sum(torch.nn.functional.cross_entropy(l, labels[:, i]) for i, l in enumerate(logits)) / 2
+    assert ce_loss.item() == pytest.approx(expected.item())
+    assert acc.item() == pytest.approx(0.75)
+
+
+@pytest.mark.skipif(not TABSYN_AVAILABLE, reason="TabSyn dependencies not installed")
+def test_vae_number_loss_is_zero_without_numeric_columns():
+    from stg.TabSyn.tabsyn.vae.main import compute_loss
+
+    empty = torch.zeros(2, 0)
+    mse_loss, _, _, _ = compute_loss(empty, torch.tensor([[0], [1]]), empty, [torch.zeros(2, 2)],
+                                     torch.zeros(2, 3, 4), torch.zeros(2, 3, 4))
+    assert mse_loss.item() == 0

@@ -49,10 +49,11 @@ NUM_LAYERS = 2
 
 def compute_loss(X_num, X_cat, Recon_X_num, Recon_X_cat, mu_z, logvar_z):
     ce_loss_fn = nn.CrossEntropyLoss()
-    mse_loss = (X_num - Recon_X_num).pow(2).mean()
-    zero = mu_z.new_zeros(())
-    ce_loss = zero
-    acc = zero
+    # The mean of an empty tensor is NaN, so a table with no numeric columns has loss 0.
+    mse_loss = (X_num - Recon_X_num).pow(2).mean() if X_num.numel() > 0 else mu_z.new_zeros(())
+    # Two tensors: the += below changes them in place, so they must not share one (#87).
+    ce_loss = mu_z.new_zeros(())
+    acc = mu_z.new_zeros(())
     total_num = 0
 
     for idx, x_cat in enumerate(Recon_X_cat):
@@ -62,10 +63,7 @@ def compute_loss(X_num, X_cat, Recon_X_num, Recon_X_cat, mu_z, logvar_z):
         acc += (x_hat == X_cat[:,idx]).float().sum()
         total_num += x_hat.shape[0]
 
-    if len(Recon_X_cat) < 1:
-        ce_loss = zero
-        acc = zero
-    else:
+    if len(Recon_X_cat) > 0:
         ce_loss /= (idx + 1)
         acc /= total_num
     # loss = mse_loss + ce_loss
@@ -112,6 +110,9 @@ def main(args):
 
     X_train_num, X_test_num = torch.tensor(X_train_num).float(), torch.tensor(X_test_num).float()
     X_train_cat, X_test_cat =  torch.tensor(X_train_cat).long(), torch.tensor(X_test_cat).long()
+    if categories:
+        # A category that is only in the test split has an index outside the embedding.
+        X_test_cat = torch.minimum(X_test_cat, torch.tensor(categories) - 1)
 
 
     train_data = TabularDataset(X_train_num.float(), X_train_cat)

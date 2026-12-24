@@ -40,7 +40,7 @@ CONFIGS = {
     "TabPFGen": {"n_sgld_steps": 2},
     "TabPFNUnsupervised": {"n_permutations": 1},
     "TabDDPM": {"steps": 100, "num_timesteps": 100},
-    "TabSyn": {"epochs": 3},
+    "TabSyn": {"epochs": 100},  # with fewer epochs, the numeric spread is still too small
     "TabDiff": {"epochs": 3},
     "AutoDiff": {"n_epochs": 3, "diff_n_epochs": 3, "batch_size": 32},
     "ARF": {"n_estimators": 10},
@@ -59,8 +59,6 @@ KNOWN_BUGS = {
     "TVAE": ("#85: needs one-hot categorical and [-1, 1] numeric input", True),
     "DPCART": ("#86: gives averages, not samples", True),
     "TabDDPM": ("#80: a numeric target is 0 and numeric values explode", False),
-    "TabSyn": ("#87: some class labels are not valid labels", False),
-    "TabDiff": ("#87: some class labels are not valid labels", False),
     "AutoDiff": ("#89: numeric spread shrinks and minority classes disappear", False),
 }
 

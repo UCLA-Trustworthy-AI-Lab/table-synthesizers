@@ -181,14 +181,10 @@ class TabDiffSynthesizer(BaseSynthesizer):
 
         column_names = list(df.columns)
 
-        # Classify columns
-        num_col_idx = []
-        cat_col_idx = []
-        for i, col in enumerate(column_names):
-            if pd.api.types.is_numeric_dtype(df[col]):
-                num_col_idx.append(i)
-            else:
-                cat_col_idx.append(i)
+        # Classify columns. Categories go in as text tokens, so the files keep them as categories (#87).
+        df = self._categories_to_tokens(df, self.categorical_cols)
+        cat_col_idx = [i for i, col in enumerate(column_names) if col in self.categorical_cols]
+        num_col_idx = [i for i, col in enumerate(column_names) if col not in self.categorical_cols]
 
         # Target column: user-specified or last column
         if self.target_column and self.target_column in column_names:
@@ -451,12 +447,8 @@ class TabDiffSynthesizer(BaseSynthesizer):
         self._bootstrap_sampling = False
 
         # Classify columns
-        self.numeric_cols = [
-            c for c in train_data.columns if pd.api.types.is_numeric_dtype(train_data[c])
-        ]
-        self.categorical_cols = [
-            c for c in train_data.columns if not pd.api.types.is_numeric_dtype(train_data[c])
-        ]
+        self.categorical_cols = self._find_categorical_columns(train_data)
+        self.numeric_cols = [c for c in train_data.columns if c not in self.categorical_cols]
 
         # `batch_size` here is the generic DataLoader size every stg caller passes
         # (TableSynthesizer.fit defaults it to 32); it must not replace TabDiff's training batch
@@ -642,6 +634,7 @@ class TabDiffSynthesizer(BaseSynthesizer):
         # Restore original column names
         if self.stored_data is not None and synthetic_df.shape[1] == len(self.stored_data.columns):
             synthetic_df.columns = self.stored_data.columns
+            synthetic_df = self._tokens_to_categories(synthetic_df)
 
         # Trim/pad to requested size
         if len(synthetic_df) > n_samples:
