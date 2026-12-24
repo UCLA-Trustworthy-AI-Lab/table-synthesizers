@@ -24,14 +24,14 @@ def _data_info(df, categorical):
     return {"transform_info": info, "encoded_width": df.shape[1]}
 
 
-def _fit_and_sample(model, df, categorical=None, n=60):
+def _fit_and_sample(model, df, categorical=None, n=60, epochs=3):
     if model not in DEFAULT_MODELS:
         pytest.skip(f"{model} is not installed in this environment")
     torch.manual_seed(0)
     np.random.seed(0)
     info = _data_info(df, categorical) if categorical else None
     try:
-        synthesizer = TableSynthesizer(model, {"epochs": 3}, info)
+        synthesizer = TableSynthesizer(model, {"epochs": epochs}, info)
     except ImportError as exc:
         pytest.skip(f"{model}: {exc}")
     synthesizer.fit(df.copy())
@@ -85,3 +85,12 @@ def test_labels_that_occur_once_do_not_stop_the_training(model):
     df.loc[df.index[-60:], "rare"] = np.arange(100, 160)
     out = _fit_and_sample(model, df, ["rare"])
     assert set(out["rare"]) <= set(df["rare"])
+
+
+def test_tabdiff_label_shares_are_correct_after_short_training():
+    # TabDiff samples from averaged (EMA) weights. The random start weights must not stay in them (#108).
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({**_numbers(rng), "flag": (np.arange(N_ROWS) % 10 == 0).astype(int),
+                       "y": rng.normal(size=N_ROWS)})
+    out = _fit_and_sample("TabDiff", df, ["flag"], n=1000, epochs=50)
+    assert out["flag"].mean() == pytest.approx(0.1, abs=0.1)
