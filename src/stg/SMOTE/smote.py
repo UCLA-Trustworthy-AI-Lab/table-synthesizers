@@ -82,6 +82,22 @@ class MySMOTENC(SMOTENC):
         y_new = np.full(n_samples, fill_value=y_type, dtype=y_dtype)
         return X_new, y_new
 
+def check_missing_numbers(df, target, categorical_features):
+    """Raise a ValueError if a column that SMOTE uses as a number has missing values.
+
+    SMOTE interpolates numbers, so it cannot use a missing one. A missing value in a
+    categorical column is permitted: SMOTE uses it as one more category.
+    """
+    numeric = [col for col in df.columns
+               if (pd.api.types.is_numeric_dtype(df[col]) if col == target
+                   else col not in categorical_features)]
+    counts = {col: int(df[col].isna().sum()) for col in numeric}
+    bad = ", ".join(f"{col!r} ({count})" for col, count in counts.items() if count)
+    if bad:
+        raise ValueError(f"SMOTE cannot use missing values in numeric columns: {bad}. "
+                         "Fill or remove them first.")
+
+
 # -----------------------------------------------------------------------------
 # New sample_smote function that accepts a pandas DataFrame and returns a
 # combined DataFrame with the same column order, names and types as input.
@@ -107,7 +123,7 @@ def sample_smote(
     column names and original data types.
     
     Parameters:
-      - df: Input DataFrame.
+      - df: Input DataFrame. Missing values in a numeric column cause a ValueError, unless eval_type is 'real'.
       - target: Name of the target column.
       - categorical_features: Optional list of feature names that should be treated as categorical.
         If not provided, any non-numeric column (among the non-target features) is assumed categorical.
@@ -135,6 +151,8 @@ def sample_smote(
         # Ensure the order is as in the original DataFrame.
         cat_cols = [col for col in features_order if col in categorical_features]
     num_cols = [col for col in features_order if col not in cat_cols]
+    if eval_type != 'real':  # the 'real' mode does not interpolate
+        check_missing_numbers(df, target, cat_cols)
     
     # Separate features and target.
     X = df[features_order].copy()

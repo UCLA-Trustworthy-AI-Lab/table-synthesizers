@@ -53,6 +53,7 @@ Each model has a configuration file named `default_{MODEL_NAME}.json` with the f
 ### default_SMOTE.json
 - **Oversampling Technique**
 - Hyperparameters: k_neighbors
+- Numeric columns must not have missing values: fill or remove them first. Categorical columns can have them.
 
 ### default_Identity.json
 - **Pass-through** (returns original data)
