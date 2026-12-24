@@ -171,7 +171,10 @@ def split_dataloader(dataloader, num_splits):
 
 class PATECTGAN(ModelFormatMixin, BaseSynthesizer):
     """
-        CTGAN with PATE framework applied to enable differential privacy. Based on: https://github.com/opendp/smartnoise-sdk/blob/main/synth/snsynth/pytorch/nn/patectgan.py
+        CTGAN with teacher networks, as in the PATE framework. Based on: https://github.com/opendp/smartnoise-sdk/blob/main/synth/snsynth/pytorch/nn/patectgan.py
+
+        Warning: this model does not give differential privacy now, for any epsilon. The student
+        trains on the real data directly, and a checkpoint contains the training rows (#114).
     """
     def __init__(
         self,

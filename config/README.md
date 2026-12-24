@@ -33,12 +33,12 @@ Each model has a configuration file named `default_{MODEL_NAME}.json` with the f
 - Hyperparameters: epochs, batch_size, num_timesteps, gaussian_loss_type, scheduler
 
 ### default_PATE-CTGAN.json
-- **Privacy-Preserving GAN**
+- **GAN with teacher networks (PATE)** - no privacy guarantee now, see [#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114)
 - Hyperparameters: epochs, batch_size, num_teachers, epsilon, delta, embedding_dim
 
 ### default_AutoDiff.json
-- **Automatic Differential Privacy**
-- Hyperparameters: epochs, batch_size, training_steps, epsilon, delta
+- **Autoencoder + Diffusion Model** - no differential privacy
+- Hyperparameters: n_epochs, diff_n_epochs, batch_size, lr, hidden_size, num_layers, T
 
 ## CPU-Only Models
 
