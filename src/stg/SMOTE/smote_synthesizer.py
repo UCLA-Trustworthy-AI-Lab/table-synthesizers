@@ -4,7 +4,7 @@ import torch
 from typing import List, Dict, Optional
 
 from ..base import BaseSynthesizer
-from .smote import sample_smote
+from .smote import check_missing_numbers, sample_smote
 
 
 class SMOTESynthesizer(BaseSynthesizer):
@@ -14,6 +14,7 @@ class SMOTESynthesizer(BaseSynthesizer):
     This synthesizer uses SMOTE (Synthetic Minority Oversampling Technique) to generate
     synthetic data. It doesn't require traditional "fitting" - just stores dataset info.
     Only supports DataFrame input (not DataLoader).
+    Numeric columns must not have missing values. Categorical columns can have them.
     """
     
     def __init__(self, data_info=None, target_column=None, k_neighbors=5, 
@@ -35,20 +36,27 @@ class SMOTESynthesizer(BaseSynthesizer):
         if not isinstance(train_data, pd.DataFrame):
             raise ValueError("SMOTESynthesizer only supports DataFrame input, not DataLoader")
 
+        # Auto-detect target column if not specified (use last column)
+        target_column = self.target_column
+        if target_column is None:
+            target_column = train_data.columns[-1]
+
+        # Auto-detect categorical features if not specified
+        categorical_features = self.categorical_features
+        if categorical_features is None:
+            categorical_features = [col for col in train_data.columns
+                                    if col != target_column and
+                                    not pd.api.types.is_numeric_dtype(train_data[col])]
+
+        # Check before the model changes, so that a failed fit has no effect
+        check_missing_numbers(train_data, target_column, categorical_features)
+
         # Skip base class conversion and handle DataFrame directly
         self.start_threading()
 
         self.stored_data = train_data.copy()
-
-        # Auto-detect target column if not specified (use last column)
-        if self.target_column is None:
-            self.target_column = self.stored_data.columns[-1]
-
-        # Auto-detect categorical features if not specified
-        if self.categorical_features is None:
-            self.categorical_features = [col for col in self.stored_data.columns
-                                       if col != self.target_column and
-                                       not pd.api.types.is_numeric_dtype(self.stored_data[col])]
+        self.target_column = target_column
+        self.categorical_features = categorical_features
 
         print(f"SMOTE: stored {len(self.stored_data)} training samples")
         print(f"Target column: {self.target_column}")

@@ -91,7 +91,8 @@ MULTI_COLUMN_ONLY = {"DPCART", "TabPFGen", "TabDDPM"}
 # Models that cannot handle NaN values natively
 # NFlow: synthcity's NFlow uses BayesianGaussianMixture for encoding which rejects NaN
 NO_NAN_SUPPORT = {"CART", "DPCART", "TVAE", "CTGAN", "PATECTGAN", "AutoDiff", "TabSyn", "NFlow",
-                  "BayesianNetwork"}  # synthcity's encoder (BayesianGaussianMixture) rejects NaN
+                  "BayesianNetwork",  # synthcity's encoder (BayesianGaussianMixture) rejects NaN
+                  "SMOTE"}  # rejects NaN in numeric columns (#96)
 
 N_SAMPLES = 10  # keep small for speed
 

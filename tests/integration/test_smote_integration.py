@@ -142,10 +142,26 @@ def test_SMOTE_with_mixed_features():
 
 
 @pytest.mark.skipif(not SMOTE_AVAILABLE, reason="SMOTE not available due to missing dependencies")
-@pytest.mark.xfail(reason="#96: SMOTE does not impute missing values (Titanic has NaN)", strict=True)
 def test_SMOTE_sandbox_titanic():
-    """Test SMOTE on Titanic dataset (classification task)"""
-    run_sandbox_dataset_test('SMOTE', 'Titanic', n_samples=100, sample_ratio=0.2)
+    """Titanic has missing ages, and SMOTE must name that column in the error (#96)"""
+    with pytest.raises(ValueError, match=r"'Age' \(\d+\)"):
+        run_sandbox_dataset_test('SMOTE', 'Titanic', n_samples=100, sample_ratio=0.2)
+
+
+@pytest.mark.skipif(not SMOTE_AVAILABLE, reason="SMOTE not available due to missing dependencies")
+def test_SMOTE_titanic_with_filled_ages():
+    """With the ages filled, SMOTE works. Cabin and Embarked keep their missing labels."""
+    datasets = load_sandbox_datasets()
+    if 'Titanic' not in datasets:
+        pytest.skip("Dataset 'Titanic' not available")
+    df = datasets['Titanic']
+    df = df.assign(Age=df['Age'].fillna(df['Age'].median()))
+    synthesizer = TableSynthesizer('SMOTE', {"target_column": "Survived", "random_state": 42})
+    synthesizer.fit(df)
+    samples = synthesizer.sample(n=100, return_dataframe=True)
+    assert len(samples) == 100
+    assert not samples['Age'].isna().any()
+    assert samples['Cabin'].isna().any()
 
 
 @pytest.mark.skipif(not SMOTE_AVAILABLE, reason="SMOTE not available due to missing dependencies")
