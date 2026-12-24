@@ -16,6 +16,7 @@ if __name__ == '__main__':
     parser.add_argument('--no_eval', action='store_true', help='test mode: save the samples only; skip the metric suite and density plots (stg sets this)')
     parser.add_argument('--exp_name', type=str, default=None, help='Experiment name, used to name log directories and the wandb run name')
     parser.add_argument('--deterministic', action='store_true', help='Whether to make the entire process deterministic, i.e., fix global random seeds')
+    parser.add_argument('--seed', type=int, default=0, help='Seed for --deterministic (stg sets this)')
     
     # Configs for tabdiff
     parser.add_argument('--y_only', action='store_true', help='Train guidance model that only model the target column')

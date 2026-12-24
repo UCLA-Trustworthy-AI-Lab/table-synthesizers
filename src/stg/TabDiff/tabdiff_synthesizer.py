@@ -56,6 +56,12 @@ class TabDiffSynthesizer(BaseSynthesizer):
       - ``steps`` is accepted as a deprecated alias for ``epochs`` because the
         official TabDiff TOML historically used ``train.main.steps`` for an
         epoch count.
+
+    Seed:
+      - ``random_state`` is the seed for training and sampling. If it is not
+        set, ``seed`` is used. If neither is set, the seed is 0.
+      - Each ``sample(n)`` call starts from this seed, so a second call with the
+        same ``n`` gives the same rows. For other rows, sample more rows at once.
     """
 
     def __init__(
@@ -402,6 +408,10 @@ class TabDiffSynthesizer(BaseSynthesizer):
     # Subprocess execution
     # ------------------------------------------------------------------
 
+    def _subprocess_seed(self) -> str:
+        """The seed for the training and sampling subprocesses. They do not see set_seed() (#110)."""
+        return str(int(self.random_state)) if self.random_state is not None else "0"
+
     def _run_subprocess(self, args: list, description: str, env=None):
         """Run a subprocess in the TabDiff repo directory."""
         repo_dir = self._get_repo_dir()
@@ -515,6 +525,7 @@ class TabDiffSynthesizer(BaseSynthesizer):
                 "--mode", "train",
                 "--no_wandb",
                 "--deterministic",
+                "--seed", self._subprocess_seed(),
             ]
             if self._task_config_path:
                 cmd.extend(["--config_path", self._task_config_path])
@@ -593,6 +604,7 @@ class TabDiffSynthesizer(BaseSynthesizer):
             "--no_wandb",
             # Seed sampling the same way as training, so equal seeds give equal samples
             "--deterministic",
+            "--seed", self._subprocess_seed(),
             # Save the samples only; upstream's metric suite and density plots
             # took about 40 s for each sample() call and their results are not used
             "--no_eval",

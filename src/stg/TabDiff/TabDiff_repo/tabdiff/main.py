@@ -108,17 +108,17 @@ def main(args):
     if args.deterministic:
         print("DETERMINISTIC MODE is enabled!!!")
         ## Set global random seeds
-        torch.manual_seed(0)
-        random.seed(0)
-        np.random.seed(0)
+        torch.manual_seed(args.seed)
+        random.seed(args.seed)
+        np.random.seed(args.seed)
 
         ## Ensure deterministic CUDA operations
         os.environ['PYTHONHASHSEED'] = '0'
         os.environ['CUBLAS_WORKSPACE_CONFIG'] = ':4096:8'  # or ':16:8'
         torch.use_deterministic_algorithms(True)
         if torch.cuda.is_available():
-            torch.cuda.manual_seed(0)
-            torch.cuda.manual_seed_all(0)
+            torch.cuda.manual_seed(args.seed)
+            torch.cuda.manual_seed_all(args.seed)
             torch.backends.cudnn.deterministic = True
             torch.backends.cudnn.benchmark = False
     
