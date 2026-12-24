@@ -32,7 +32,7 @@ CONFIGS = {
     # With fewer epochs, or with early stopping, the numeric spread is still too small.
     "CTGAN": {"epochs": 100, "batch_size": 100, "patience": 100},
     "TVAE": {"epochs": 20, "batch_size": 100},
-    "PATECTGAN": {"epochs": 3, "batch_size": 10, "teacher_iters": 1, "student_iters": 1},
+    "PATECTGAN": {"epochs": 100, "batch_size": 10, "teacher_iters": 1, "student_iters": 1},
     "CART": {"max_depth": 10},
     "DPCART": {"max_depth": 10, "epsilon": 1.0},
     "SMOTE": {"k_neighbors": 5, "random_state": 42, "target_column": "charges_zscore"},
@@ -142,12 +142,22 @@ def _structure_problems(real, syn):
 
 @pytest.mark.parametrize("model", list(_params()))
 def test_output_has_a_valid_structure(model):
+    _check_structure(model, seed=0)
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_patectgan_keeps_the_numeric_spread(seed):
+    """Numeric columns collapsed to one value after about 100 steps, for each seed (#113)."""
+    _check_structure("PATECTGAN", seed)
+
+
+def _check_structure(model, seed):
     from stg.tableSynthesizer import DEFAULT_MODELS, TableSynthesizer
 
     if model not in DEFAULT_MODELS:
         pytest.skip(f"{model} is not installed in this environment")
-    torch.manual_seed(0)
-    np.random.seed(0)
+    torch.manual_seed(seed)
+    np.random.seed(seed)
     real, data_info = _table()
     try:
         synthesizer = TableSynthesizer(model, dict(CONFIGS[model]), data_info)

@@ -67,7 +67,7 @@ class Discriminator(Module):
             requires_grad=True,
         )
 
-        pred_hat = self(x_hat.float())
+        pred_hat = self.logits(x_hat.float())
 
         gradients = torch.autograd.grad(
             outputs=pred_hat,
@@ -80,6 +80,22 @@ class Discriminator(Module):
         dragan_penalty = lambda_ * ((gradients.norm(2, dim=1) - 1) ** 2).mean()
 
         return dragan_penalty
+
+    def r1_penalty(self, real_data, lambda_=1):
+        """Push the gradient on the real rows to 0 (R1, Mescheder et al., 2018)."""
+        x = real_data.detach().float().requires_grad_(True)
+        (gradients,) = torch.autograd.grad(self.logits(x).sum(), x, create_graph=True)
+        return lambda_ / 2 * gradients.view(-1, self.pacdim).pow(2).sum(dim=1).mean()
+
+    def logits(self, input):
+        """The output before the sigmoid. The penalties use it.
+
+        A penalty on the output after the sigmoid does not hold the discriminator. The
+        generator then moves a numeric column to one end of the tanh range, where all
+        values are equal (#113).
+        """
+        layers = self.seq[:-1] if isinstance(self.seq[-1], Sigmoid) else self.seq
+        return layers(input.view(-1, self.pacdim))
 
     def forward(self, input):
         assert input.size()[0] % self.pac == 0
@@ -175,7 +191,7 @@ class PATECTGAN(ModelFormatMixin, BaseSynthesizer):
         cuda=True,
         epsilon=3,
         binary=False,
-        regularization='dragan',
+        regularization='r1',
         loss="cross_entropy",
         teacher_iters=5,
         student_iters=5,
@@ -208,6 +224,9 @@ class PATECTGAN(ModelFormatMixin, BaseSynthesizer):
         self.loss = loss
 
         # PATE params
+        # The gradient penalty of the teachers: 'r1', 'dragan', or None.
+        if regularization not in ("r1", "dragan", None):
+            raise ValueError(f"regularization must be 'r1', 'dragan' or None, not {regularization!r}")
         self.regularization = regularization if self.loss != "wasserstein" else "dragan"
         self.teacher_iters = teacher_iters
         self.student_iters = student_iters
@@ -422,6 +441,8 @@ class PATECTGAN(ModelFormatMixin, BaseSynthesizer):
                             real_cat, device=self._device
                         )
                         pen.backward(retain_graph=True)
+                    elif self.regularization == "r1":
+                        self.teacher_disc[i].r1_penalty(real_cat).backward()
 
                     self.optimizer_t[i].step()
             ###
