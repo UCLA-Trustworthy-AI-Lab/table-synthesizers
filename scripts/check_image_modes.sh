@@ -10,7 +10,8 @@
 #   2. Two flags stop the run with exit code 2.
 #   3. No flag and no config: main.py stops with the config error.
 #   4. No flag: main.py trains Identity on a small table and writes a run folder.
-#   5. S3: on a MinIO server, the storage tests pass, and main.py trains Identity
+#   5. STG_MODE: the service trains CTGAN, keeps the model and samples from it, with no network.
+#   6. S3: on a MinIO server, the storage tests pass, and main.py trains Identity
 #      with s3:// URIs for the config, the input and the output.
 set -euo pipefail
 
@@ -82,6 +83,17 @@ print("metrics/system.jsonl rows:", len(system), "| events:", system[0]["event"]
 assert {"metrics/train.jsonl", "metrics/system.jsonl"} <= set(outputs), "FAIL: the manifest does not list the metrics"
 assert system[0]["event"] == "start" and system[-1]["event"] == "stop", "FAIL: no start and stop samples"
 PY
+
+echo "== STG_MODE: the service keeps a CTGAN model and samples from it, with no network"
+echo '{"epochs": 1, "batch_size": 50}' > "$work/in/config.json"
+# Mount this checkout's run_mode.py: main's published image can have an older one.
+service=(docker run --rm --network none "${layout[@]}" -v "$work:/w" -v "$root/docker/run_mode.py:/tmp/run_mode.py")
+"${service[@]}" -e STG_MODE=train -e STG_MODEL=CTGAN -e STG_INPUT_DIR=/w/in -e STG_MODEL_DIR=/w/out/model "$image" python /tmp/run_mode.py | tail -2
+"${service[@]}" -e STG_MODE=sample -e STG_SAMPLES=20 -e STG_MODEL_DIR=/w/out/model -e STG_OUTPUT_DIR=/w/out/samples "$image" python /tmp/run_mode.py | tail -2
+rows=$(( $(wc -l < "$work/out/samples/synthetic_data.csv") - 1 ))
+[ "$rows" -eq 20 ] || { echo "FAIL: expected 20 rows from the kept model"; exit 1; }
+"${service[@]}" -e STG_MODE=probe "$image" python /tmp/run_mode.py | grep '"outbound_network": "blocked"' || { echo "FAIL: the probe must report a blocked network"; exit 1; }
+rm "$work/in/config.json"
 
 echo "== S3: start MinIO"
 # pgsty/minio is a community build of MinIO (the official images are no longer published).

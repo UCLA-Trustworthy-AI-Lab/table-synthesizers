@@ -30,6 +30,15 @@ def test_no_flag_trains_one_model():
     assert run_mode.plan({}, "base") == [["python", "main.py"]]
 
 
+def test_a_service_mode_runs_the_service():
+    assert run_mode.plan({"STG_MODE": "train"}, "gpu") == [["python", "-m", "stg.service"]]
+
+
+def test_a_service_mode_and_a_test_flag_are_an_error():
+    with pytest.raises(run_mode.ModeError, match="STG_MODE"):
+        run_mode.plan({"STG_MODE": "train", "TEST_GPU_ON": "1"}, "gpu")
+
+
 def test_flag_set_to_zero_is_off():
     assert run_mode.plan({"TEST_UNIT_ON": "0"}, "base") == [["python", "main.py"]]
 

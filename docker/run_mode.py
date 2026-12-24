@@ -10,6 +10,9 @@ Set one flag to 1 to run one test stage. Each image runs only its own stages:
 With no flag, the image trains one model with /app/main.py. main.py reads
 SYNTHESIZER_CONFIG_PATH, TRANSFORMED_DATA_PATH and SYNTHESIZER_OUTPUT_PATH.
 
+With STG_MODE=train, sample or probe, the image runs the service instead
+(src/stg/service.py). It uses folders only, and it keeps the trained model.
+
 Give extra pytest options in PYTEST_ADDOPTS. A command after the image name
 (docker run <image> <command>) replaces this script.
 """
@@ -49,6 +52,7 @@ IMAGE_STAGES = {
     "synthcity": ("SYNTHCITY",),
 }
 TRAIN = [["python", "main.py"]]
+SERVICE = [["python", "-m", "stg.service"]]
 _FLAG = re.compile(r"^TEST_(\w+?)_ON$", re.IGNORECASE)
 
 
@@ -77,8 +81,10 @@ def plan(env, image):
         on.append(stage)
     if len(on) > 1:
         raise ModeError(f"Set only one TEST_<STAGE>_ON flag to 1. Now set: {_flags(on)}.")
+    if on and env.get("STG_MODE"):
+        raise ModeError(f"Set STG_MODE or {_flags(on)}, not both.")
     if not on:
-        return TRAIN
+        return SERVICE if env.get("STG_MODE") else TRAIN
     stage = on[0]
     if stage not in IMAGE_STAGES.get(image, ()):
         allowed = _flags(IMAGE_STAGES[image]) if image in IMAGE_STAGES else "none"

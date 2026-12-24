@@ -1,0 +1,280 @@
+"""Train a model and keep it, or sample from a kept model. One run does one task.
+
+The service reads and writes folders only. It needs no network and no credentials, so the
+same image runs with Docker and with a job service. The caller moves the files.
+
+Set ``STG_MODE``:
+
+    train    read STG_INPUT_DIR, train STG_MODEL, write STG_MODEL_DIR
+    sample   read STG_MODEL_DIR, write STG_SAMPLES rows to STG_OUTPUT_DIR
+    probe    print the GPU, the driver and the network state as one JSON line
+
+Optional: STG_RUN_ID, STG_SOURCE_RUN_ID, STG_REASON_FILE (gets the reason for a failure),
+STG_MODEL_SHA256 (the expected digest of the model file) and STG_RECORD_EXTRA (a JSON object
+that goes to the record).
+
+Exit codes: 0 success, 1 error, 2 invalid input, 3 the output check failed.
+
+A model file is a Python pickle, so a changed file can run code. ``sample`` compares the
+digest before it opens the file.
+"""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tarfile
+import tempfile
+import traceback
+from datetime import datetime, timezone
+from pathlib import Path
+
+MODES = ("train", "sample", "probe")
+# The models that tests/test_service.py trains, saves, loads and samples.
+MODELS = ("CTGAN", "TVAE")
+INPUT_FILES = ("transform_output.csv", "checkpoint.json", "data_info.json")
+CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
+NOT_SETTINGS = ("model", "N", "model_type", "description", "speedup", "quality", "backend")
+SECRET_KEY = re.compile(r"(api[_-]?key|secret|password|token|access[_-]?key)", re.IGNORECASE)
+MAX_REASON = 1000
+
+
+class InvalidInput(Exception):
+    """The caller gave something that cannot work. No training or sampling started."""
+
+
+class OutputCheckFailed(Exception):
+    """The samples are broken."""
+
+
+def _now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _describe(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return {"sha256": digest.hexdigest(), "bytes": path.stat().st_size}
+
+
+def _write_json(path, value):
+    path.write_text(json.dumps(value, indent=2))
+
+
+def _folder(env, name):
+    if not env.get(name):
+        raise InvalidInput(f"Set {name}.")
+    return Path(env[name])
+
+
+def _extra(env):
+    try:
+        extra = json.loads(env.get("STG_RECORD_EXTRA") or "{}")
+    except ValueError as error:
+        raise InvalidInput("STG_RECORD_EXTRA is not valid JSON.") from error
+    if not isinstance(extra, dict):
+        raise InvalidInput("STG_RECORD_EXTRA must be a JSON object.")
+    return extra
+
+
+def _new_file(path):
+    if path.exists():
+        raise InvalidInput(f"{path.name} already exists. A run never overwrites a run.")
+    return path
+
+
+def _config(model, folder):
+    """The default settings of the model, then the settings of config.json in the input."""
+    config = json.loads((CONFIG_DIR / f"default_{model}.json").read_text())
+    path = folder / "config.json"
+    if path.exists():
+        own = json.loads(path.read_text())
+        secrets = sorted(k for k in own if SECRET_KEY.search(str(k)))
+        if secrets:
+            raise InvalidInput(f"config.json must not hold secrets: {secrets}.")
+        config.update(own)
+    return {k: v for k, v in config.items() if k not in NOT_SETTINGS}
+
+
+# ---- train -----------------------------------------------------------------
+
+def _without_training_rows(state):
+    """The model file must not hold the training rows (CTGAN keeps them in its data sampler)."""
+    if "data_sampler" in state:
+        state = {**state, "data_sampler": state["data_sampler"].without_rows()}
+    return state
+
+
+def train(env):
+    import pandas as pd
+    import torch
+    from torch.utils.data import DataLoader
+
+    from stg.output_check import reference
+    from stg.run_metrics import Recorder, SystemMonitor
+    from stg.tableSynthesizer import TableSynthesizer
+
+    model, source, target = env.get("STG_MODEL"), _folder(env, "STG_INPUT_DIR"), _folder(env, "STG_MODEL_DIR")
+    if model not in MODELS:
+        raise InvalidInput(f"The service does not support the model {model!r}. Use one of: {', '.join(MODELS)}.")
+    missing = [name for name in INPUT_FILES if not (source / name).is_file()]
+    if missing:
+        raise InvalidInput(f"The input folder has no {', '.join(missing)}.")
+    _new_file(target / "model.pt")
+    config, extra = _config(model, source), _extra(env)
+    data_info = json.loads((source / "data_info.json").read_text())
+    transformers = json.loads((source / "checkpoint.json").read_text())["transformers_parameters"]
+    columns = [c + s for c, p in transformers.items() for s in p["transformed_surfixes"]]
+    table = pd.read_csv(source / "transform_output.csv")
+    if table.empty or list(table.columns) != columns:
+        raise InvalidInput("transform_output.csv has no rows, or its columns are not those of checkpoint.json.")
+    try:
+        rows = torch.tensor(table.values.astype("float32"))
+    except ValueError as error:
+        raise InvalidInput("transform_output.csv has values that are not numbers.") from error
+    names = [*INPUT_FILES, *(["config.json"] if (source / "config.json").exists() else [])]
+    meta = {"run_id": env.get("STG_RUN_ID"), "model": model, "config": config, "data_info": data_info,
+            "columns": columns, "rows": len(table), "inputs": {n: _describe(source / n) for n in names},
+            "reference": reference(table, data_info), "extra": extra, "started_at": _now()}
+
+    synthesizer, recorder = TableSynthesizer(model, config, data_info), Recorder()
+    synthesizer.model.set_recorder(recorder)
+    with SystemMonitor(recorder, path=os.getcwd()):
+        synthesizer.fit(DataLoader(rows, batch_size=32, shuffle=True))
+
+    (target / "metrics").mkdir(parents=True, exist_ok=True)
+    (target / "metrics" / "train.jsonl").write_bytes(recorder.train_jsonl())
+    (target / "metrics" / "system.jsonl").write_bytes(recorder.system_jsonl())
+    torch.save(_without_training_rows(synthesizer.get_checkpoint()), target / "model.pt")
+    meta.update(finished_at=_now(), model_sha256=_describe(target / "model.pt")["sha256"])
+    _write_json(target / "run_meta.json", meta)
+
+
+# ---- sample ----------------------------------------------------------------
+
+def _samples(env):
+    text = env.get("STG_SAMPLES", "")
+    if not text.isdigit() or int(text) < 1:
+        raise InvalidInput(f"STG_SAMPLES must be a whole number above 0, not {text!r}.")
+    return int(text)
+
+
+def _trusted_meta(folder, expected):
+    """run_meta.json, after the digest of the model file is compared with it."""
+    if not (folder / "model.pt").is_file() or not (folder / "run_meta.json").is_file():
+        raise InvalidInput("The model folder has no model.pt or no run_meta.json.")
+    meta = json.loads((folder / "run_meta.json").read_text())
+    actual = _describe(folder / "model.pt")["sha256"]
+    if actual != meta["model_sha256"] or (expected and actual != expected):
+        raise InvalidInput("The SHA-256 of model.pt is not the value of the training run. "
+                           "The file changed, so it is not opened.")
+    if meta["model"] not in MODELS:
+        raise InvalidInput(f"The service does not support the model {meta['model']!r}.")
+    return meta
+
+
+def sample(env):
+    count, source, target = _samples(env), _folder(env, "STG_MODEL_DIR"), _folder(env, "STG_OUTPUT_DIR")
+    extra = _extra(env)
+    _new_file(target / "run.json")
+    with tempfile.TemporaryDirectory() as unpacked:
+        if (source / "model.tar.gz").is_file():
+            with tarfile.open(source / "model.tar.gz") as archive:
+                archive.extractall(unpacked, filter="data")
+            source = Path(unpacked)
+        _sample(env, count, source, target, extra)
+
+
+def _sample(env, count, source, target, extra):
+    import pandas as pd
+
+    from stg.output_check import check
+    from stg.tableSynthesizer import TableSynthesizer
+
+    meta = _trusted_meta(source, env.get("STG_MODEL_SHA256"))
+    record = {"run_id": env.get("STG_RUN_ID"), "source_run_id": env.get("STG_SOURCE_RUN_ID") or meta["run_id"],
+              "model": meta["model"], "model_sha256": meta["model_sha256"], "samples": count,
+              "inputs": meta["inputs"], "config": meta["config"],
+              "training": {k: meta[k] for k in ("started_at", "finished_at", "rows", "extra")},
+              "extra": extra, "started_at": _now()}
+    synthesizer = TableSynthesizer(meta["model"], meta["config"], meta["data_info"])
+    synthesizer.load_checkpoint(source / "model.pt")
+    table = pd.DataFrame(synthesizer.sample(count).detach().cpu().numpy(), columns=meta["columns"])
+
+    result = check(table, meta["reference"], count)
+    target.mkdir(parents=True, exist_ok=True)
+    record.update(output_check=result, outputs={})
+    if not result["failures"]:
+        table.to_csv(target / "synthetic_data.csv", index=False)
+        record["outputs"]["synthetic_data.csv"] = {**_describe(target / "synthetic_data.csv"), "rows": len(table)}
+    shutil.copytree(source / "metrics", target / "metrics", dirs_exist_ok=True)
+    record["finished_at"] = _now()
+    _write_json(target / "run.json", record)
+    if result["failures"]:
+        raise OutputCheckFailed("The output check failed. " + "; ".join(
+            f"{f['column'] or 'table'}: {f['check']} ({f['detail']})" for f in result["failures"]))
+
+
+# ---- probe -----------------------------------------------------------------
+
+def _outbound_is_open():
+    try:
+        socket.create_connection(("1.1.1.1", 443), timeout=5).close()
+        return True
+    except OSError:
+        return False
+
+
+def _driver():
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version,memory.total", "--format=csv,noheader"],
+                             capture_output=True, text=True, timeout=30)
+        return out.stdout.strip() or None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def probe(env):
+    import torch
+
+    available = torch.cuda.is_available()
+    report = {"torch": torch.__version__, "cuda_build": torch.version.cuda, "cuda_available": available,
+              "driver": _driver(), "outbound_network": "open" if _outbound_is_open() else "blocked"}
+    if available:
+        report["cuda_sum"] = float(torch.ones(1000, device="cuda").sum())  # the GPU can compute
+    print(json.dumps(report), flush=True)
+
+
+# ---- command ---------------------------------------------------------------
+
+def main(env=None):
+    env = os.environ if env is None else env
+    mode = env.get("STG_MODE")
+    try:
+        if mode not in MODES:
+            raise InvalidInput(f"STG_MODE must be one of: {', '.join(MODES)}. It is {mode!r}.")
+        {"train": train, "sample": sample, "probe": probe}[mode](env)
+        return 0
+    except InvalidInput as error:
+        code, reason = 2, str(error)
+    except OutputCheckFailed as error:
+        code, reason = 3, str(error)
+    except Exception as error:
+        traceback.print_exc()
+        code, reason = 1, f"{type(error).__name__}: {error}"
+    print(f"error: {reason}", file=sys.stderr)
+    if env.get("STG_REASON_FILE"):
+        path = Path(env["STG_REASON_FILE"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(reason[:MAX_REASON])
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
