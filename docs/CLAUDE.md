@@ -86,7 +86,7 @@ src/stg/
 │   ├── ctgan.py               # Main CTGAN implementation
 │   ├── models.py              # Generator and Discriminator networks
 │   └── data_sampler.py        # Training data sampling
-├── PATECTGAN/                 # Privacy-aware CTGAN + PATE
+├── PATECTGAN/                 # CTGAN + PATE (no privacy guarantee, #114)
 ├── TabDDPM/                   # Diffusion model
 │   └── tab_ddpm/              # Core diffusion implementation
 │       ├── utils.py           # Utilities and data handling

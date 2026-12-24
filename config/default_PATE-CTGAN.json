@@ -7,7 +7,7 @@
     "epsilon": 1.0,
     "delta": 1e-5,
     "embedding_dim": 128,
-    "description": "Privacy-preserving GAN",
+    "description": "GAN with teacher networks (PATE). No privacy guarantee, see issue #114",
     "speedup": "10-25x",
     "quality": "Good"
 }

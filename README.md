@@ -7,7 +7,7 @@ A comprehensive Python library for generating synthetic tabular data using 21 ma
 - **21 Synthesizer Models** - CI tests each model; see [docs/MODEL_STATUS.md](docs/MODEL_STATUS.md) for the current status of each one
 - **Simple DataFrame Interface** - direct pandas DataFrame input with automatic encoding
 - **GPU Acceleration** - CUDA and Apple Silicon (MPS) support with automatic device detection
-- **Privacy-Preserving Options** - differential privacy with AIM, PATECTGAN, and DPCART
+- **Privacy-Preserving Options** - differential privacy with AIM and DPCART
 - **Externalized Configuration** - JSON config files for all models with runtime overrides
 - **Iterative Training** - batch training across multiple datasets
 - **WandB Integration** - experiment tracking and monitoring
@@ -244,7 +244,7 @@ See [config/README.md](config/README.md) for configuration details.
 | **TabDDPM** | Diffusion | GPU | Diffusion model for tabular data |
 | **AutoDiff** | VAE+Diffusion | GPU | VAE + Diffusion hybrid |
 | **CTGAN** | GAN | GPU | Conditional GAN |
-| **PATECTGAN** | GAN + DP | GPU | Privacy-aware CTGAN with PATE framework |
+| **PATECTGAN** | GAN | GPU | CTGAN with teacher networks (PATE). No privacy guarantee now ([#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114)) |
 | **TabSyn** | Hybrid | GPU | Advanced tabular synthesis (VAE + Diffusion) |
 | **LTM_VAE** | VAE | GPU | Latent Table Model wrapper (see the note below) |
 | **TabDiff** | Diffusion | GPU | Mixed-type diffusion model (vendored from the official TabDiff code) |
@@ -505,7 +505,7 @@ table-synthesizers/
 │   ├── identity/                  # Identity baseline
 │   ├── TVAE/                      # Tabular VAE
 │   ├── CTGAN/                     # Conditional GAN
-│   ├── PATECTGAN/                 # Privacy-aware CTGAN
+│   ├── PATECTGAN/                 # CTGAN + PATE (no privacy guarantee, #114)
 │   ├── TabDDPM/                   # Diffusion model
 │   ├── TabSyn/                    # Advanced tabular synthesis
 │   ├── AutoDiff/                  # VAE + Diffusion hybrid
@@ -585,19 +585,14 @@ synthesizer = TableSynthesizer('AIM', config={
     'max_model_size': 80
 })
 
-# PATECTGAN with PATE framework
-synthesizer = TableSynthesizer('PATECTGAN', config={
-    'epsilon': 3.0,
-    'epochs': 100,
-    'teacher_iters': 5,
-    'student_iters': 5
-})
-
 # DPCART with differential privacy
 synthesizer = TableSynthesizer('DPCART', config={
     'epsilon': 1.0
 })
 ```
+
+> **Warning: do not use PATECTGAN for data that needs privacy.** It accepts `epsilon`, but it does not give differential privacy now.
+> The student network trains on the real data directly, and a saved checkpoint contains the training rows. See [#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114).
 
 ## GPU Acceleration
 

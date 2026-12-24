@@ -210,7 +210,7 @@ def get_gpu_models_supported() -> Dict[str, Dict[str, any]]:
             'speedup': (10, 25),
             'recommended_batch_size': (50, 200),
             'memory_usage_gb': (4, 10),
-            'description': 'Privacy-preserving GAN'
+            'description': 'GAN with teacher networks (PATE). No privacy guarantee, see issue #114'
         },
         'AutoDiff': {
             'gpu_support': True,
