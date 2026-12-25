@@ -2,6 +2,19 @@
 requires = ["setuptools", "wheel"]
 build-backend = "setuptools.build_meta"
 
+[tool.ruff]
+target-version = "py310"
+extend-exclude = ["*.ipynb"]
+
+[tool.ruff.lint]
+# Real errors only: syntax errors, comparisons and statements that cannot be
+# right, and undefined names. Style rules come later, in their own change.
+select = ["E9", "F63", "F7", "F82"]
+
+[tool.ruff.lint.per-file-ignores]
+# Vendored from upstream TabSyn. An optimizer helper that nothing calls uses rtdl.
+"src/stg/TabSyn/src/deep.py" = ["F821"]
+
 [tool.pytest.ini_options]
 # Test configuration for the new tests/ directory structure
 testpaths = ["tests"]

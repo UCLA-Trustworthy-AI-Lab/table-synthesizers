@@ -67,24 +67,6 @@ def compute_v(ll, alpha, beta):
   return v
 
 
-def loss_fn(model, Input_Data, T, eps=1e-5):
-    N, input_dim = Input_Data.shape  
-    loss_values = torch.empty(N)
-    
-    for row in range(N):
-        random_t = torch.rand(T) * (1. - eps) + eps
-        
-        # Compute Perturbed data from SDE
-        mean = marginal_prob_mean_fn(Input_Data[row,:], random_t).to(device)
-        std = marginal_prob_std_fn(random_t).to(device)
-        z = torch.randn(T, input_dim).to(device)
-        perturbed_data = mean + z * std[:, None]
-        
-        score = model(perturbed_data, random_t).to(device)
-        loss_row = torch.mean(torch.sum((score * std[:,None] + z)**2, dim=1))
-        
-        loss_values[row] = loss_row
-    return loss_values.to(device)
 
 
 class ConcatSquash(nn.Module):
@@ -132,60 +114,6 @@ class TabNetwork(nn.Module):
             
         return score_net
     
-def train_diffusion(latent_features, T, hidden_dims, converted_table_dim, eps, sigma, lr, \
-                    num_batches_per_epoch, maximum_learning_rate, weight_decay, n_epochs, batch_size):
-
-    # Ensure batch_size doesn't exceed dataset size
-    batch_size = min(batch_size, latent_features.shape[0])
-
-    ScoreNet = TabNetwork(hidden_dims, converted_table_dim) # Stasy Architecture
-    ScoreNet_Parallel = torch.nn.DataParallel(ScoreNet)
-    ScoreNet_Parallel = ScoreNet_Parallel.to(device)
-
-    optimizer = Adam(ScoreNet_Parallel.parameters(), lr=lr, weight_decay=weight_decay)
-    lr_scheduler = OneCycleLR(
-        optimizer,
-        max_lr=maximum_learning_rate,
-        steps_per_epoch=num_batches_per_epoch,
-        epochs=n_epochs,
-    )
-
-    #tqdm_epoch = tqdm.notebook.trange(n_epochs)
-    from tqdm import trange
-
-    tqdm_epoch = trange(n_epochs, desc="Training Progress")    
-    losses = []
-    
-    #alpha0 = 0.25
-    #beta0 = 0.95
-    
-    for epoch in tqdm_epoch:
-      batch_idx = random.choices(range(latent_features.shape[0]), k=batch_size)  ## Choose random indices 
-      batch_X = latent_features[batch_idx,:]  
-      
-      loss_values = loss_fn(ScoreNet_Parallel, batch_X, T, eps)
-      
-      #q_alpha = torch.tensor(alpha0 + torch.log( torch.tensor(1+0.0001718*epoch* (1-alpha0), dtype=torch.float32))).clamp_(max=1).to(device)
-      #q_beta = torch.tensor(beta0 + torch.log( torch.tensor(1+0.0001718*epoch* (1-beta0), dtype=torch.float32) )).clamp_(max=1).to(device)
-
-      #alpha = torch.quantile(loss_values, q_alpha)
-      #beta = torch.quantile(loss_values, q_beta)
-      #assert alpha <= beta
-      #v = compute_v(loss_values, alpha, beta)      
-      
-      #loss = torch.mean(v*loss_values)
-      loss = torch.mean(loss_values)
-    
-      optimizer.zero_grad()
-      loss.backward() 
-      optimizer.step()
-      lr_scheduler.step()
-
-      # Print the training loss over the epoch.
-      losses.append(loss.item())
-      tqdm_epoch.set_description('Average Loss: {:5f}'.format(loss.item()))
-        
-    return ScoreNet
 
 def Euler_Maruyama_sampling(model, T, N, P, device):
     time_steps = torch.linspace(1., 1e-5, T) 
@@ -245,60 +173,3 @@ def prob_flow(score, T, N, P, device):
     x = torch.tensor(res.y[:, -1], device=device).reshape(shape)
     
     return x.float().cpu()
-
-###############################################################################################################################################
-
-def to_flattened_numpy(x):
-    """Flatten a torch tensor `x` and convert it to numpy."""
-    return x.detach().cpu().numpy().reshape((-1,))
-
-def from_flattened_numpy(x, shape):
-  """Form a torch tensor with the given `shape` from a flattened numpy array `x`."""
-  return torch.from_numpy(x.reshape(shape))
-
-def drift_fn(model, x, vec_t):
-    N, P = x.shape
-    
-    mean = marginal_prob_mean_fn(x, vec_t).to(device)
-    std = marginal_prob_std_fn(vec_t).to(device)
-    z = torch.randn(N, P).to(device)
-    perturbed_data = mean + z * std[:, None]
-    score_eval = model(perturbed_data, vec_t).to(device)
-
-    f = drift_coeff_fn(perturbed_data, vec_t)
-    g = diffusion_coeff_fn(vec_t)
-    drift_fn = f - 0.5 * (g**2) * score_eval
-    
-    return drift_fn
-
-def get_div_fn(fn):
-  """Create the divergence function of `fn` using the Hutchinson-Skilling trace estimator."""
-
-  def div_fn(x, t, eps):
-
-    grad_fn_eps_list = []
-    for epsilon in eps:
-      with torch.enable_grad():
-        x.requires_grad_(True)
-        fn_eps = torch.sum(fn(x, t) * epsilon)
-        grad_fn_eps = torch.autograd.grad(fn_eps, x)[0]
-
-      x.requires_grad_(False)
-      grad_fn_eps_list.append(torch.sum(grad_fn_eps * epsilon, dim=tuple(range(1, len(x.shape)))))
-
-    return torch.mean(torch.stack(grad_fn_eps_list), 0)
-
-  return div_fn
-
-def div_fn(model, x, t, noise):
-    return get_div_fn(lambda xx, tt: drift_fn(model, xx, tt))(x, t, noise)
-
-def ode_func(t, x):
-    sample = from_flattened_numpy(x[:-shape[0]], shape).to(device).type(torch.float32)
-    vec_t = torch.ones(sample.shape[0], device=device) * t
-    drift = to_flattened_numpy(drift_fn(score, sample, vec_t))
-    logp_grad = to_flattened_numpy(div_fn(score, sample, vec_t, epsilon))
-    return np.concatenate([drift, logp_grad], axis=0)
-
-#init = np.concatenate([to_flattened_numpy(data), np.zeros((shape[0],))], axis = 0)
-#res = integrate.solve_ivp(ode_func, (1e-5, 1.), init, rtol=1e-5, atol=1e-5, method='RK45')
