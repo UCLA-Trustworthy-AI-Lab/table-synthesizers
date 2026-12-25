@@ -610,17 +610,12 @@ synthesizer = TableSynthesizer('AIM', config={
     'max_model_size': 80,
     'preprocessor_eps': 0.1  # part of epsilon, needed for continuous columns
 })
-
-# DPCART with differential privacy
-synthesizer = TableSynthesizer('DPCART', config={
-    'epsilon_per_tree': 1.0
-})
 ```
 
 > **AIM needs numeric input.** Code categories as integers, and call `sample(n)` without `return_dataframe=True`. Text columns and DataFrame output fail now.
 
-> **DPCART takes `epsilon_per_tree`, not `epsilon`.** An unknown setting is an error.
-> It trains one tree for each column, and each tree gets this budget.
+> **Warning: do not use DPCART for data that needs privacy.** It accepts `epsilon_per_tree`, but it does not give differential privacy now.
+> The trees are fitted on the real data, and the output rows start as copies of real rows. See [#122](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/122).
 
 > **Warning: do not use PATECTGAN for data that needs privacy.** It accepts `epsilon`, but it does not give differential privacy now.
 > The student network trains on the real data directly, and a saved checkpoint contains the training rows. See [#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114).

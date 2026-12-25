@@ -1,7 +1,7 @@
 {
     "model_type": "cpu",
     "epsilon_per_tree": 1.0,
-    "description": "Differential privacy decision tree",
+    "description": "CART with random pruning (no privacy guarantee, #122)",
     "speedup": "1x",
     "quality": "Medium"
 }
