@@ -3,6 +3,10 @@
 import sys
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.repo  # the images do not contain the training script
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
