@@ -17,16 +17,7 @@ from .data_manager import DataManager
 from .config_manager import ConfigManager
 from .training import TrainingSettings, setting_alias
 
-# Import DataLoader for file loading.
-# Prefer package import (`data_loader`) for installed/test environments,
-# and fall back to local-src import for direct script execution.
-try:
-    from data_loader import DataLoader as FileDataLoader
-except ImportError:  # pragma: no cover - fallback path
-    try:
-        from src.data_loader import DataLoader as FileDataLoader
-    except ImportError:  # pragma: no cover - optional dependency
-        FileDataLoader = None
+from .data_loader import DataLoader as FileDataLoader
 
 
 class SimpleTensorDataset(torch.utils.data.Dataset):

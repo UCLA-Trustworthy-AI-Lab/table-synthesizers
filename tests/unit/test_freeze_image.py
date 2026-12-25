@@ -32,6 +32,7 @@ def test_pins_leave_out_the_torch_family_and_stg():
         "nvidia_cublas-13.1.1.3",
         "triton-3.6.0",
         "stg-0.0.1",
+        "table_synthesizers-0.1.0",
         "pandas-2.3.3",
     ]
     assert freeze_image.pins_from_dist_info(names) == ["pandas==2.3.3"]

@@ -29,7 +29,7 @@ from typing import Iterable, List
 # index has only some setuptools versions, and it replaces PyPI in the torch
 # install step, so a pin from PyPI can have no solution there.
 _LEFT_OUT = re.compile(
-    r"^(torch|torchvision|torchaudio|triton|nvidia-.*|stg|pip|setuptools|wheel)$"
+    r"^(torch|torchvision|torchaudio|triton|nvidia-.*|stg|table-synthesizers|pip|setuptools|wheel)$"
 )
 _DIST_INFO = re.compile(r"/(?:site|dist)-packages/([^/]+)\.dist-info/$")
 _SITE = "/site-packages/"

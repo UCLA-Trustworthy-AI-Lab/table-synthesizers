@@ -26,7 +26,7 @@ MODELS = [
 _MODEL_SET = set(MODELS)
 
 # Dependency groups. "core" is install_requires in setup.cfg; every other
-# group is an extra with the same name (pip install "stg[aim]"). A later
+# group is an extra with the same name (pip install "table-synthesizers[aim]"). A later
 # step builds one image per group, so CI can rebuild only what changed.
 GROUPS = ["core", "tabsyn", "aim", "synthcity", "tabpfn", "llm"]
 MODEL_GROUP = {
