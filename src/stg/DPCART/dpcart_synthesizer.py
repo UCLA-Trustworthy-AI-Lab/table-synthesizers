@@ -1,10 +1,23 @@
+import inspect
+from dataclasses import fields
+
 import numpy as np
 import pandas as pd
 import torch
 from typing import List, Dict, Optional
 
 from ..base import BaseSynthesizer
+from ..training import TrainingSettings
 from .dpcart import cart_synthesizer_dp_pruned
+
+# Keys that a caller can pass and DPCART does not use: the arguments of
+# BaseSynthesizer, the shared training settings, and the descriptive keys of
+# config/default_*.json and of a run config.
+_ACCEPTED = (
+    set(inspect.signature(BaseSynthesizer.__init__).parameters) - {"self", "kwargs"}
+    | {f.name for f in fields(TrainingSettings)}
+    | {"model_type", "description", "speedup", "quality", "backend", "N"}
+)
 
 
 class DPCARTSynthesizer(BaseSynthesizer):
@@ -17,6 +30,12 @@ class DPCARTSynthesizer(BaseSynthesizer):
     """
     
     def __init__(self, data_info=None, max_depth=None, epsilon_per_tree=1.0, random_state=None, **kwargs):
+        # BaseSynthesizer ignores unknown arguments. Here that would run with the
+        # default privacy budget when the caller asked for a different one.
+        unknown = sorted(set(kwargs) - _ACCEPTED)
+        if unknown:
+            raise TypeError(f"Unknown DPCART settings: {unknown}. "
+                            "The privacy budget of each tree is epsilon_per_tree.")
         super().__init__(data_info=data_info, **kwargs)
         self.max_depth = max_depth
         self.epsilon_per_tree = epsilon_per_tree

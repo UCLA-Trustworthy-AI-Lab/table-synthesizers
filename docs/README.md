@@ -167,7 +167,7 @@ synthetic = synth.sample(n=1000, return_dataframe=True)
 synth = TableSynthesizer('AIM', config={'epsilon': 1.0})
 
 # DP decision tree
-synth = TableSynthesizer('DPCART', config={'epsilon': 1.0})
+synth = TableSynthesizer('DPCART', config={'epsilon_per_tree': 1.0})
 ```
 
 > **Warning: do not use PATECTGAN for data that needs privacy.** It accepts `epsilon`, but it does not give differential privacy now.

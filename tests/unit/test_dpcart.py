@@ -34,3 +34,16 @@ def test_dpcart_save_load(sample_data, tmp_path):
         loaded_model = pickle.load(f)
         
     assert loaded_model.trained_data is not None
+
+
+@pytest.mark.parametrize("name", ["epsilon", "epsilon_per_treee", "delta"])
+def test_dpcart_refuses_a_setting_that_it_does_not_have(name):
+    """An ignored privacy setting would run with the default budget and no error."""
+    with pytest.raises(TypeError, match=f"{name}.*epsilon_per_tree"):
+        DPCARTSynthesizer(**{name: 0.1})
+
+
+def test_dpcart_accepts_a_config_file_and_shared_settings():
+    config = {"model_type": "cpu", "epsilon_per_tree": 0.5, "description": "d", "speedup": "1x",
+              "quality": "Medium", "epochs": 1, "batch_size": 32, "seed": 1}
+    assert DPCARTSynthesizer(**config).epsilon_per_tree == 0.5
