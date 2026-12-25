@@ -37,7 +37,8 @@ def _tabddpm():
 
 
 def _autodiff():
-    return AutoDiffSynthesizer(n_epochs=3, diff_n_epochs=4, batch_size=10, seed=0)
+    return AutoDiffSynthesizer(n_epochs=3, diff_n_epochs=4, num_batches_per_epoch=2,
+                               batch_size=10, seed=0)
 
 
 def _fit_sample(make, data, recorder=None):
@@ -78,13 +79,17 @@ def test_autodiff_reports_both_phases_with_unique_steps(sample_data):
     rec = Recorder()
     _fit_sample(_autodiff, sample_data, rec)
     steps = _steps(rec)
-    assert [r["phase"] for r in steps] == ["autoencoder"] * 3 + ["diffusion"] * 4
-    assert [r["step"] for r in steps] == list(range(1, 8))
+    assert [r["phase"] for r in steps] == ["autoencoder"] * 6 + ["diffusion"] * 8
+    assert [r["step"] for r in steps] == list(range(1, 15))
     for row in steps:
         assert row["loss"] is not None and "lr" in row
     # OneCycleLR starts at max_lr / div_factor = 1e-2 / 25. A row that reads the lr
     # after lr_scheduler.step() shows the rate of the next step.
-    assert steps[3]["lr"] == pytest.approx(1e-2 / 25)
+    lrs = [r["lr"] for r in steps[6:]]
+    assert lrs[0] == pytest.approx(1e-2 / 25)
+    # The schedule covers all the batches: the rate goes up to max_lr, and then down to almost 0 (#89).
+    assert max(lrs) > 0.9 * 1e-2
+    assert lrs[-1] < 1e-2 / 25
 
 
 @pytest.mark.parametrize("make", [_patectgan, _tabddpm,

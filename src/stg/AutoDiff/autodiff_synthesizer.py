@@ -24,11 +24,12 @@ class AutoDiffSynthesizer(BaseSynthesizer):
     This synthesizer combines an autoencoder with a diffusion model to generate
     synthetic tabular data. It first learns a latent representation using an
     autoencoder, then trains a diffusion model on the latent features.
+    In both phases, one epoch is num_batches_per_epoch random batches.
     Only supports DataFrame input (not DataLoader).
     """
     
-    def __init__(self, data_info=None, threshold=0.01, n_epochs=2000, lr=2e-4, 
-                 hidden_size=250, num_layers=3, batch_size=50, diff_n_epochs=2000,
+    def __init__(self, data_info=None, threshold=0.01, n_epochs=200, lr=2e-4, 
+                 hidden_size=250, num_layers=3, batch_size=50, diff_n_epochs=None,
                  T=100, sigma=20, num_batches_per_epoch=50, **kwargs):
         if not AUTODIFF_AVAILABLE:
             raise ImportError("AutoDiff dependencies are required for AutoDiffSynthesizer")
@@ -39,8 +40,9 @@ class AutoDiffSynthesizer(BaseSynthesizer):
         # Support both 'epochs' and 'n_epochs' for compatibility
         if 'epochs' in kwargs:
             n_epochs = kwargs['epochs']
-        if 'diff_n_epochs' in kwargs:
-            diff_n_epochs = kwargs['diff_n_epochs']
+        # The diffusion trains as long as the autoencoder, unless the config gives its own value
+        if diff_n_epochs is None:
+            diff_n_epochs = n_epochs
         if 'batch_size' in kwargs:
             batch_size = kwargs['batch_size']
             
@@ -124,6 +126,7 @@ class AutoDiffSynthesizer(BaseSynthesizer):
             self.threshold,
             device=self._device,
             progress=progress,
+            num_batches_per_epoch=self.num_batches_per_epoch,
         )
         latent_features = self.ds[1].detach()
         

@@ -317,23 +317,17 @@ def compute_v(ll, alpha, beta):
 
 
 def loss_fn(model, Input_Data, T, device, eps=1e-5):
-    N, input_dim = Input_Data.shape  
-    loss_values = torch.empty(N)
-    
-    for row in range(N):
-        random_t = torch.rand(T, device=device) * (1. - eps) + eps
-        
-        # Compute Perturbed data from SDE
-        mean = marginal_prob_mean_fn(Input_Data[row,:], random_t)
-        std = marginal_prob_std_fn(random_t)
-        z = torch.randn(T, input_dim, device=device)
-        perturbed_data = mean + z * std[:, None]
-        
-        score = model(perturbed_data, random_t)
-        loss_row = torch.mean(torch.sum((score * std[:,None] + z)**2, dim=1))
-        
-        loss_values[row] = loss_row
-    return loss_values.to(device)
+    """The loss of each row: the mean over T random times. All rows go through the model together."""
+    N, input_dim = Input_Data.shape
+    random_t = torch.rand(N * T, device=device) * (1. - eps) + eps
+
+    # Compute Perturbed data from SDE
+    mean = marginal_prob_mean_fn(Input_Data.repeat_interleave(T, dim=0), random_t)
+    std = marginal_prob_std_fn(random_t)[:, None]
+    z = torch.randn(N * T, input_dim, device=device)
+
+    score = model(mean + z * std, random_t)
+    return torch.sum((score * std + z)**2, dim=1).view(N, T).mean(dim=1)
 
 
 class MLPDiffusion(nn.Module):
@@ -362,7 +356,7 @@ class MLPDiffusion(nn.Module):
 def train_diffusion(latent_features, T, eps, sigma, lr, \
                     num_batches_per_epoch, maximum_learning_rate, weight_decay, n_epochs, batch_size, device=None,
                     progress=None):
-    """progress: a stg.training.TrainingProgress, or None. Each epoch (one batch) is one step."""
+    """progress: a stg.training.TrainingProgress, or None. Each batch is one step."""
     if device is None:
         device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
@@ -390,29 +384,27 @@ def train_diffusion(latent_features, T, eps, sigma, lr, \
         epochs=n_epochs,
     )
 
-    tqdm_epoch = trange(n_epochs, desc="Training Progress")    
-    losses = []
-    
+    tqdm_epoch = trange(n_epochs, desc="Training Progress")
+
     for epoch in tqdm_epoch:
-      batch_idx = random.choices(range(latent_features.shape[0]), k=batch_size)  ## Choose random indices 
-      batch_X = latent_features[batch_idx,:].to(device)
+      for _ in range(num_batches_per_epoch):
+        batch_idx = random.choices(range(latent_features.shape[0]), k=batch_size)  ## Choose random indices
+        batch_X = latent_features[batch_idx,:].to(device)
 
-      loss_values = loss_fn(ScoreNet_Parallel, batch_X, T, device, eps)
-      loss = torch.mean(loss_values)
-    
-      optimizer.zero_grad()
-      loss.backward() 
-      optimizer.step()
-      if progress is not None:
-          # Before lr_scheduler.step(), so that the row has the lr that this step used.
-          progress.step(samples=batch_size, phase="diffusion", loss=loss,
-                        lr=optimizer.param_groups[0]["lr"])
-      lr_scheduler.step()
+        loss = torch.mean(loss_fn(ScoreNet_Parallel, batch_X, T, device, eps))
 
-      # Print the training loss over the epoch.
-      losses.append(loss.item())
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        if progress is not None:
+            # Before lr_scheduler.step(), so that the row has the lr that this step used.
+            progress.step(samples=batch_size, phase="diffusion", loss=loss,
+                          lr=optimizer.param_groups[0]["lr"])
+        lr_scheduler.step()
+
+      # Print the training loss of the last batch of the epoch.
       tqdm_epoch.set_description('Average Loss: {:5f}'.format(loss.item()))
-        
+
     return ScoreNet
 
 def Euler_Maruyama_sampling(model, T, N, P, device):

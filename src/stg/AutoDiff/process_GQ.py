@@ -320,37 +320,19 @@ def convert_to_table(org_df, gen_output, threshold):
     syn_df.columns = parser_conv.column_name()
     syn_df = parser_conv.invert_fit(syn_df)
     
-    # Detect pairs of columns with column names 'Cate_X' and 'X'
-    cate_column_pairs = [(col.replace('Cate_', ''), col) for col in syn_df.columns if isinstance(col, str) and col.startswith('Cate_')]
-    
-    ####################################################################################################################
-    # Replace the entries in 'X' columns with the corresponding entries in 'Cate_X' columns
-    for col, cat_col in cate_column_pairs:
-        counts = org_df[col].value_counts()
-        repeated_entries = counts[counts > threshold * len(syn_df[col])].index.tolist()
-
-        # Create a mapping between array labels and real numbers
-        label_to_number = {label: number for label, number in enumerate(repeated_entries, 1)}
-        array_replaced = np.array([label_to_number.get(label, label) for label in syn_df[cat_col]]).astype(int)
-        syn_df[col] = np.where(array_replaced != 0, array_replaced, syn_df[col].to_numpy())
-
-    # Detect pairs of columns with column names 'Cate_X' and 'X'
-    bin_column_pairs = [(col.replace('Binary_', ''), col) for col in syn_df.columns if isinstance(col, str) and col.startswith('Binary_')]
-
-    ####################################################################################################################
-    # Replace the entries in 'X' columns with the corresponding entries in 'Cate_X' columns
-    for col, bin_col in bin_column_pairs:
-        counts = org_df[col].value_counts()
-        repeated_entries = counts[counts > threshold * len(syn_df[col])].index.tolist()
-
-        # Create a mapping between array labels and real numbers
-        label_to_number = {label: number for label, number in enumerate(repeated_entries, 1)}
-        array_replaced = np.array([label_to_number.get(label, label) for label in syn_df[bin_col]]).astype(int)
-        syn_df[col] = np.where(array_replaced != 0, array_replaced, syn_df[col].to_numpy())      
-
-    ## Drop the 'Cate_X' columns
-    syn_df = syn_df.drop(columns=[cate_col for col, cate_col in cate_column_pairs])
-    syn_df = syn_df.drop(columns=[bin_col for col, bin_col in bin_column_pairs])
+    # The parser adds a column 'Cate_X' or 'Binary_X' for the repeated values of a numeric column 'X'.
+    # Label 0 is "no repeated value", and label i is the i-th most frequent value.
+    for prefix in ('Cate_', 'Binary_'):
+        helpers = [col for col in syn_df.columns
+                   if isinstance(col, str) and col.startswith(prefix) and col not in org_df.columns]
+        for helper in helpers:
+            col = helper[len(prefix):]
+            counts = org_df[col].value_counts()
+            # The same rule as in DataFrameParser.fit(), so that the labels match
+            repeated_entries = counts[counts > threshold * len(org_df)].index.to_numpy()
+            labels = syn_df[helper].to_numpy().astype(int)
+            syn_df[col] = np.where(labels > 0, repeated_entries[np.maximum(labels, 1) - 1], syn_df[col].to_numpy())
+        syn_df = syn_df.drop(columns=helpers)
     
     orig_column = org_df.columns
     syn_df = syn_df.reindex(columns=orig_column)
