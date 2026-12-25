@@ -7,7 +7,7 @@ A comprehensive Python library for generating synthetic tabular data using 20 ma
 - **20 Synthesizer Models** - CI tests each model; see [docs/MODEL_STATUS.md](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/blob/main/docs/MODEL_STATUS.md) for the current status of each one
 - **Simple DataFrame Interface** - direct pandas DataFrame input with automatic encoding
 - **GPU Acceleration** - CUDA and Apple Silicon (MPS) support with automatic device detection
-- **Privacy-Preserving Options** - differential privacy with AIM and DPCART
+- **Privacy-Preserving Options** - differential privacy with AIM. DPCART and PATECTGAN do not give it now ([#122](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/122), [#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114))
 - **Externalized Configuration** - JSON config files for 15 models, with runtime overrides
 - **Iterative Training** - batch training across multiple datasets
 - **WandB Integration** - experiment tracking and monitoring
@@ -268,7 +268,7 @@ See [config/README.md](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesi
 | **TVAE** | VAE | GPU | Tabular Variational AutoEncoder |
 | **SMOTE** | Statistical | CPU | Synthetic Minority Oversampling Technique |
 | **CART** | Tree | CPU | Decision tree-based synthesis |
-| **DPCART** | Tree + DP | CPU | Differentially private CART |
+| **DPCART** | Tree | CPU | CART with random pruning. No privacy guarantee now ([#122](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/122)) |
 | **AIM** | DP | CPU | Adaptive and Iterative Mechanism |
 
 ### Advanced Deep Learning Models
@@ -551,7 +551,7 @@ table-synthesizers/
 │   ├── CLLM/                      # LLM-based synthesizer (OpenAI API)
 │   ├── SMOTE/                     # Oversampling
 │   ├── CART/                      # Decision tree
-│   ├── DPCART/                    # DP decision tree
+│   ├── DPCART/                    # CART + random pruning (no privacy guarantee, #122)
 │   ├── AIM/                       # Adaptive Iterative Mechanism
 │   ├── BayesianNetwork/           # Bayesian network (synthcity)
 │   ├── ARF/                       # Adversarial Random Forest (synthcity)
