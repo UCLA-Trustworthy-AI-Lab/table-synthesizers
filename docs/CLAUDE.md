@@ -78,7 +78,6 @@ src/stg/
 ├── wandb_manager.py           # WandB experiment tracking integration
 ├── gpu_utils.py               # GPU detection, batch size optimization
 ├── zero_workaround.py         # libzero replacement for TabDDPM/TabSyn
-├── path_config.py             # Path resolution utilities
 │
 ├── identity/                  # Identity (baseline, returns training data)
 ├── TVAE/                      # Tabular VAE

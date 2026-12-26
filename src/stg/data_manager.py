@@ -59,24 +59,15 @@ class DataManager:
         self.model_name = model_name
         self.base_data_dir = Path(base_data_dir) if base_data_dir else Path('data')
 
-        # Create model-specific directory structure
+        # A folder is made only when something is saved into it (#60)
         self.model_dir = self.base_data_dir / model_name
         self.preprocessed_dir = self.model_dir / 'preprocessed'
         self.checkpoints_dir = self.model_dir / 'checkpoints'
         self.samples_dir = self.model_dir / 'samples'
         self.temp_dir = self.model_dir / 'temp'
 
-        # Create directories
-        self._create_directories()
-
         # Logger
         self.logger = logging.getLogger(__name__)
-
-    def _create_directories(self):
-        """Create necessary directory structure."""
-        for directory in [self.preprocessed_dir, self.checkpoints_dir,
-                         self.samples_dir, self.temp_dir]:
-            directory.mkdir(parents=True, exist_ok=True)
 
     # ============================================================================
     # Preprocessed Data Methods
@@ -103,6 +94,7 @@ class DataManager:
         }
 
         # Save as pickle
+        self.preprocessed_dir.mkdir(parents=True, exist_ok=True)
         file_path = self.preprocessed_dir / f'{dataset_name}.pkl'
         with open(file_path, 'wb') as f:
             pickle.dump(full_data, f)
@@ -166,6 +158,7 @@ class DataManager:
         }
 
         # Save as .pt file
+        self.checkpoints_dir.mkdir(parents=True, exist_ok=True)
         file_path = self.checkpoints_dir / f'{checkpoint_name}.pt'
         torch.save(full_checkpoint, file_path)
 
@@ -243,6 +236,8 @@ class DataManager:
         if isinstance(samples, np.ndarray):
             samples = pd.DataFrame(samples)
 
+        self.samples_dir.mkdir(parents=True, exist_ok=True)
+
         # Save metadata separately
         if metadata:
             metadata_path = self.samples_dir / f'{sample_name}_metadata.json'
@@ -310,14 +305,14 @@ class DataManager:
     # ============================================================================
 
     def get_temp_dir(self) -> Path:
-        """Get path to temporary directory for this model."""
+        """Make the temporary directory for this model, and get its path."""
+        self.temp_dir.mkdir(parents=True, exist_ok=True)
         return self.temp_dir
 
     def cleanup_temp_files(self):
         """Remove all temporary files."""
         if self.temp_dir.exists():
             shutil.rmtree(self.temp_dir)
-            self.temp_dir.mkdir(parents=True, exist_ok=True)
             self.logger.info(f"Cleaned temp directory: {self.temp_dir}")
 
     # ============================================================================
