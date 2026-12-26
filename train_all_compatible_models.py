@@ -349,9 +349,10 @@ def get_model_config(model_name, override_epochs=None):
     if override_epochs is not None:
         if 'epochs' in config:
             config['epochs'] = override_epochs
-        # Also override diff_n_epochs for AutoDiff (diffusion stage epochs)
-        if 'diff_n_epochs' in config:
-            config['diff_n_epochs'] = override_epochs
+        # AutoDiff has one name for each phase (autoencoder and diffusion)
+        for name in ('n_epochs', 'diff_n_epochs'):
+            if name in config:
+                config[name] = override_epochs
 
     return config
 

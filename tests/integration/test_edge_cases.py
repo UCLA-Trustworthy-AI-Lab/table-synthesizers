@@ -110,7 +110,7 @@ _FAST_CI_CONFIG = {
     "PATECTGAN": {"epochs": 5},   # default 300; about 110 s per test on 4 CPUs
     "TVAE": {"epochs": 5},        # default 300
     "TabDDPM": {"steps": 50, "num_timesteps": 50},  # defaults 10000 / 1000; about 190 s per test
-    "AutoDiff": {"n_epochs": 5, "diff_n_epochs": 5},  # defaults 2000 / 2000; over 230 s per test
+    "AutoDiff": {"n_epochs": 5, "diff_n_epochs": 5},  # defaults 200 / 200; one epoch is 50 batches
     "TabSyn": {"epochs": 2},  # default 1000; epochs <= 1 skips training entirely
     "TabDiff": {"epochs": 10},  # default 8000; checkpoints start at epochs // 2
 }

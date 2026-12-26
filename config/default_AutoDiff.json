@@ -1,7 +1,7 @@
 {
     "model_type": "gpu",
-    "n_epochs": 2000,
-    "diff_n_epochs": 2000,
+    "n_epochs": 200,
+    "diff_n_epochs": 200,
     "batch_size": 50,
     "lr": 0.0002,
     "hidden_size": 250,

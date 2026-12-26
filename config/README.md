@@ -38,7 +38,8 @@ Each model has a configuration file named `default_{MODEL_NAME}.json` with the f
 
 ### default_AutoDiff.json
 - **Autoencoder + Diffusion Model** - no differential privacy
-- Hyperparameters: n_epochs, diff_n_epochs, batch_size, lr, hidden_size, num_layers, T
+- Hyperparameters: n_epochs, diff_n_epochs, num_batches_per_epoch, batch_size, lr, hidden_size, num_layers, T
+- One epoch is `num_batches_per_epoch` batches (default 50), in both phases. If `diff_n_epochs` is not set, it is the same as `n_epochs`.
 
 ## CPU-Only Models
 

@@ -15,6 +15,7 @@ fidelity thresholds of #45 are a decision for the lab and are not here.
 """
 
 import ast
+import random
 from pathlib import Path
 
 import numpy as np
@@ -43,7 +44,7 @@ CONFIGS = {
     "TabDDPM": {"steps": 100, "num_timesteps": 100},
     "TabSyn": {"epochs": 100},  # with fewer epochs, the numeric spread is still too small
     "TabDiff": {"epochs": 3},
-    "AutoDiff": {"n_epochs": 3, "diff_n_epochs": 3, "batch_size": 32},
+    "AutoDiff": {"n_epochs": 10, "diff_n_epochs": 10, "batch_size": 32},
     "ARF": {"n_estimators": 10},
     "NFlow": {"epochs": 2, "batch_size": 64},
     "BayesianNetwork": {"max_parents": 3},
@@ -57,7 +58,6 @@ CONFIGS = {
 KNOWN_BUGS = {
     "DPCART": ("#86: gives averages, not samples", True),
     "TabDDPM": ("#80: a numeric target is 0 and numeric values explode", False),
-    "AutoDiff": ("#89: numeric spread shrinks and minority classes disappear", False),
 }
 
 CONTINUOUS = ["age", "bmi", "children", "charges"]
@@ -151,16 +151,23 @@ def test_patectgan_keeps_the_numeric_spread(seed):
     _check_structure("PATECTGAN", seed)
 
 
-def _check_structure(model, seed):
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_autodiff_keeps_the_spread_and_the_classes(seed):
+    """One epoch was one batch, so the numbers shrank and small classes disappeared (#89)."""
+    _check_structure("AutoDiff", seed, {"n_epochs": 30, "diff_n_epochs": 30, "batch_size": 32})
+
+
+def _check_structure(model, seed, config=None):
     from stg.tableSynthesizer import DEFAULT_MODELS, TableSynthesizer
 
     if model not in DEFAULT_MODELS:
         pytest.skip(f"{model} is not installed in this environment")
     torch.manual_seed(seed)
     np.random.seed(seed)
+    random.seed(seed)  # AutoDiff selects its batches with it
     real, data_info = _table()
     try:
-        synthesizer = TableSynthesizer(model, dict(CONFIGS[model]), data_info)
+        synthesizer = TableSynthesizer(model, dict(config or CONFIGS[model]), data_info)
     except ImportError as exc:
         pytest.skip(f"{model}: {exc}")
     if model.lower() in _dataframe_models():

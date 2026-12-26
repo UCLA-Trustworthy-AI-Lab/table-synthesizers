@@ -6,7 +6,6 @@ from torch.optim import Adam
 from .process_GQ import DataFrameParser
 
 import tqdm
-import gc
 import random
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -141,8 +140,8 @@ def softmax_with_max(predictions):
     return max_indices
 
 def train_autoencoder(df, hidden_size, num_layers, lr, weight_decay, n_epochs, batch_size, threshold, device=None,
-                      progress=None):
-    """progress: a stg.training.TrainingProgress, or None. Each epoch (one batch) is one step."""
+                      progress=None, num_batches_per_epoch=50):
+    """progress: a stg.training.TrainingProgress, or None. Each batch is one step."""
     if device is None:
         device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     parser = DataFrameParser().fit(df, threshold)
@@ -159,33 +158,26 @@ def train_autoencoder(df, hidden_size, num_layers, lr, weight_decay, n_epochs, b
 
     tqdm_epoch = tqdm.tqdm(range(n_epochs))
 
-    losses = []
     # Ensure batch_size doesn't exceed dataset size
     batch_size = min(batch_size, data.shape[0])
-    all_indices = list(range(data.shape[0]))
 
     for epoch in tqdm_epoch:
-      batch_indices = random.sample(all_indices, batch_size)
+      for _ in range(num_batches_per_epoch):
+        batch = data[random.sample(range(data.shape[0]), batch_size),:]
 
-      output = DS(data[batch_indices,:])
+        output = DS(batch)
 
-      l2_loss = auto_loss(data[batch_indices,:], output, n_bins, n_nums, n_cats, cards)
-      optimizer.zero_grad()
-      l2_loss.backward()
-      optimizer.step()
-      if progress is not None:
-          progress.step(samples=batch_size, phase="autoencoder", loss=l2_loss,
-                        lr=optimizer.param_groups[0]["lr"])
+        l2_loss = auto_loss(batch, output, n_bins, n_nums, n_cats, cards)
+        optimizer.zero_grad()
+        l2_loss.backward()
+        optimizer.step()
+        if progress is not None:
+            progress.step(samples=batch_size, phase="autoencoder", loss=l2_loss,
+                          lr=optimizer.param_groups[0]["lr"])
 
-      gc.collect()
-      if torch.cuda.is_available():
-          torch.cuda.empty_cache()
-
-      # Print the training loss over the epoch.
-      losses.append(l2_loss.item())
-
+      # Print the training loss of the last batch of the epoch.
       tqdm_epoch.set_description('Average Loss: {:5f}'.format(l2_loss.item()))
-    
+
     num_min_values, _ = torch.min(data[:,n_bins+n_cats:n_bins+n_cats+n_nums], dim=0)
     num_max_values, _ = torch.max(data[:,n_bins+n_cats:n_bins+n_cats+n_nums], dim=0)
 
