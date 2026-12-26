@@ -56,10 +56,6 @@ class ConfigManager:
         self.global_config_path = (Path(global_config_path) if global_config_path
                                   else self.config_dir / 'global_config.json')
 
-        # Create directories if they don't exist
-        self.config_dir.mkdir(parents=True, exist_ok=True)
-        self.templates_dir.mkdir(parents=True, exist_ok=True)
-
         # Load global configuration
         self.global_config = self._load_global_config()
 
@@ -394,6 +390,7 @@ class ConfigManager:
         full_config['profiles'][profile] = config
 
         # Save
+        self.config_dir.mkdir(parents=True, exist_ok=True)
         with open(config_path, 'w') as f:
             json.dump(full_config, f, indent=2)
 
