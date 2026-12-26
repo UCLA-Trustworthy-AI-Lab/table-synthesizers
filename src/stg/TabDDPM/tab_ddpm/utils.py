@@ -144,7 +144,6 @@ def log_sum_exp_by_classes(x, slices):
 
     return res
 
-@torch.jit.script
 def log_sub_exp(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     m = torch.maximum(a, b)
     # Clamp the difference before exp to prevent underflow/overflow
@@ -154,7 +153,6 @@ def log_sub_exp(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     result = torch.log(torch.clamp(torch.exp(diff_a) - torch.exp(diff_b), min=1e-30)) + m
     return result
 
-@torch.jit.script
 def sliced_logsumexp(x, slices):
     # Clamp input to prevent NaN values during logcumsumexp
     # Use a large negative value instead of -inf to avoid numerical issues

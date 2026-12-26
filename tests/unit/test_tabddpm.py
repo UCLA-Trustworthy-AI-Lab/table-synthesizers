@@ -1,9 +1,13 @@
+import importlib.util
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
 import torch
 from torch.utils.data import DataLoader
 
+from stg.TabDDPM.tab_ddpm import utils as tab_ddpm_utils
 from stg.TabDDPM.tab_ddpm.modules import MLPDiffusion
 from stg.TabDDPM.tabddpm import TabDDPM
 
@@ -13,6 +17,19 @@ pytestmark = pytest.mark.gpu
 def test_tabddpm_initialization():
     model = TabDDPM(steps=1)
     assert model.steps == 1
+
+
+def test_tabddpm_needs_no_torch_jit_script(monkeypatch):
+    """torch 2.16 has no torch.jit.script, so the import failed and TabDDPM was not available."""
+    monkeypatch.delattr(torch.jit, "script", raising=False)
+    path = Path(tab_ddpm_utils.__file__)
+    spec = importlib.util.spec_from_file_location("tab_ddpm_utils_without_script", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    # Two columns with 2 and 3 classes: each value becomes the logsumexp of its column.
+    x = torch.log(torch.tensor([[1.0, 3.0, 1.0, 2.0, 5.0]]))
+    got = module.sliced_logsumexp(x, torch.tensor([0, 2, 5]))
+    torch.testing.assert_close(got.exp(), torch.tensor([[4.0, 4.0, 8.0, 8.0, 8.0]]))
 
 
 def test_tabddpm_fit_and_sample(sample_data):
