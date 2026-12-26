@@ -37,7 +37,7 @@ MODES = ("train", "sample", "probe")
 # The models that tests/test_service.py trains, saves, loads and samples.
 MODELS = ("CTGAN", "TVAE")
 INPUT_FILES = ("transform_output.csv", "checkpoint.json", "data_info.json")
-CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
+CONFIG_DIR = Path(__file__).resolve().parent / "default_configs"
 NOT_SETTINGS = ("model", "N", "model_type", "description", "speedup", "quality", "backend")
 SECRET_KEY = re.compile(r"(api[_-]?key|secret|password|token|access[_-]?key)", re.IGNORECASE)
 MAX_REASON = 1000

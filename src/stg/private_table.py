@@ -17,7 +17,7 @@ from .DPCART.dpcart import Bins, Categories, private_range
 
 # Keys that a caller can pass and a private model does not use: the arguments of
 # BaseSynthesizer, the shared training settings, and the descriptive keys of
-# config/default_*.json and of a run config.
+# default_configs/*.json and of a run config.
 SHARED_SETTINGS = (
     set(inspect.signature(BaseSynthesizer.__init__).parameters) - {"self", "kwargs"}
     | {f.name for f in fields(TrainingSettings)}

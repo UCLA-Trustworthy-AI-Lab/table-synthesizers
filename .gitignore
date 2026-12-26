@@ -323,7 +323,7 @@ docs/*.md
 !docs/MODEL_STATUS.md
 
 # Extra config presets
-!config/default_*.json
+!src/stg/default_configs/default_*.json
 
 # Lavish Editor review artifacts (local-only, not committed)
 .lavish/

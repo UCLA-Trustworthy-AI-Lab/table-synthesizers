@@ -107,7 +107,7 @@ def test_the_defaults_of_the_model_apply_without_their_descriptions(run):
     assert run.train() == 0
     config = json.loads((run.model / "run_meta.json").read_text())["config"]
     assert config["epochs"] == 2          # from config.json of the input
-    assert config["pac"] == 5             # from config/default_CTGAN.json
+    assert config["pac"] == 5             # from default_configs/default_CTGAN.json
     assert not {"description", "speedup", "quality", "model_type"} & set(config)
 
 
