@@ -159,8 +159,10 @@ def test_the_model_and_the_checkpoint_hold_no_rows_and_no_teachers():
     state = {k: v for k, v in vars(model).items() if k != "timer"}  # a timer cannot be pickled
     for saved in (pickle.dumps(state), buffer.getvalue()):
         for value in [*scaled, 0.123456789]:
-            for kind in ("<f8", ">f8", "<f4"):
+            for kind in ("<f8", ">f8"):
                 assert np.array([value], kind).tobytes() not in saved
+        # 4 bytes are short: in 1 of 6 runs, one value was equal to a part of a weight by chance.
+        assert sum(np.array([value], "<f4").tobytes() in saved for value in scaled) < 4
         assert b"Teachers" not in saved
     assert not any(isinstance(v, (Teachers, pd.DataFrame, DataLoader)) for v in vars(model).values())
     assert model.encoded_data is None and not model.encoders
