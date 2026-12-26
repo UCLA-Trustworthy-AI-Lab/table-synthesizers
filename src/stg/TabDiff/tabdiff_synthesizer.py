@@ -511,7 +511,7 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
         finally:
             if not _training_succeeded:
                 self.cleanup()
-            self.stop_threading()
+        self.stop_threading()   # not after a failure: it reports "Training completed!"
 
     def _train(self, train_data):
         pass  # not used — train() overrides entirely

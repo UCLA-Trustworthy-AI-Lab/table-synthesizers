@@ -199,12 +199,9 @@ class BaseSynthesizer:
             raise ValueError("train_data must be either a pandas DataFrame or a torch DataLoader")
 
         self._train(train_data)
+        self.stop_threading()  # reports "Training completed!", so not after a failure
     finally:
-        # Must run even on failure: start_threading() spawns a non-daemon
-        # threading.Timer that reschedules itself indefinitely via
-        # update_frontend() until stop_threading() cancels it. Skipping this
-        # on an exception leaks a timer chain that keeps the process alive.
-        self.stop_threading()
+        self._cancel_timer()   # after a failure, the timer must not start itself again (#49)
 
   def train_from_csv(self, file_path: str, optimize_memory: bool = False, batch_size: int = 32):
     """

@@ -108,6 +108,13 @@ def test_successful_train_keeps_its_result_and_can_run_again():
 
 @pytest.mark.parametrize("name", sorted(DEFAULT_MODELS))
 def test_each_model_stops_the_timer_when_its_training_fails(name, monkeypatch):
+    """The model must also not report "Training completed!"."""
+    messages = []
+
+    class Sender:
+        def reportLoss(self, loss, epochs, seconds, message, passed):
+            messages.append(message)
+
     cls = DEFAULT_MODELS[name]
     if not issubclass(cls, BaseSynthesizer):
         pytest.skip(f"{name} does not use the progress timer")
@@ -116,6 +123,7 @@ def test_each_model_stops_the_timer_when_its_training_fails(name, monkeypatch):
     except ImportError as exc:
         pytest.skip(f"{name}: {exc}")
     model.checkpoint_interval_seconds, model._epochs = INTERVAL, 3
+    model.messageSender = Sender()
 
     def fail(*args, **kwargs):
         raise RuntimeError("training failed")
@@ -135,6 +143,55 @@ def test_each_model_stops_the_timer_when_its_training_fails(name, monkeypatch):
     with pytest.raises(RuntimeError, match="training failed"):
         model.train(data)
     _assert_no_timer(model)
+    assert "Training completed!" not in messages
+
+
+@pytest.mark.parametrize("name, step", [("AIM", "_train"), ("DPCART", "_fit_trees"), ("TabDiff", "_run_subprocess")])
+def test_a_model_with_its_own_train_does_not_report_success_after_a_failure(name, step, monkeypatch):
+    if name not in DEFAULT_MODELS:
+        pytest.skip(f"{name} is not installed")
+    messages = []
+
+    class Sender:
+        def reportLoss(self, loss, epochs, seconds, message, passed):
+            messages.append(message)
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("the step failed")
+
+    monkeypatch.setattr(DEFAULT_MODELS[name], step, fail)
+    try:
+        model = DEFAULT_MODELS[name]()
+    except ImportError as exc:
+        pytest.skip(f"{name}: {exc}")
+    model.checkpoint_interval_seconds, model._epochs, model.messageSender = INTERVAL, 3, Sender()
+    with pytest.raises(RuntimeError, match="the step failed"):
+        model.train(pd.DataFrame({"a": [0.5, 1.5, 2.5, 3.5] * 10, "b": ["x", "y", "y", "x"] * 10}))
+    _assert_no_timer(model)
+    assert "Training completed!" not in messages
+
+
+def test_a_model_that_fails_in_its_training_loop_does_not_report_success():
+    messages = []
+
+    class Sender:
+        def reportLoss(self, loss, epochs, seconds, message, passed):
+            messages.append(message)
+
+    class Model(BaseSynthesizer):   # uses train() of the base class
+        def _train(self, train_data):
+            if self.fails:
+                raise RuntimeError("training failed")
+
+    data = DataLoader(torch.zeros(8, 2), batch_size=4)
+    model = Model(checkpoint_interval_seconds=60, epochs=3, messageSender=Sender())
+    model.fails = True
+    with pytest.raises(RuntimeError, match="training failed"):
+        model.train(data)
+    assert "Training completed!" not in messages
+    model.fails = False
+    model.train(data)
+    assert messages[-1] == "Training completed!"
 
 
 def test_the_process_ends_after_a_failed_training():

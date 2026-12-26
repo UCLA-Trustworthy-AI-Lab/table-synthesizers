@@ -68,10 +68,8 @@ class DPCARTSynthesizer(PrivateColumnsMixin, BaseSynthesizer):
         self._check_settings(train_data)
 
         self.start_threading()
-        try:
-            self._fit_trees(train_data)
-        finally:
-            self.stop_threading()
+        self._fit_trees(train_data)
+        self.stop_threading()   # not after a failure: it reports "Training completed!"
         self._report_budget(f"epsilon = {self.total_epsilon:g} "
                             f"({len(self.columns)} columns * {self.epsilon_per_tree:g})")
 

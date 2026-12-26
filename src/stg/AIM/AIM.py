@@ -210,14 +210,8 @@ class AIM(PrivateColumnsMixin, BaseSynthesizer):
         if not isinstance(train_data, pd.DataFrame) and not hasattr(train_data, "dataset"):
             raise ValueError("train_data must be either a pandas DataFrame or a torch DataLoader")
         self.start_threading()
-        try:
-            self._train(train_data)
-        finally:
-            # Must run on failure too: start_threading() starts a non-daemon
-            # timer that reschedules itself, so a skipped stop_threading()
-            # keeps the process alive after train() raises (as in
-            # BaseSynthesizer.train).
-            self.stop_threading()
+        self._train(train_data)
+        self.stop_threading()   # not after a failure: it reports "Training completed!"
 
     def _train(self, train_data):
         st = time.time()
