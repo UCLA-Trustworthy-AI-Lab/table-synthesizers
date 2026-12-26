@@ -88,6 +88,8 @@ class TabDDPM(BaseSynthesizer):
     self.diffusion = None
     self.ema_model = None
     self.empirical_class_dist = None
+    # The training range of the numeric features: (smallest values, largest values)
+    self.num_bounds = None
     
   def _setup_column_info(self):
     """Setup column information from data_info"""
@@ -257,7 +259,7 @@ class TabDDPM(BaseSynthesizer):
                 f"the target, so there is nothing for it to learn with zero feature columns."
             )
 
-    self.diffusion_fn, self.ema_model, self.empirical_class_dist = train(train_loader,
+    self.diffusion_fn, self.ema_model, self.empirical_class_dist, self.num_bounds = train(train_loader,
     self.data_info,
     self.target,
     self.steps,
@@ -273,6 +275,10 @@ class TabDDPM(BaseSynthesizer):
     progress = TrainingProgress(self))
 
   def _generate(self, n, condition=None):
+    if getattr(self, "num_bounds", None) is None:
+        # A model saved before #80 was fixed: its weights expect a different network input.
+        raise RuntimeError("This TabDDPM model is not trained, or an older version trained it. "
+                           "Train the model again with this version.")
     return sample(
     self.data_info,
     self.target,
@@ -286,7 +292,8 @@ class TabDDPM(BaseSynthesizer):
     self.gaussian_loss_type,
     self.scheduler,
     device = self.device,
-    seed = self.seed)
+    seed = self.seed,
+    num_bounds = self.num_bounds)
         
   def get_state(self):
         # Returns a dictionary of the current state of all attributes

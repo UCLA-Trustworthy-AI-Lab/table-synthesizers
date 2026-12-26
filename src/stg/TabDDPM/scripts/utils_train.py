@@ -1,6 +1,26 @@
 import numpy as np
 from ..tab_ddpm.modules import MLPDiffusion, ResNetDiffusion
 
+NUM_DTYPES = ['numerical', 'ordinal', 'continuous', 'datetime']
+
+
+def table_layout(data_info, target=None):
+    """Give the target and the sizes that the network needs, for train() and sample().
+
+    A numeric target is one of the numeric features (the last one, see
+    process_encoded_table). A categorical target is the condition, not a feature.
+
+    :return: (target, number of numeric features, class count of each categorical feature)
+    """
+    transform_info = data_info['transform_info']
+    if target is None:
+        target = list(transform_info)[-1]
+    num_numerical_features = sum(info['original_dtype'] in NUM_DTYPES for info in transform_info.values())
+    category_sizes = [len(info['empirical_dist']) for column, info in transform_info.items()
+                      if info['original_dtype'] not in NUM_DTYPES and column != target]
+    return target, num_numerical_features, category_sizes
+
+
 def get_model(
     model_name,
     model_params,

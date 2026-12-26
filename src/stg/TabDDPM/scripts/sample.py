@@ -5,10 +5,8 @@ import sys
 from stg import zero_workaround as zero
 sys.modules['zero'] = zero
 from ..tab_ddpm.gaussian_multinomial_diffsuion import GaussianMultinomialDiffusion
-from .utils_train import get_model
+from .utils_train import NUM_DTYPES, get_model, table_layout
 
-
-num_col_types = ['numerical', 'ordinal','continuous', 'datetime']
 
 def to_good_ohe(ohe, X):
     indices = np.cumsum([0] + ohe._n_features_outs)
@@ -38,7 +36,7 @@ def combine_columns(X_features, y, data_info, target, num_cols):
     for column_name, info in transform_info.items():
         start_idx = info['start_idx']
         end_idx = info['end_idx']
-        is_num = info['original_dtype'] in num_col_types
+        is_num = info['original_dtype'] in NUM_DTYPES
         col_range = range(start_idx, end_idx)
         print(column_name,start_idx, end_idx)
         
@@ -68,6 +66,7 @@ def sample(
     disbalance = None,
     device = None,
     seed = 0,
+    num_bounds = None,
 ):
     zero.improve_reproducibility(seed)
     
@@ -76,34 +75,20 @@ def sample(
     
     
 
-    category_sizes = []
-    num_numerical_features_ = 0
-    target_idx = 0
-    disc_cols = []
-    for i,element in enumerate(data_info['transform_info'].items()):
-        column,info = element
-        if info['original_dtype'] == 'orginal':
-            disc_cols.append(num_numerical_features_)
-        if info['original_dtype'] in num_col_types:
-            num_numerical_features_ += 1
-        elif i < len(data_info['transform_info']) - 1:
-            category_sizes.append(len(info['empirical_dist'])) # only append non-target cat variables
-    
-        if i == len(data_info['transform_info']) - 1 and target is None:
-            target = column
+    target, num_numerical_features, category_sizes = table_layout(data_info, target)
     K = np.array(category_sizes)
     if len(K) == 0:
         K = np.array([0])
 
-    d_in = np.sum(K) + num_numerical_features_
+    d_in = np.sum(K) + num_numerical_features
     model_params['d_in'] = int(d_in)
     model_params['num_classes'] = len(empirical_class_dist)
-    model_params['is_y_cond'] = data_info['transform_info'][target]['original_dtype'] not in num_col_types
+    model_params['is_y_cond'] = data_info['transform_info'][target]['original_dtype'] not in NUM_DTYPES
 
     model = get_model(
         model_type,
         model_params,
-        num_numerical_features_,
+        num_numerical_features,
         category_sizes=category_sizes
     )
 
@@ -113,9 +98,10 @@ def sample(
 
     diffusion = GaussianMultinomialDiffusion(
         K,
-        num_numerical_features=num_numerical_features_,
+        num_numerical_features=num_numerical_features,
         denoise_fn=model, num_timesteps=num_timesteps, 
-        gaussian_loss_type=gaussian_loss_type, scheduler=scheduler, device=device
+        gaussian_loss_type=gaussian_loss_type, scheduler=scheduler, device=device,
+        num_bounds=num_bounds
     )
 
     diffusion.to(device)
@@ -149,56 +135,10 @@ def sample(
     X_gen, y_gen = x_gen.numpy(), y_gen.numpy()
 
 
-    num_numerical_features = num_numerical_features_ + int(data_info['transform_info'][target] in num_col_types)
-    print(num_numerical_features)
+    X_num, X_cat = X_gen[:, :num_numerical_features], X_gen[:, num_numerical_features:]
+    if data_info['transform_info'][target]['original_dtype'] in NUM_DTYPES:
+        # process_encoded_table() puts a numeric target after the other numeric features.
+        X_num, y_gen = X_num[:, :-1], X_num[:, -1]
 
-    X_num_ = X_gen
-    if num_numerical_features < X_gen.shape[1]:
-        #np.save(os.path.join(parent_dir, 'X_cat_unnorm'), X_gen[:, num_numerical_features:])
-        # _, _, cat_encoder = lib.cat_encode({'train': X_cat_real}, T_dict['cat_encoding'], y_real, T_dict['seed'], True)
-        #if T_dict['cat_encoding'] == 'one-hot':
-        #    X_gen[:, num_numerical_features:] = to_good_ohe(D.cat_transform.steps[0][1], X_num_[:, num_numerical_features:])
-        #X_cat = D.cat_transform.inverse_transform(X_gen[:, num_numerical_features:])
-        X_cat = X_gen[:, num_numerical_features:]
-    else:
-        X_cat = None
-
-    if num_numerical_features_ != 0:
-        # _, normalize = lib.normalize({'train' : X_num_real}, T_dict['normalization'], T_dict['seed'], True)
-        #np.save(os.path.join(parent_dir, 'X_num_unnorm'), X_gen[:, :num_numerical_features])
-        #X_num_ = D.num_transform.inverse_transform(X_gen[:, :num_numerical_features])
-        X_num = X_num_[:, :num_numerical_features]
-    else:
-        X_num = np.empty((X_gen.shape[0], 0))
-
-        #X_num_real = np.load(os.path.join(real_data_path, "X_num_train.npy"), allow_pickle=True)
-        print("data_info['transform_info'].keys()")
-        print(data_info['transform_info'])
-        
-        disc_cols = []
-        for c, info in data_info['transform_info'].items():
-            if info['original_dtype'] in ['ordinal']:
-                disc_cols.append(info['start_idx'])
-        #print("Discrete cols:", disc_cols)
-        #print("data_info['transform_info'][target]", data_info['transform_info'][target])
-        if data_info['transform_info'][target]['original_dtype'] in num_col_types:
-            y_gen = X_num[:, 0]
-            X_num = X_num[:, 1:]
-        if len(disc_cols):
-            #X_num = round_columns(X_num_real, X_num, disc_cols)
-            for c in disc_cols:
-                X_num[:,c] = np.round(X_num[:, c])
-
-    if X_cat is not None:
-        print(X_num.shape, X_cat.shape)
-        X_features = np.concatenate([X_num, X_cat],axis=1)
-    else: 
-        X_features = X_num
+    X_features = np.concatenate([X_num, X_cat], axis=1)
     return combine_columns(X_features, y_gen, data_info, target, X_num.shape[1])
-
-    #if num_numerical_features != 0:
-    #    print("Num shape: ", X_num.shape)
-    #    np.save(os.path.join(parent_dir, 'X_num_train'), X_num)
-    #if num_numerical_features < X_gen.shape[1]:
-    #    np.save(os.path.join(parent_dir, 'X_cat_train'), X_cat)
-    #np.save(os.path.join(parent_dir, 'y_train'), y_gen)
