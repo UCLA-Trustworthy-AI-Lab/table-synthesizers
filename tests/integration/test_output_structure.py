@@ -57,7 +57,6 @@ CONFIGS = {
 # random sampling.
 KNOWN_BUGS = {
     "DPCART": ("#86: gives averages, not samples", True),
-    "TabDDPM": ("#80: a numeric target is 0 and numeric values explode", False),
 }
 
 CONTINUOUS = ["age", "bmi", "children", "charges"]
@@ -155,6 +154,12 @@ def test_patectgan_keeps_the_numeric_spread(seed):
 def test_autodiff_keeps_the_spread_and_the_classes(seed):
     """One epoch was one batch, so the numbers shrank and small classes disappeared (#89)."""
     _check_structure("AutoDiff", seed, {"n_epochs": 30, "diff_n_epochs": 30, "batch_size": 32})
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_tabddpm_keeps_the_numeric_spread(seed):
+    """A numeric target was 0 in each row, and the other numbers exploded (#80)."""
+    _check_structure("TabDDPM", seed, {"steps": 1000, "num_timesteps": 1000, "seed": seed})
 
 
 def _check_structure(model, seed, config=None):

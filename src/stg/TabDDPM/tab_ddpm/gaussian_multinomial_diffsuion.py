@@ -71,7 +71,8 @@ class GaussianMultinomialDiffusion(torch.nn.Module):
             multinomial_loss_type='vb_stochastic',
             parametrization='x0',
             scheduler='cosine',
-            device=torch.device('cpu')
+            device=torch.device('cpu'),
+            num_bounds=None
         ):
 
         super(GaussianMultinomialDiffusion, self).__init__()
@@ -93,6 +94,9 @@ class GaussianMultinomialDiffusion(torch.nn.Module):
         for i in range(1, len(offsets)):
             self.slices_for_classes.append(np.arange(offsets[i - 1], offsets[i]))
         self.offsets = torch.from_numpy(np.append([0], offsets)).to(device)
+
+        # (smallest, largest) training value of each numeric feature, or None for no limits
+        self.num_bounds = None if num_bounds is None else tuple(b.to(device) for b in num_bounds)
 
         self._denoise_fn = denoise_fn
         self.gaussian_loss_type = gaussian_loss_type
@@ -158,6 +162,16 @@ class GaussianMultinomialDiffusion(torch.nn.Module):
         self.register_buffer('Lt_history', torch.zeros(num_timesteps))
         self.register_buffer('Lt_count', torch.zeros(num_timesteps))
     
+    @staticmethod
+    def _network_input(x_num, log_x_cat):
+        """Join the numeric and the categorical part of the input of the network.
+
+        The categorical part is one-hot (0 or 1), not its logarithm. The logarithm
+        of an absent class is log(1e-30) = -69. Numbers of that size hide the numeric
+        features, which are about 1, and the numeric output was then wrong (#80).
+        """
+        return torch.cat([x_num, log_x_cat.exp()], dim=1).float()
+
     # Gaussian part
     def gaussian_q_mean_variance(self, x_start, t):
         mean = (
@@ -220,7 +234,12 @@ class GaussianMultinomialDiffusion(torch.nn.Module):
             pred_xstart = model_output
         else:
             raise NotImplementedError
-            
+
+        if self.num_bounds is not None:
+            # In the first sampling steps, a small error of the network becomes a large
+            # error of x0. Without limits, some rows go far outside the real range (#80).
+            pred_xstart = torch.minimum(torch.maximum(pred_xstart, self.num_bounds[0]), self.num_bounds[1])
+
         model_mean, _, _ = self.gaussian_q_posterior_mean_variance(
             x_start=pred_xstart, x_t=x, t=t
         )
@@ -605,7 +624,7 @@ class GaussianMultinomialDiffusion(torch.nn.Module):
             log_x_cat = index_to_log_onehot(x_cat.long(), self.num_classes)
             log_x_cat_t = self.q_sample(log_x_start=log_x_cat, t=t)
         
-        x_in = torch.cat([x_num_t, log_x_cat_t], dim=1)
+        x_in = self._network_input(x_num_t, log_x_cat_t)
 
         model_out = self._denoise_fn(
             x_in,
@@ -658,7 +677,7 @@ class GaussianMultinomialDiffusion(torch.nn.Module):
                 log_x_cat_t = x_cat
 
             model_out = self._denoise_fn(
-                torch.cat([x_num_t, log_x_cat_t], dim=1),
+                self._network_input(x_num_t, log_x_cat_t),
                 t_array,
                 **out_dict
             )
@@ -904,7 +923,7 @@ class GaussianMultinomialDiffusion(torch.nn.Module):
             print(f'Sample timestep {i:4d}', end='\r')
             t = torch.full((b,), i, device=device, dtype=torch.long)
             model_out = self._denoise_fn(
-                torch.cat([z_norm, log_z], dim=1).float(),
+                self._network_input(z_norm, log_z),
                 t,
                 **out_dict
             )
@@ -948,7 +967,7 @@ class GaussianMultinomialDiffusion(torch.nn.Module):
             print(f'Sample timestep {i:4d}', end='\r')
             t = torch.full((b,), i, device=device, dtype=torch.long)
             model_out = self._denoise_fn(
-                torch.cat([z_norm, log_z], dim=1).float(),
+                self._network_input(z_norm, log_z),
                 t,
                 **out_dict
             )

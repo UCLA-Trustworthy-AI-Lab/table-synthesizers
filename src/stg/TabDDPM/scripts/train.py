@@ -7,7 +7,7 @@ import sys
 from stg import zero_workaround as zero
 sys.modules['zero'] = zero
 from ..tab_ddpm import GaussianMultinomialDiffusion
-from .utils_train import get_model, update_ema
+from .utils_train import NUM_DTYPES, get_model, table_layout, update_ema
 import pandas as pd
 
 
@@ -95,6 +95,17 @@ def process_encoded_table(tensor, data_info, target):
         X_features = tensor.new_empty(tensor.shape[0], 0)
     #print("X_features.shape",X_features.shape)
     return X_features, out_dict
+
+def numeric_bounds(train_loader, data_info, target, num_numerical_features):
+    """The smallest and the largest training value of each numeric feature, in the order of the network input."""
+    low = high = None
+    for data in train_loader:
+        x, _ = process_encoded_table(data, data_info, target)
+        x = x[:, :num_numerical_features].float()
+        batch_low, batch_high = x.amin(dim=0), x.amax(dim=0)
+        low = batch_low if low is None else torch.minimum(low, batch_low)
+        high = batch_high if high is None else torch.maximum(high, batch_high)
+    return low.cpu(), high.cpu()
 
 class Trainer:
     def __init__(self, diffusion, train_iter, lr, weight_decay, steps, data_info, target, device=None,
@@ -200,28 +211,16 @@ def train(
     """
     #parent_dir = os.path.normpath(parent_dir)
 
+    target, num_numerical_features, category_sizes = table_layout(data_info, target)
+    # Before the seed is set, because this pass over the loader uses random numbers.
+    num_bounds = numeric_bounds(train_loader, data_info, target, num_numerical_features)
+
     zero.improve_reproducibility(seed)
     
     if device is None:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    category_sizes = []
-    num_dtypes = ['numerical', 'ordinal','continuous', 'datetime']
-    num_numerical_features = 0
-    for i,element in enumerate(data_info['transform_info'].items()):
-        column,info = element
-        if info['original_dtype'] in num_dtypes:
-            num_numerical_features += 1
-        else:
-            # Only add to category_sizes if it's not the target column
-            if i != len(data_info['transform_info']) - 1:  # Not the last column (target)
-                category_sizes.append(len(info['empirical_dist']))
-        if i == len(data_info['transform_info']) - 1 and target is None:
-            target = column
-        if target == column:
-            empirical_class_dist = torch.tensor(info['empirical_dist'])
-            print("Empirical dist of target is recorded!")
-            print(type(empirical_class_dist), empirical_class_dist.shape)
+    empirical_class_dist = torch.tensor(data_info['transform_info'][target]['empirical_dist'])
     K = np.array(category_sizes)
     if len(K) == 0:
         K = np.array([0])
@@ -230,7 +229,7 @@ def train(
     d_in = np.sum(K) + num_numerical_features
     model_params['d_in'] = d_in
     model_params['num_classes'] = len(empirical_class_dist)
-    model_params['is_y_cond'] = data_info['transform_info'][target]['original_dtype'] not in num_dtypes
+    model_params['is_y_cond'] = data_info['transform_info'][target]['original_dtype'] not in NUM_DTYPES
     
     print("Model params in train")
     print(model_params)
@@ -269,7 +268,7 @@ def train(
         progress.optimizers.setdefault("lr", trainer.optimizer)
     trainer.run_loop()
 
-    return diffusion._denoise_fn, trainer.ema_model, empirical_class_dist
+    return diffusion._denoise_fn, trainer.ema_model, empirical_class_dist, num_bounds
 
     #trainer.loss_history.to_csv(os.path.join(parent_dir, 'loss.csv'), index=False)
     #torch.save(diffusion._denoise_fn.state_dict(), os.path.join(parent_dir, 'model.pt'))
