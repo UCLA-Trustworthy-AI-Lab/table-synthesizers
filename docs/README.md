@@ -177,6 +177,16 @@ synth = TableSynthesizer('DPCART', config={
 })
 ```
 
+> **Warning: read the limits of AIM before you use it for data that needs privacy.**
+>
+> - `epsilon` is the total cost of one `fit()`, with `delta`. `preprocessor_eps` is the part for the ranges of the numeric columns.
+> - Give `domain` for each categorical column, for example `{'age': (0, 120), 'smoker': ['no', 'yes']}`. If not, the categories come from the data, and the guarantee does not cover them. The guarantee also does not cover which columns have missing values.
+> - The guarantee starts at the table that `fit()` gets. Z-scores that you made from the raw data are not covered. `main.py` uses such z-scores.
+> - For a DataLoader, a `*_zscore` column has the range -4 to 4, and a larger value becomes 4. Give `domain` for a different range.
+> - `seed` has no effect on the training, because a known seed would weaken the guarantee.
+> - No privacy expert has reviewed our wrapper around SmartNoise.
+> - A model that you saved with an earlier version contains the training table, and cannot be loaded now. Delete the file and train again.
+
 > **Warning: read the limits of DPCART before you use it for data that needs privacy.**
 >
 > - `epsilon_per_tree` is the cost of **one column**. A table with 7 columns costs 7 times this value. `fit()` prints the total.
@@ -201,7 +211,7 @@ synth = TableSynthesizer('DPCART', config={
 | General purpose | TVAE | Fast, good quality |
 | Large datasets | CTGAN | Handles scale well |
 | High quality | TabDDPM | Best generation quality |
-| Privacy required | AIM or DPCART | Differential privacy. Read the limits of DPCART above. PATECTGAN almost loses the relations between columns |
+| Privacy required | AIM or DPCART | Differential privacy. Read the limits of AIM and DPCART above. PATECTGAN almost loses the relations between columns |
 | Imbalanced data | SMOTE | Designed for imbalance |
 | Interpretability | CART | Decision tree based |
 | Causal modeling | BayesianNetwork | Learns dependencies |

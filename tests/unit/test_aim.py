@@ -157,7 +157,8 @@ def _mixed_loader():
 
 def _assert_values_not_bins(out, data):
     zscore, label = out[:, 0], out[:, 1]
-    assert zscore.min() >= data[:, 0].min() - 1e-3 and zscore.max() <= data[:, 0].max() + 1e-3
+    # Not the exact limits of the data: the model must not show them (#134).
+    assert np.abs(zscore).max() <= 8 and zscore.std() > 0.5
     assert not np.allclose(zscore, np.round(zscore)), "the z-score column is bin numbers"
     assert set(np.unique(label)) <= {0.0, 1.0, 2.0}
 
@@ -279,3 +280,215 @@ def test_aim_dataframe_output_after_a_dataloader():
     out = ts.sample(200, return_dataframe=True)
     assert list(out.columns) == ["col_0", "col_1"]
     _assert_values_not_bins(out.to_numpy(), data)
+
+
+# ------------------------------------------------------------------
+# Privacy: the model keeps no training data (#134)
+# ------------------------------------------------------------------
+needs_aim = pytest.mark.skipif(not AIM_AVAILABLE, reason="smartnoise-synth / private-pgm not installed")
+
+
+def _private_table(rows=600):
+    rng = np.random.default_rng(1)
+    return pd.DataFrame({"x": rng.normal(size=rows), "city": rng.choice(["NY", "LA"], rows),
+                         "count": rng.integers(3, 6, rows)})
+
+
+def _info(name="x_raw"):
+    return {"transform_info": {
+        "x": {"original_dtype": "continuous", "transformed_dtypes": {name: "continuous"},
+              "start_idx": 0, "end_idx": 1, "empirical_dist": []},
+        "k": {"original_dtype": "categorical", "transformed_dtypes": {"k_label": "categorical"},
+              "start_idx": 1, "end_idx": 2, "empirical_dist": [0.123456789, 0.876543211]}}}
+
+
+def _saved(model):
+    """The bytes of the state and of the complete object."""
+    import pickle
+    whole = {k: v for k, v in vars(model).items() if k not in ("timer", "prng", "_logger")}  # not data, and pickle refuses them
+    return pickle.dumps(model.get_state()) + pickle.dumps(whole)
+
+
+def _sizes(item, seen=None):
+    """The length of each container in the model."""
+    seen = set() if seen is None else seen
+    if id(item) in seen or isinstance(item, (str, bytes, type)):
+        return
+    seen.add(id(item))
+    if hasattr(item, "shape") or isinstance(item, (list, tuple, dict, set, pd.Index)):
+        yield from getattr(item, "shape", None) or [len(item)] if hasattr(item, "__len__") else []
+    if isinstance(item, dict):
+        children = item.values()
+    elif isinstance(item, (list, tuple, set)):
+        children = item
+    else:
+        children = getattr(item, "__dict__", {}).values()
+    for child in children:
+        yield from _sizes(child, seen)
+
+
+def _is_in(value, saved):
+    return any(np.array([value], kind).tobytes() in saved for kind in ("<f8", ">f8", "<f4"))
+
+
+@needs_aim
+def test_aim_keeps_no_rows_of_a_dataframe():
+    table = _private_table()
+    model = AIM(epsilon=3.0, delta=1e-6, preprocessor_eps=0.5)
+    model.fit(table)
+    saved = _saved(model)
+    assert sum(_is_in(v, saved) for v in table["x"]) < 4  # a few by chance
+    assert not any(isinstance(v, pd.DataFrame) for v in model.get_state().values())
+    assert model._aim_synth.num_rows is None  # the exact number of rows
+    assert len(table) not in _sizes(model.get_state())  # also no encoded rows
+
+
+@needs_aim
+def test_aim_keeps_no_rows_and_no_limits_of_a_dataloader():
+    data, loader = _mixed_loader()
+    model = AIM(data_info=_info(), epsilon=3.0, delta=1e-6)
+    model.fit(loader)
+    saved = _saved(model)
+    # A short value can be in the file by chance, but not many of them.
+    assert sum(_is_in(v, saved) for v in data[:, 0]) < 4
+    assert not _is_in(float(data[:, 0].max()), saved) and not _is_in(float(data[:, 0].min()), saved)
+    assert not _is_in(0.123456789, saved)  # the exact class shares of data_info
+    assert len(data) not in _sizes(model.get_state())
+
+
+@needs_aim
+def test_aim_a_load_does_not_train_again(tmp_path, monkeypatch):
+    model = AIM(epsilon=3.0, delta=1e-6, preprocessor_eps=0.5)
+    model.fit(_private_table())
+    torch.save(model.get_state(), tmp_path / "aim.pt")
+    loaded = AIM()
+    monkeypatch.setattr(AIM, "train", lambda *a: pytest.fail("the load trained again"))
+    loaded.load_state(tmp_path / "aim.pt")
+    a, b = (m._aim_synth.synthesizer.project(("col1", "col2")).datavector() for m in (model, loaded))
+    np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
+    assert loaded.epsilon == 3.0
+    assert loaded.sample(20, return_dataframe=True).dtypes.equals(_private_table().dtypes)
+    assert set(loaded.sample(50)[:, 1].tolist()) == {0.0, 1.0}  # the codes of the text column
+
+
+@needs_aim
+def test_aim_refuses_a_checkpoint_with_the_training_table():
+    with pytest.raises(ValueError, match="training table"):
+        AIM().load_state({"stored_data": _private_table(), "epsilon": 1.0})
+
+
+@needs_aim
+def test_aim_pays_for_the_limits_of_a_dataloader(monkeypatch):
+    aim_module = __import__("sys").modules["stg.AIM.AIM"]
+    ranges, original = [], aim_module.private_range
+    monkeypatch.setattr(aim_module, "private_range", lambda v, eps, rng: ranges.append(eps) or original(v, eps, rng))
+    model = AIM(data_info=_info(), epsilon=2.0, delta=1e-6)
+    model.fit(_mixed_loader()[1])
+    assert len(ranges) == 1 and ranges[0] > 0
+    assert model._aim_synth.epsilon + sum(ranges) == pytest.approx(2.0)
+
+
+@needs_aim
+def test_aim_uses_the_given_domain(monkeypatch):
+    aim_module = __import__("sys").modules["stg.AIM.AIM"]
+    monkeypatch.setattr(aim_module, "private_range", lambda *a: pytest.fail("the domain is known"))
+    model = AIM(data_info=_info(), epsilon=2.0, delta=1e-6, domain={"x_raw": (-1, 1)})
+    model.fit(_mixed_loader()[1])
+    assert model._aim_synth.epsilon == 2.0
+    out = model.sample(300)
+    assert out[:, 0].abs().max() <= 1
+    table = AIM(epsilon=2.0, delta=1e-6, domain={"x": (0, 1)})  # and no preprocessor_eps
+    table.fit(_private_table())
+    assert table.sample(300, return_dataframe=True)["x"].between(0, 1).all()
+    with pytest.raises(ValueError, match="nothing"):
+        AIM(domain={"nothing": (0, 1)}).fit(_private_table())
+
+
+@needs_aim
+def test_aim_empty_bins_are_a_part_of_the_model():
+    """If the model left them out, it would show exactly which bins have rows."""
+    from torch.utils.data import DataLoader
+    data, _ = _mixed_loader()
+    model = AIM(data_info=_info(), epsilon=2.0, delta=1e-6, domain={"x_raw": (-100, 100)}, n_bins=15)
+    model.fit(DataLoader(torch.tensor(data), batch_size=32))
+    assert model._aim_synth._transformer.cardinality[0] == 15
+
+
+@needs_aim
+def test_aim_shows_what_the_guarantee_does_not_cover(capsys):
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # as an import of stg.TabDiff does
+        AIM(epsilon=1.0, delta=1e-6, preprocessor_eps=0.2).fit(_private_table())
+    out = capsys.readouterr().out
+    for text in ("categories of ['city', 'count']", "missing values"):
+        assert text in out, text
+
+
+@needs_aim
+def test_aim_sample_without_n_uses_a_noisy_number_of_rows():
+    model = AIM(epsilon=3.0, delta=1e-6, preprocessor_eps=0.5)
+    model.fit(_private_table())
+    assert len(model.sample()) == pytest.approx(600, abs=150)
+
+
+@needs_aim
+def test_aim_does_not_use_a_known_random_state():
+    """With a known seed, a person can repeat the random choices of SmartNoise."""
+    aim_module = __import__("sys").modules["stg.AIM.AIM"]
+    np.random.seed(0)
+    before = np.random.get_state()[1].copy()
+    with aim_module._fresh_random_state():
+        inside = np.random.get_state()[1].copy()
+    assert not np.array_equal(inside, before)
+    np.testing.assert_array_equal(np.random.get_state()[1], before)  # the caller keeps its generator
+
+
+@needs_aim
+def test_aim_domain_categories_that_are_not_in_the_data():
+    model = AIM(epsilon=5.0, delta=1e-6, preprocessor_eps=0.5, domain={"city": ["SF", "NY", "LA"], "count": (0, 9)})
+    model.fit(_private_table())
+    assert model._aim_synth._transformer.cardinality[1:] == [3, 10]
+    out = model.sample(300, return_dataframe=True)
+    assert out.dtypes.equals(_private_table().dtypes)
+    assert set(out["city"]) <= {"SF", "NY", "LA"} and out["count"].between(0, 9).all()
+    with pytest.raises(ValueError, match="not in its domain"):
+        AIM(epsilon=5.0, domain={"city": ["SF"]}).fit(_private_table())
+
+
+@needs_aim
+def test_aim_zscore_range_is_public_and_costs_nothing(monkeypatch):
+    aim_module = __import__("sys").modules["stg.AIM.AIM"]
+    monkeypatch.setattr(aim_module, "private_range", lambda *a: pytest.fail("the scale of a z-score is known"))
+    model = AIM(data_info=_info("x_zscore"), epsilon=2.0, delta=1e-6)
+    model.fit(_mixed_loader()[1])
+    assert model._aim_synth.epsilon == 2.0
+    assert model.sample(300)[:, 0].abs().max() <= 4
+
+
+@needs_aim
+@pytest.mark.parametrize("dtype", ["object", "category"])
+def test_aim_keeps_no_email_address(tmp_path, dtype):
+    """SmartNoise replaces each address with a random one. Our list of categories kept the real ones."""
+    table = _private_table()
+    table["mail"] = pd.Series([f"person{i}@example.org" for i in range(len(table))]).astype(dtype)
+    model = AIM(epsilon=5.0, delta=1e-6, preprocessor_eps=1.0)
+    model.fit(table)
+    torch.save(model.get_state(), tmp_path / "aim.pt")
+    assert b"@example.org" not in (tmp_path / "aim.pt").read_bytes()
+    loaded = AIM()
+    loaded.load_state(tmp_path / "aim.pt")
+    out = loaded.sample(20, return_dataframe=True)
+    assert out["mail"].str.contains("@").all() and not set(out["mail"]) & set(table["mail"])
+    assert loaded.sample(20)[:, 3].isnan().all()  # random text has no number
+
+
+@needs_aim
+def test_aim_id_column_keeps_its_type():
+    """SmartNoise replaces a column of row numbers with a new sequence."""
+    table = _private_table().assign(row=range(5000, 5600))
+    model = AIM(epsilon=5.0, delta=1e-6, preprocessor_eps=1.0)
+    model.fit(table)
+    out = model.sample(20, return_dataframe=True)
+    assert out.dtypes.equals(table.dtypes)
+    assert model.sample(20).shape == (20, 4)

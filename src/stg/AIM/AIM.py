@@ -23,8 +23,11 @@ Dependencies:
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import math
 import time
+from dataclasses import dataclass
 from typing import Dict, Optional
 
 import numpy as np
@@ -32,18 +35,81 @@ import pandas as pd
 import torch
 
 from ..base import BaseSynthesizer
+from ..DPCART.dpcart import Bins, Categories, private_range
+from ..private_table import PrivateColumnsMixin, public_dtype
 
 try:
     from snsynth import Synthesizer as SNSynthesizer
+    from snsynth.transform import AnonymizationTransformer, LabelTransformer
 
     AIM_AVAILABLE = True
 except ImportError:
     AIM_AVAILABLE = False
+    LabelTransformer = object
 
 logger = logging.getLogger(__name__)
 
+# The part of epsilon for the ranges of the columns of a DataLoader, if preprocessor_eps is 0. With 0.1,
+# the noise cut the large values of insurance.csv (1338 rows, epsilon 3) in some runs. With 1/3, it did not.
+RANGE_SHARE = 1 / 3
+# The range of a column with the name *_zscore, as main.py gives it. Its scale is public. The noise can hide
+# the range of a small table, and then the column collapses. This range costs nothing.
+ZSCORE_RANGE = (-4, 4)
+# Without data_info, a column of whole numbers with fewer different values than this is a category.
+MAX_LABELS = 150
 
-class AIM(BaseSynthesizer):
+
+class FixedCells(LabelTransformer):
+    """The codes 0 to size - 1. It does not learn from the data, so an empty cell stays in the model."""
+
+    def __init__(self, size):
+        self._size = size
+        super().__init__(nullable=False)
+
+    def _clear_fit(self):
+        self.categories = list(range(self._size))
+        self.labels = {code: code for code in self.categories}
+        self.category = self._size
+        self.output_width, self._fit_complete = 1, True
+
+    def _fit(self, val):
+        pass
+
+    def _fit_finish(self):
+        pass
+
+
+@dataclass
+class NumberBins(Bins):
+    count: int = 15
+
+    @property
+    def bins(self) -> int:
+        if self.high <= self.low:
+            return 1
+        return int(min(self.count, self.high - self.low + 1)) if self.integer else self.count
+
+
+@contextlib.contextmanager
+def _fresh_random_state():
+    """SmartNoise selects with the global numpy generator. A known seed would show its choices."""
+    state = np.random.get_state()
+    np.random.seed(None)
+    try:
+        yield
+    finally:
+        np.random.set_state(state)
+
+
+def _forget_rows(synth):
+    """SmartNoise keeps each value of a binned column, and the exact number of rows. Remove them."""
+    for transformer in synth._transformer.transformers:
+        if hasattr(transformer, "_fit_vals"):
+            transformer._fit_vals = []
+    synth.num_rows = None
+
+
+class AIM(PrivateColumnsMixin, BaseSynthesizer):
     """
     Differentially private synthesizer using the AIM algorithm.
 
@@ -52,6 +118,18 @@ class AIM(BaseSynthesizer):
 
     Only supports discrete / categorical data. Continuous columns are
     automatically discretized into bins before synthesis.
+
+    One ``fit()`` costs ``epsilon`` in total. This includes the range of each numeric column that
+    is not in ``domain``. ``preprocessor_eps`` is the part for the ranges. A DataFrame with such a
+    column needs it. A DataLoader uses 1/3 of ``epsilon`` if it is 0. A ``*_zscore`` column of a
+    DataLoader has the range -4 to 4, which costs nothing. A larger value becomes 4.
+
+    :param domain: public facts: ``{"age": (0, 120), "sex": ["f", "m"]}``. The guarantee does not cover
+        categories that come from the data.
+    :param n_bins: the bins of a numeric column of a DataLoader or of ``domain``.
+
+    The saved model has noisy results and no rows. A load does not train again (#134).
+    ``seed`` has no effect on the training, because a known seed would weaken the guarantee.
     """
 
     def __init__(
@@ -67,6 +145,7 @@ class AIM(BaseSynthesizer):
         preprocessor_eps: float = 0.0,
         n_bins: int = 15,
         prng=None,
+        domain=None,
         # Legacy compat (accepted, ignored)
         max_iters: int = 1000,
         structural_zeros=None,
@@ -90,7 +169,13 @@ class AIM(BaseSynthesizer):
             **kwargs,
         )
 
+        self._keep_public_data_info()
+        if not 0 <= preprocessor_eps < epsilon:
+            raise ValueError(f"preprocessor_eps is a part of epsilon ({epsilon}), got {preprocessor_eps}")
+
         # AIM parameters
+        self.domain = dict(domain or {})
+        self.missing_columns = None
         self.epsilon = epsilon
         self.delta = delta
         self.max_model_size = max_model_size
@@ -104,14 +189,13 @@ class AIM(BaseSynthesizer):
 
         # State
         self._aim_synth = None  # SmartNoise AIMSynthesizer instance
-        self.stored_data: Optional[pd.DataFrame] = None
         self._column_names = []
         self._dtypes: Dict[str, np.dtype] = {}
         # The sorted categories of each column that is not a number.
         self._categories: Dict[str, pd.Index] = {}
+        # The cells of each column that this class encodes. SmartNoise encodes the other columns.
+        self._domains: Dict[str, object] = {}
         self._last_sample = (None, None)  # the last tensor of generate(), and the same rows as a table
-        # Bin edges of each continuous column, so the output gives values, not bin numbers (#84).
-        self._bin_edges: Dict[str, list] = {}
         self.model = None  # kept for checkpoint compat
         self.model_loaded = False
 
@@ -123,44 +207,11 @@ class AIM(BaseSynthesizer):
         self.train(data, batch_size)
 
     def train(self, train_data, batch_size=32):
-        if not isinstance(train_data, pd.DataFrame):
-            # If DataLoader, delegate to base class which calls _train
-            super().train(train_data, batch_size)
-            return
-
+        if not isinstance(train_data, pd.DataFrame) and not hasattr(train_data, "dataset"):
+            raise ValueError("train_data must be either a pandas DataFrame or a torch DataLoader")
         self.start_threading()
         try:
-            st = time.time()
-            logger.info("Training AIM model (epsilon=%.2f)...", self.epsilon)
-
-            self.stored_data = train_data.copy()
-            self._remember_columns(train_data)
-
-            # Create SmartNoise AIM synthesizer
-            self._aim_synth = SNSynthesizer.create(
-                "aim",
-                epsilon=self.epsilon,
-                delta=self.delta,
-                max_model_size=self.max_model_size,
-                degree=self.degree,
-                num_marginals=self.num_marginals,
-                max_cells=self.max_cells,
-                rounds=self.rounds,
-                verbose=False,
-            )
-
-            # Fit on the DataFrame
-            # preprocessor_eps allocates part of the privacy budget for data
-            # preprocessing (discretization). 0.0 means no DP preprocessing.
-            self._aim_synth.fit(
-                train_data,
-                preprocessor_eps=self.preprocessor_eps,
-            )
-
-            self.model = self._aim_synth  # for checkpoint compat
-            self.model_loaded = True
-
-            logger.info("AIM training completed in %.2fs", time.time() - st)
+            self._train(train_data)
         finally:
             # Must run on failure too: start_threading() starts a non-daemon
             # timer that reschedules itself, so a skipped stop_threading()
@@ -168,42 +219,26 @@ class AIM(BaseSynthesizer):
             # BaseSynthesizer.train).
             self.stop_threading()
 
-    def _remember_columns(self, df):
-        self._column_names = list(df.columns)
-        self._dtypes = {col: df[col].dtype for col in df.columns}
-        self._categories = {col: pd.Categorical(df[col]).categories for col in df.columns
-                            if not pd.api.types.is_numeric_dtype(df[col])}
+    def _train(self, train_data):
+        st = time.time()
+        logger.info("Training AIM model (epsilon=%.2f)...", self.epsilon)
+        if isinstance(train_data, pd.DataFrame):
+            self._check_settings(train_data)
+            df, spent = train_data, 0.0
+            categorical = set(self._find_categorical_columns(df))
+            domains, codes = {}, {}
+            for col in self.domain:
+                domains[col], codes[col] = (self._encode_categories(df[col]) if col in categorical
+                                            else self._encode_number(df[col], self.domain[col]))
+        else:
+            df, categorical = self._table_from_loader(train_data)
+            self._check_settings(df)
+            domains, codes, spent = self._encode_loader_table(df, categorical)
 
-    def _train(self, train_dataloader):
-        """Handle DataLoader input by converting to DataFrame first."""
-        all_data = []
-        for batch in train_dataloader:
-            all_data.append(batch.detach().cpu().numpy())
-
-        data = np.concatenate(all_data, axis=0)
-        num_cols = data.shape[1]
-        columns = [f"col_{i}" for i in range(num_cols)]
-        df = pd.DataFrame(data, columns=columns)
-
-        # Discretize continuous columns for AIM. Keep the bin edges, so that
-        # _decode_bins can change the sampled bin numbers back to values (#84).
-        self._bin_edges = {}
-        for col in df.columns:
-            if not (df[col] == df[col].astype(int)).all():
-                binned, edges = pd.cut(
-                    df[col], bins=self.n_bins, labels=False, duplicates="drop", retbins=True
-                )
-                df[col] = binned.fillna(0).astype(int)
-                self._bin_edges[col] = [float(e) for e in edges]
-            else:
-                df[col] = df[col].astype(int)
-
-        self.stored_data = df.copy()
-        self._remember_columns(df)
-
-        self._aim_synth = SNSynthesizer.create(
+        encoded = df.assign(**codes) if codes else df
+        synth = SNSynthesizer.create(
             "aim",
-            epsilon=self.epsilon,
+            epsilon=self.epsilon - spent,
             delta=self.delta,
             max_model_size=self.max_model_size,
             degree=self.degree,
@@ -212,34 +247,102 @@ class AIM(BaseSynthesizer):
             rounds=self.rounds,
             verbose=False,
         )
-        self._aim_synth.fit(df, preprocessor_eps=self.preprocessor_eps)
-        self.model = self._aim_synth
+        with _fresh_random_state():
+            synth.fit(
+                encoded,
+                transformer={col: FixedCells(domain.size) for col, domain in domains.items()} or None,
+                preprocessor_eps=0.0 if spent else self.preprocessor_eps,
+            )
+        self._warn_about_uncovered_facts(synth, df, categorical, domains)
+        _forget_rows(synth)
+
+        self._column_names = list(df.columns)
+        self._domains = domains
+        self._dtypes, self._categories = {}, {}
+        for col, transformer in zip(df.columns, synth._transformer.transformers):
+            # SmartNoise gives random text for emails and other personal data. Keep none of the real values.
+            replaced = isinstance(transformer, AnonymizationTransformer) and not pd.api.types.is_numeric_dtype(df[col])
+            self._dtypes[col] = (np.dtype(object) if replaced else
+                                 public_dtype(df[col].dtype, domains[col]) if col in domains else df[col].dtype)
+            if not pd.api.types.is_numeric_dtype(df[col]):
+                self._categories[col] = (pd.Index([], dtype=object) if replaced else
+                                         domains[col].values if col in domains else pd.Categorical(df[col]).categories)
+        self._last_sample = (None, None)
+        self._aim_synth = self.model = synth  # model: for checkpoint compat
         self.model_loaded = True
+        logger.info("AIM training completed in %.2fs", time.time() - st)
+
+    def _table_from_loader(self, loader):
+        """The rows of a DataLoader as a table, and its categorical columns. data_info gives both, if it is set."""
+        rows = np.concatenate([batch.detach().cpu().numpy() for batch in loader], axis=0)
+        names, categorical = [], set()
+        for name, info in (self.data_info or {}).get("transform_info", {}).items():
+            width = info["end_idx"] - info["start_idx"]
+            own = list(info["transformed_dtypes"])
+            columns = own if len(own) == width else [f"{name}_{i}" for i in range(width)]
+            names += columns
+            if info["original_dtype"] in ("categorical", "binary"):
+                categorical.update(columns)
+        if names and len(names) != rows.shape[1]:
+            raise ValueError(f"The data has {rows.shape[1]} columns, but data_info describes {len(names)}.")
+        df = pd.DataFrame(rows, columns=names or [f"col_{i}" for i in range(rows.shape[1])])
+        whole = [col for col in df if not df[col].isna().any() and (df[col] % 1 == 0).all()]
+        if not names:
+            categorical = {col for col in whole if df[col].nunique() < MAX_LABELS}
+            self._warn("there is no data_info, so the type of each column comes from the data, and the "
+                       "privacy guarantee does not cover it.")
+        return df.astype({col: "int64" for col in whole if col in categorical}), categorical
+
+    def _encode_loader_table(self, df, categorical):
+        """The cells and codes of all columns, and the budget for the ranges."""
+        public = {col: ZSCORE_RANGE for col in df if str(col).endswith("_zscore")} | self.domain
+        unknown = [col for col in df if col not in categorical and col not in public]
+        spent = (self.preprocessor_eps or RANGE_SHARE * self.epsilon) if unknown else 0.0
+        domains, codes = {}, {}
+        for col in df:
+            domains[col], codes[col] = (self._encode_categories(df[col]) if col in categorical
+                                        else self._encode_number(df[col], public.get(col), spent / max(len(unknown), 1)))
+        return domains, codes, spent
+
+    def _encode_number(self, series, limits, epsilon=None):
+        values = pd.to_numeric(series).to_numpy(dtype=np.float64, na_value=np.nan)
+        if limits is not None:
+            low, high = map(float, limits)
+            if not (math.isfinite(low) and math.isfinite(high) and low <= high):
+                raise ValueError(f"domain of {series.name!r} must be (low, high), got {(low, high)}")
+        else:
+            low, high, found = private_range(values[~np.isnan(values)], epsilon, np.random.default_rng())
+            if not found:  # a noisy result, so the warning tells nothing private
+                self._warn(f"the noise hides the range of {series.name!r}, so the model uses {low:g} to {high:g}. "
+                           "Give the range in `domain`, use more rows, or use a larger epsilon.")
+        cells = NumberBins(low, high, pd.api.types.is_integer_dtype(series.dtype), bool(np.isnan(values).any()),
+                           self.n_bins)
+        return cells, cells.encode(values)
+
+    def _warn_about_uncovered_facts(self, synth, df, categorical, domains):
+        from_data = [col for col, transformer in zip(df.columns, synth._transformer.transformers)
+                     if col not in self.domain and (col in categorical if col in domains
+                                                    else isinstance(transformer, LabelTransformer))]
+        if from_data:
+            self._warn(f"the categories of {from_data} come from the data, and the privacy guarantee does "
+                       "not cover them. Give them in `domain` if they are secret.")
+        self._warn("which columns have missing values comes from the data, and the privacy guarantee does "
+                   "not cover it.")
 
     # ------------------------------------------------------------------
     # Generation
     # ------------------------------------------------------------------
 
-    def _decode_bins(self, samples_df: pd.DataFrame) -> pd.DataFrame:
-        """Change the bin numbers of each continuous column to values in that bin (#84).
-
-        Each value is uniform between the two edges of its bin. pd.cut widens the
-        lowest edge by 0.1% of the range, so clip to the real minimum and maximum.
-        """
-        if not self._bin_edges:
-            return samples_df
-        out = samples_df.copy()
-        for col, edges in self._bin_edges.items():
-            if col not in out.columns:
-                continue
-            edges = np.asarray(edges, dtype=float)
-            idx = np.clip(pd.to_numeric(out[col], errors="coerce").fillna(0).astype(int),
-                          0, len(edges) - 2).to_numpy()
-            lo, hi = edges[idx], edges[idx + 1]
-            values = lo + (hi - lo) * self.prng.uniform(0.0, 1.0, size=len(idx))
-            low_edge = edges[0] + (edges[-1] - edges[0]) * 0.001 / 1.001
-            out[col] = np.clip(values, low_edge, edges[-1])
-        return out
+    def _decode_cells(self, table):
+        """Change the codes of the columns that this class encoded back to values (#84)."""
+        for col, domain in self._domains.items():
+            codes = table[col].to_numpy(dtype=np.int64)
+            if isinstance(domain, Categories):
+                codes = np.where(codes == len(domain.values), -1, codes)
+                table[col] = pd.Series(pd.Categorical.from_codes(codes, domain.values)).astype(domain.values.dtype)
+            else:
+                table[col] = domain.decode(codes, self.prng)
+        return table
 
     def _sample_table(self, n):
         """n rows in the format of the training table: the same names, types and categories."""
@@ -250,13 +353,13 @@ class AIM(BaseSynthesizer):
         table = self._aim_synth.sample(int(n))
         if self._column_names and len(table.columns) == len(self._column_names):
             table.columns = self._column_names
-        return self._restore_types(self._decode_bins(table))
+        return self._restore_types(self._decode_cells(table))
 
     def _restore_types(self, table):
         for col, dtype in self._dtypes.items():
-            # A binned column was a number with decimals. A whole number or a boolean cannot be missing.
+            # A whole number or a boolean cannot be missing.
             whole = pd.api.types.is_integer_dtype(dtype) or pd.api.types.is_bool_dtype(dtype)
-            if col not in self._bin_edges and not (whole and table[col].isna().any()):
+            if not (whole and table[col].isna().any()):
                 table[col] = table[col].astype(dtype)
         return table
 
@@ -289,7 +392,8 @@ class AIM(BaseSynthesizer):
 
     def sample(self, n=None, return_dataframe=False):
         if n is None:
-            n = len(self.stored_data) if self.stored_data is not None else 100
+            # The noisy number of rows. The exact number is not a part of the model.
+            n = max(1, round(float(self._aim_synth.synthesizer.total))) if self._aim_synth is not None else 100
         table = self._sample_table(n)
         return table if return_dataframe else self._to_tensor(table)
 
@@ -300,21 +404,13 @@ class AIM(BaseSynthesizer):
     # Checkpointing
     # ------------------------------------------------------------------
 
+    # The settings, and the results of the training. No rows of the training table (#134).
+    _STATE = ("epsilon", "delta", "max_model_size", "degree", "num_marginals", "max_cells", "rounds",
+              "preprocessor_eps", "n_bins", "domain", "_column_names", "_dtypes", "_categories", "_domains",
+              "_aim_synth")
+
     def get_state(self):
-        return {
-            "stored_data": self.stored_data,
-            "column_names": self._column_names,
-            "dtypes": {k: str(v) for k, v in self._dtypes.items()},
-            "epsilon": self.epsilon,
-            "delta": self.delta,
-            "max_model_size": self.max_model_size,
-            "degree": self.degree,
-            "num_marginals": self.num_marginals,
-            "max_cells": self.max_cells,
-            "rounds": self.rounds,
-            "preprocessor_eps": self.preprocessor_eps,
-            "bin_edges": self._bin_edges,
-        }
+        return {name: getattr(self, name) for name in self._STATE}
 
     def load_state(self, checkpoint):
         from pathlib import Path
@@ -324,21 +420,16 @@ class AIM(BaseSynthesizer):
             if isinstance(checkpoint, (str, Path))
             else checkpoint
         )
-        self.stored_data = state.get("stored_data")
-        self._column_names = state.get("column_names", [])
-        self._dtypes = {
-            k: pd.api.types.pandas_dtype(v) for k, v in state.get("dtypes", {}).items()
-        }
-        self.epsilon = state.get("epsilon", self.epsilon)
-        self.delta = state.get("delta", self.delta)
-        self.max_model_size = state.get("max_model_size", self.max_model_size)
-        self.degree = state.get("degree", self.degree)
-        self._bin_edges = state.get("bin_edges", {})
-
-        # Re-train from stored data if available
-        if self.stored_data is not None:
-            self.train(self.stored_data)
-        self.model_loaded = True
+        if "stored_data" in state:
+            raise ValueError(
+                "This AIM checkpoint is from an old version. It contains the training table, so do not share "
+                "it. A load would train again and spend the privacy budget again. Train the model again, "
+                "save it, and delete the old file (#134).")
+        for name in self._STATE:
+            setattr(self, name, state[name])
+        self._last_sample = (None, None)
+        self.model = self._aim_synth
+        self.model_loaded = self._aim_synth is not None
 
     # ------------------------------------------------------------------
     # Legacy compat

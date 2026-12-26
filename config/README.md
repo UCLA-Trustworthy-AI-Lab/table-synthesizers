@@ -62,7 +62,7 @@ Each model has a configuration file named `default_{MODEL_NAME}.json` with the f
 
 ### default_AIM.json
 - **Adaptive and Iterative Mechanism**
-- No specific hyperparameters (uses sklearn defaults)
+- Uses the defaults of the class: `epsilon` 1, `delta` 1e-9. Read the limits of AIM in the main README.
 
 ## Synthcity-Based Models
 

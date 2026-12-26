@@ -40,7 +40,8 @@ CONFIGS = {
     "CART": {"max_depth": 10},
     "DPCART": {"max_depth": 10, "epsilon_per_tree": 1.0, "random_state": 0},
     "SMOTE": {"k_neighbors": 5, "random_state": 42, "target_column": "charges_zscore"},
-    "AIM": {"epsilon": 1.0, "delta": 1e-9},
+    # As for PATECTGAN: with epsilon 1 and 400 rows, 6% to 15% of a column was in empty bins (#134).
+    "AIM": {"epsilon": 10.0, "delta": 1e-9},
     "GaussianCopula": {},
     "TabPFGen": {"n_sgld_steps": 2},
     "TabPFNUnsupervised": {"n_permutations": 1},
