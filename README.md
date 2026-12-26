@@ -131,6 +131,7 @@ docker run --rm -v "$PWD/work":/work \
 - `metrics/train.jsonl` has one JSON row for each training step and each epoch: the losses, the learning rate, the gradient norm and the weight norm. CTGAN, TVAE, PATECTGAN, TabDDPM and AutoDiff write a row for each step. AutoDiff adds `phase` (`autoencoder` or `diffusion`).
 - TabSyn and TabDiff train in a subprocess, so they write one row for each epoch only. TabSyn adds `phase` (`vae` or `diffusion`). The rows keep the time of the subprocess, but they arrive when the subprocess ends. Thus `steps_per_s` in `metrics/system.jsonl` stays 0 for these 2 models. The other models write no training rows yet.
 - `metrics/system.jsonl` has one row at the start, one row every `STG_SYSTEM_METRICS_INTERVAL` seconds (default 10), and one row at the end: steps/s, samples/s, CPU, memory, disk and GPU memory. The run writes both files one time, at the end. If the training fails, the run still writes them, but it writes no manifest.
+- The log goes to stderr. Set `STG_LOG_LEVEL` (`DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`; default `INFO`) and `STG_LOG_FORMAT` (`text`, or `json` for one JSON object for each message). The log shows `***` for the values of secret environment variables and secret files.
 - If two flags are 1, or the image does not have the stage, the container stops with exit code 2.
 - Give extra pytest options in `PYTEST_ADDOPTS`, for example `-e PYTEST_ADDOPTS="-k ctgan"`.
 - A command after the image name runs instead of the modes, for example `docker run --rm <image> python -c "import stg"`.

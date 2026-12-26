@@ -3,7 +3,6 @@ import os
 import torch
 import hashlib
 import json
-import re
 import uuid
 from datetime import datetime, timezone
 import pandas as pd
@@ -14,7 +13,8 @@ import io
 # Use src/ next to this file when stg is not installed (the images install it).
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src'))
 
-from stg import storage
+from stg import log_setup, storage
+from stg.log_setup import SECRET_KEY
 from stg.run_metrics import Recorder, SystemMonitor
 from stg.tableSynthesizer import DEFAULT_MODELS, TableSynthesizer
 
@@ -28,8 +28,6 @@ class CustomTensorDataset(Dataset):
     def __getitem__(self, idx):
         return self.data_tensor[idx]
 
-# Secrets come only from the environment (stg.storage), never from the run config.
-SECRET_KEY = re.compile(r"(api[_-]?key|secret|password|token|access[_-]?key)", re.IGNORECASE)
 
 # Models that ONLY support DataFrame input (not DataLoader).
 # These models have their own internal encoding/preprocessing.
@@ -100,6 +98,7 @@ def main():
                '<output>/<model>/<run_id>/: synthetic_data.csv, config.json, metrics/train.jsonl, '
                'metrics/system.jsonl and manifest.json. Set STG_SYSTEM_METRICS_INTERVAL to the '
                'seconds between system samples (default 10). '
+               'Set STG_LOG_LEVEL (default INFO) and STG_LOG_FORMAT (text or json) for the log on stderr. '
                'Set STG_RUN_ID to name the run. Set STG_REQUIRE_OBJECT_STORAGE=1 to refuse local paths.')
     parser.add_argument('--profile', default='quick', choices=['quick', 'default', 'production'],
                        help='Configuration profile to use')
@@ -117,6 +116,7 @@ def main():
     parser.add_argument('--synthesizer-output-path', type=str, default=None,
                        help='Path or URI of the output root')
     args = parser.parse_args()
+    log_setup.setup()
 
     print("="*80)
     print("TABLE SYNTHESIZERS - Training with Management System")
@@ -144,6 +144,7 @@ def main():
     if not storage.exists(config_path):
         raise FileNotFoundError(f"Config file not found at {config_path}")
     config = json.loads(_read_input(config_path, "Config file", inputs, "config.json"))
+    # Secrets come only from the environment (stg.storage), never from the run config.
     secrets = sorted(k for k in config if SECRET_KEY.search(str(k)))
     if secrets:
         raise ValueError(f"The config file must not hold secrets: {secrets}. "

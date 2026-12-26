@@ -20,6 +20,8 @@ from .training import TrainingSettings, setting_alias
 
 from .data_loader import DataLoader as FileDataLoader
 
+logger = logging.getLogger(__name__)
+
 
 class SimpleTensorDataset(torch.utils.data.Dataset):
   """Pickle-safe dataset wrapper that returns tensor rows directly."""
@@ -362,41 +364,41 @@ class BaseSynthesizer:
                 self.device = torch.device("cuda")
                 gpu_name = torch.cuda.get_device_name(0)
                 gpu_memory = torch.cuda.get_device_properties(0).total_memory / 1024**3
-                logging.info(f"Using CUDA GPU: {gpu_name} ({gpu_memory:.1f} GB)")
+                logger.info(f"Using CUDA GPU: {gpu_name} ({gpu_memory:.1f} GB)")
             elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
                 self.device = torch.device("mps")
-                logging.info("Using Apple Silicon GPU (MPS)")
+                logger.info("Using Apple Silicon GPU (MPS)")
             else:
                 self.device = torch.device("cpu")
-                logging.info("Using CPU (GPU not available)")
+                logger.info("Using CPU (GPU not available)")
         elif isinstance(device, str):
             if device == 'cuda':
                 if not torch.cuda.is_available():
-                    logging.warning("CUDA requested but not available. Falling back to CPU.")
+                    logger.warning("CUDA requested but not available. Falling back to CPU.")
                     self.device = torch.device("cpu")
                 else:
                     self.device = torch.device("cuda")
                     gpu_name = torch.cuda.get_device_name(0)
                     gpu_memory = torch.cuda.get_device_properties(0).total_memory / 1024**3
-                    logging.info(f"Using CUDA GPU: {gpu_name} ({gpu_memory:.1f} GB)")
+                    logger.info(f"Using CUDA GPU: {gpu_name} ({gpu_memory:.1f} GB)")
             elif device == 'mps':
                 if not (hasattr(torch.backends, 'mps') and torch.backends.mps.is_available()):
-                    logging.warning("MPS requested but not available. Falling back to CPU.")
+                    logger.warning("MPS requested but not available. Falling back to CPU.")
                     self.device = torch.device("cpu")
                 else:
                     self.device = torch.device("mps")
-                    logging.info("Using Apple Silicon GPU (MPS)")
+                    logger.info("Using Apple Silicon GPU (MPS)")
             elif device == 'cpu':
                 self.device = torch.device("cpu")
-                logging.info("Using CPU")
+                logger.info("Using CPU")
             else:
-                logging.warning(f"Unknown device '{device}'. Using auto-detection.")
+                logger.warning(f"Unknown device '{device}'. Using auto-detection.")
                 self.set_device('auto')
                 return
         else:
             # torch.device object provided
             self.device = device
-            logging.info(f"Using device: {device}")
+            logger.info(f"Using device: {device}")
 
         # Set _device for backward compatibility
         self._device = self.device
@@ -433,7 +435,7 @@ class BaseSynthesizer:
             else:                       # Entry-level GPUs
                 batch_size = min(32, dataset_size // 10)
 
-            logging.info(f"Recommended batch size for {gpu_memory_gb:.1f}GB GPU: {batch_size}")
+            logger.info(f"Recommended batch size for {gpu_memory_gb:.1f}GB GPU: {batch_size}")
             return batch_size
         else:
             # CPU or MPS - use conservative batch size

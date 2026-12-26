@@ -265,3 +265,14 @@ def test_a_run_with_fewer_rows_than_n_fails_and_writes_no_manifest(run_inputs, m
     assert not (run / "manifest.json").exists()
     assert not (run / "synthetic_data.csv").exists()
     assert (run / "metrics" / "system.jsonl").exists()
+
+
+def test_the_log_goes_to_stderr_in_the_chosen_format(run_inputs):
+    tmp, config, data = run_inputs
+    result = _run(config, data, tmp / "out", STG_LOG_FORMAT="json", STG_LOG_LEVEL="INFO")
+    assert result.returncode == 0, result.stderr
+    records = [json.loads(line) for line in result.stderr.splitlines() if line.startswith('{"time"')]
+    assert any(r["logger"].startswith("stg.") and r["level"] == "INFO" for r in records)
+    bad = _run(config, data, tmp / "out2", STG_LOG_LEVEL="loud")
+    assert bad.returncode != 0 and "STG_LOG_LEVEL" in bad.stderr
+    assert not (tmp / "out2").exists()

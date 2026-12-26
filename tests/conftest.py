@@ -1,5 +1,8 @@
+import logging
 import sys
 import os
+
+import pytest
 
 # Add src to path so we can import stg package directly
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../src')))
@@ -18,6 +21,16 @@ sys.modules.setdefault("model_map", _model_map)
 _spec.loader.exec_module(_model_map)
 
 
+@pytest.fixture(autouse=True)
+def _restore_the_stg_logger():
+    """A test that runs main() or the service sets the log up. caplog must work in the next test."""
+    stg = logging.getLogger("stg")
+    level, handlers, propagate = stg.level, stg.handlers[:], stg.propagate
+    yield
+    stg.setLevel(level)
+    stg.handlers[:], stg.propagate = handlers, propagate
+
+
 def pytest_addoption(parser):
     parser.addoption(
         "--models", default=None,
@@ -29,7 +42,6 @@ def pytest_configure(config):
     value = config.getoption("--models")
     if value is None:
         return
-    import pytest
     try:
         config._selected_models = _model_map.parse_models(value)
     except ValueError as err:
