@@ -45,6 +45,7 @@ def test_model_for_nodeid(nodeid, expected):
         (["src/stg/CTGAN/ctgan.py", "tests/unit/test_aim.py"], "models", ["AIM", "CTGAN"]),
         (["tests/integration/test_patectgan_integration.py"], "models", ["PATECTGAN"]),
         (["src/stg/base.py"], "full", []),
+        (["src/stg/default_configs/default_CTGAN.json"], "full", []),
         (["src/stg/CTGAN/ctgan.py", "requirements.txt"], "full", []),
         (["docker/Dockerfile.gpu"], "full", []),
         (["setup.cfg"], "full", []),

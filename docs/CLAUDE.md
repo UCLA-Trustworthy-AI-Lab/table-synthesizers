@@ -286,7 +286,7 @@ if MYMODEL_AVAILABLE:
 
 ### Step 4: Add Configuration
 
-Create `config/default_MyModel.json`:
+Create `src/stg/default_configs/default_MyModel.json`:
 
 ```json
 {
@@ -333,7 +333,7 @@ The `ConfigManager` (`src/stg/config_manager.py`) loads JSON configs:
 from stg.config_manager import ConfigManager
 
 cm = ConfigManager(config_dir='config')
-config = cm.load_config('CTGAN')  # Loads config/default_CTGAN.json
+config = cm.load_config('CTGAN')  # Loads config/CTGAN.json
 ```
 
 ### Config File Format

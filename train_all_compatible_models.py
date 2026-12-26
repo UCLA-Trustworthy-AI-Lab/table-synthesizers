@@ -130,7 +130,11 @@ except ImportError:
     print("Warning: wandb not installed. Install with: pip install wandb")
 
 
-def load_model_configs(config_dir='./config'):
+# The default settings are package data, so a pip install has them too.
+DEFAULT_CONFIG_DIR = './src/stg/default_configs'
+
+
+def load_model_configs(config_dir=DEFAULT_CONFIG_DIR):
     """
     Load model configurations from JSON files.
 
@@ -218,7 +222,7 @@ def load_model_configs(config_dir='./config'):
 try:
     GPU_MODEL_CONFIGS, CPU_MODEL_CONFIGS = load_model_configs()
 except Exception as e:
-    print(f"Warning: Could not load default configs from ./config: {e}")
+    print(f"Warning: Could not load default configs from {DEFAULT_CONFIG_DIR}: {e}")
     print("Configs will need to be loaded from custom location via --config_dir")
     GPU_MODEL_CONFIGS, CPU_MODEL_CONFIGS = {}, {}
 
@@ -1068,8 +1072,8 @@ WandB Integration Examples (NEW):
     parser.add_argument(
         '--config_dir',
         type=str,
-        default='./config',
-        help='Directory containing model configuration JSON files (default: ./config)'
+        default=DEFAULT_CONFIG_DIR,
+        help=f'Directory containing model configuration JSON files (default: {DEFAULT_CONFIG_DIR})'
     )
     parser.add_argument(
         '--file_type',
@@ -1121,7 +1125,7 @@ WandB Integration Examples (NEW):
 
     # Load configs from custom directory if specified
     global GPU_MODEL_CONFIGS, CPU_MODEL_CONFIGS
-    if args.config_dir != './config':
+    if args.config_dir != DEFAULT_CONFIG_DIR:
         print(f"Loading model configs from custom directory: {args.config_dir}")
         try:
             GPU_MODEL_CONFIGS, CPU_MODEL_CONFIGS = load_model_configs(args.config_dir)
@@ -1131,7 +1135,7 @@ WandB Integration Examples (NEW):
             sys.exit(1)
     elif not GPU_MODEL_CONFIGS and not CPU_MODEL_CONFIGS:
         # Default configs failed to load at module level, try again
-        print("Loading model configs from default directory: ./config")
+        print(f"Loading model configs from default directory: {DEFAULT_CONFIG_DIR}")
         try:
             GPU_MODEL_CONFIGS, CPU_MODEL_CONFIGS = load_model_configs(args.config_dir)
             print(f"Loaded {len(GPU_MODEL_CONFIGS)} GPU models and {len(CPU_MODEL_CONFIGS)} CPU models")

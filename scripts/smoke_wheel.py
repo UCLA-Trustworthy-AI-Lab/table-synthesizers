@@ -10,9 +10,13 @@ import numpy as np
 import pandas as pd
 
 import stg
+from stg import service
 from stg.tableSynthesizer import TableSynthesizer
 
 assert "site-packages" in stg.__file__, f"not an installed package: {stg.__file__}"
+
+for name in service.MODELS:
+    assert (service.CONFIG_DIR / f"default_{name}.json").is_file(), f"the wheel has no default settings for {name}"
 
 rng = np.random.default_rng(0)
 df = pd.DataFrame({

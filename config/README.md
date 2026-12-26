@@ -1,10 +1,10 @@
 # Model Configuration Files
 
-This directory contains JSON configuration files for all compatible models in the table-synthesizers project.
+This is the guide to the default settings of the models. The JSON files are in `src/stg/default_configs/`, so a pip install has them too.
 
 ## File Structure
 
-Each model has a configuration file named `default_{MODEL_NAME}.json` with the following structure:
+Each model has a configuration file named `src/stg/default_configs/default_{MODEL_NAME}.json` with the following structure:
 
 ```json
 {
@@ -88,11 +88,11 @@ These models use the [synthcity](https://github.com/vanderschaarlab/synthcity) p
 ## Customizing Configurations
 
 ### Method 1: Edit Existing JSON Files
-Simply edit the JSON files in this directory to change default hyperparameters:
+Edit the JSON files in `src/stg/default_configs/` to change default hyperparameters:
 
 ```bash
 # Edit CTGAN config
-nano config/default_CTGAN.json
+nano src/stg/default_configs/default_CTGAN.json
 
 # Change epochs to 100 instead of 50
 ```
@@ -105,7 +105,7 @@ Create a new directory with modified configs:
 mkdir -p my_configs
 
 # Copy and modify configs
-cp config/default_CTGAN.json my_configs/
+cp src/stg/default_configs/default_CTGAN.json my_configs/
 nano my_configs/default_CTGAN.json
 
 # Use custom configs
@@ -164,7 +164,7 @@ Batch size optimized: 200 → 107
 
 To add a new model configuration:
 
-1. Create `config/default_YOUR_MODEL.json`:
+1. Create `src/stg/default_configs/default_YOUR_MODEL.json`:
 ```json
 {
     "model_type": "gpu",
@@ -192,7 +192,7 @@ If a config file is missing or invalid:
 
 Example warning:
 ```
-Warning: Config file not found: config/default_NEWMODEL.json, skipping NEWMODEL
+Warning: Config file not found: src/stg/default_configs/default_NEWMODEL.json, skipping NEWMODEL
 ```
 
 ## Config Validation
@@ -207,7 +207,7 @@ The loading function validates:
 
 1. **Backup before editing**: Always keep a copy of original configs
    ```bash
-   cp -r config config_backup
+   cp -r src/stg/default_configs config_backup
    ```
 
 2. **Test with minimal parameters**: Use `--epochs 1 --samples 10` to validate changes
@@ -223,7 +223,7 @@ The loading function validates:
 
 4. **Version control**: Commit config changes to git with descriptive messages
    ```bash
-   git add config/
+   git add src/stg/default_configs/
    git commit -m "Increase CTGAN epochs to 100 for better quality"
    ```
 
