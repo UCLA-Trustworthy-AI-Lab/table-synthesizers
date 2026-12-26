@@ -268,6 +268,20 @@ def test_one_missing_value_does_not_change_the_model_form(col):
         _fit(table=with_missing, domain=DOMAIN, missing_columns=[])
 
 
+@pytest.mark.parametrize("ordered", [False, True])
+def test_a_category_dtype_does_not_show_which_categories_are_in_the_data(ordered):
+    """The dtype holds the categories of the data. With a domain, the model must not keep them."""
+    table = pd.DataFrame({"c": pd.Categorical(["a", "b"] * 200, ordered=ordered)})
+    found = set()
+    for seed in range(10):  # the noise gives the unseen category a share in some of the runs
+        model = _fit(0.05, random_state=seed, table=table, domain={"c": ["a", "b", "never seen"]}, missing_columns=[])
+        assert [list(t.categories) for t in model._dtypes] == [["a", "b", "never seen"]]
+        out = model.sample(500, return_dataframe=True)["c"]
+        assert out.notna().all() and out.cat.ordered == ordered
+        found |= set(out)
+    assert found == {"a", "b", "never seen"}
+
+
 def test_a_value_outside_the_domain():
     table = _table()
     with pytest.raises(ValueError, match="text.*domain"):

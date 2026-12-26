@@ -27,6 +27,13 @@ def _warn(text):
     warnings.warn(f"DPCART: {text}", stacklevel=2)
 
 
+def _public_dtype(dtype, domain):
+    """The dtype without facts from the data: a category dtype holds the categories that occur in the data."""
+    if isinstance(dtype, pd.CategoricalDtype):
+        return pd.CategoricalDtype(domain.values, dtype.ordered)
+    return dtype
+
+
 class DPCARTSynthesizer(BaseSynthesizer):
     """
     Decision trees with differential privacy (epsilon-DP for one added or removed row).
@@ -147,7 +154,7 @@ class DPCARTSynthesizer(BaseSynthesizer):
         self.columns = columns
         self.categorical_cols = categorical
         self.numeric_cols = [c for c in columns if c not in categorical]
-        self._dtypes = [df[c].dtype for c in columns]
+        self._dtypes = [_public_dtype(df[c].dtype, domain) for c, domain in zip(columns, domains)]
         self._domains, self._trees, self._noisy_rows = domains, trees, int(noisy_rows)
         self.total_epsilon = len(columns) * self.epsilon_per_tree
 
