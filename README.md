@@ -624,8 +624,23 @@ synthesizer = TableSynthesizer('AIM', config={
 
 > **AIM needs numeric input.** Code categories as integers, and call `sample(n)` without `return_dataframe=True`. Text columns and DataFrame output fail now.
 
-> **Warning: do not use DPCART for data that needs privacy.** It accepts `epsilon_per_tree`, but it does not give differential privacy now.
-> The trees are fitted on the real data, and the output rows start as copies of real rows. See [#122](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/122).
+```python
+# Differential privacy with DPCART. The total epsilon is the number of columns * epsilon_per_tree.
+synth = TableSynthesizer('DPCART', config={
+    'epsilon_per_tree': 1.0,
+    'domain': {'age': (0, 120), 'smoker': ['no', 'yes']},  # public facts, not read from the data
+    'missing_columns': [],                                 # the columns that can have missing values
+})
+```
+
+> **Warning: read the limits of DPCART before you use it for data that needs privacy.**
+>
+> - `epsilon_per_tree` is the cost of **one column**. A table with 7 columns costs 7 times this value. `fit()` prints the total.
+> - Give `domain` for each categorical column, and give `missing_columns`. If not, DPCART reads these facts from the data, and the guarantee does not cover them.
+> - Do not set `random_state` or `seed`. A person who knows the seed can remove the noise.
+> - The guarantee starts at the table that `fit()` gets. Z-scores that you made from the raw data are not covered.
+> - No privacy expert has reviewed the mechanism.
+> - A model that you saved with an earlier version contains the training table. Delete the file and train again.
 
 > **Warning: do not use PATECTGAN for data that needs privacy.** It accepts `epsilon`, but it does not give differential privacy now.
 > The student network trains on the real data directly, and a saved checkpoint contains the training rows. See [#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114).

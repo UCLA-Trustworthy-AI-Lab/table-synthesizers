@@ -48,8 +48,8 @@ Each model has a configuration file named `default_{MODEL_NAME}.json` with the f
 - No specific hyperparameters (uses sklearn defaults)
 
 ### default_DPCART.json
-- **CART with random pruning** - no privacy guarantee now ([#122](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/122))
-- Hyperparameters: epsilon_per_tree, max_depth, random_state
+- **Decision trees with differential privacy** - the total epsilon is the number of columns * epsilon_per_tree
+- Hyperparameters: epsilon_per_tree, max_depth, domain, missing_columns, random_state (tests only: a seed removes the guarantee)
 
 ### default_SMOTE.json
 - **Oversampling Technique**

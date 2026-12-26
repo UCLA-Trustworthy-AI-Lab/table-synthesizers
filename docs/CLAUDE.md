@@ -101,7 +101,7 @@ src/stg/
 ├── LTM_VAE.py                 # Latent Table Model wrapper (single file)
 ├── SMOTE/                     # SMOTE oversampling
 ├── CART/                      # Decision tree synthesis
-├── DPCART/                    # CART + random pruning (no privacy guarantee, #122)
+├── DPCART/                    # Decision trees with differential privacy (epsilon_per_tree for each column)
 ├── AIM/                       # Adaptive Iterative Mechanism
 ├── BayesianNetwork/           # Bayesian network (synthcity wrapper)
 ├── ARF/                       # Adversarial Random Forest (synthcity wrapper)

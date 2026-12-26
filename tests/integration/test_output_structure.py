@@ -160,7 +160,8 @@ def test_tabddpm_keeps_the_numeric_spread(seed):
     _check_structure("TabDDPM", seed, {"steps": 1000, "num_timesteps": 1000, "seed": seed})
 
 
-@pytest.mark.parametrize("epsilon_per_tree", [0.1, 1.0, 10.0])
+# Not 0.1: with 400 rows, that much noise hides the data, as differential privacy must do (#122).
+@pytest.mark.parametrize("epsilon_per_tree", [1.0, 3.0, 10.0])
 @pytest.mark.parametrize("seed", [1, 2, 3])
 def test_dpcart_gives_samples_not_averages(seed, epsilon_per_tree):
     """A pruned tree gave the average of the column in each row, also for the class labels (#86)."""
