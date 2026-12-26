@@ -16,7 +16,7 @@ A comprehensive Python library for generating synthetic tabular data using 20 ma
 
 ## Installation
 
-Python 3.10, 3.11 or 3.12. Python 3.13 does not work yet, because the package needs `numpy<2`.
+Python 3.10, 3.11 or 3.12. Python 3.13 is not tested yet. The synthcity models need `numpy<2`; all other models also work with NumPy 2.
 
 The package is `table-synthesizers`, and you import it as `stg`.
 

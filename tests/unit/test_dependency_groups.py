@@ -194,3 +194,39 @@ def test_tabpfn_minimum_has_the_model_version_api(extra, name):
     assert floors and min(floors) >= Version(API_FLOORS[name]), (
         f"setup.cfg [{extra}] allows {req}, but the code needs {name}>={API_FLOORS[name]}"
     )
+
+
+def _numpy_specs(block):
+    from packaging.requirements import Requirement
+
+    lines = [line.split("#", 1)[0].strip() for line in block.splitlines()]
+    return [r.specifier for r in map(Requirement, filter(None, lines)) if _norm(r.name) == "numpy"]
+
+
+def test_only_synthcity_keeps_numpy_below_2():
+    """The core had numpy<2 for every model, but only synthcity needs it (#50)."""
+    cfg = _config()
+    (core,) = _numpy_specs(cfg["options"]["install_requires"])
+    assert core.contains("1.26.4") and core.contains("2.4.6")
+    for extra, block in cfg["options.extras_require"].items():
+        limited = any(not spec.contains("2.4.6") for spec in _numpy_specs(block))
+        assert limited == (extra == "synthcity"), f"[{extra}] numpy<2: {limited}"
+
+
+@pytest.mark.skipif(not (ROOT / "docker").is_dir(), reason="the images do not contain docker/")
+@pytest.mark.parametrize("image, major", [("base", "2"), ("gpu", "2"), ("synthcity", "1")])
+def test_image_has_the_numpy_that_its_models_support(image, major):
+    """CI must run NumPy 2, or nothing tests that the models work with it (#50)."""
+    pins = (ROOT / "docker" / "constraints" / f"{image}.txt").read_text()
+    assert re.search(r"^numpy==(\d+)\.", pins, re.M).group(1) == major
+
+
+@pytest.mark.skipif(not (ROOT / "docker").is_dir(), reason="the images do not contain docker/")
+def test_synthcity_image_limits_numpy_without_the_pins():
+    """refresh-pins.yaml builds without the package pins, so the Dockerfile itself must have the limit."""
+    text = re.sub(r"\\\n", " ", (ROOT / "docker" / "Dockerfile.synthcity").read_text())
+    installs = [line for line in re.split(r"\n|&&", text)
+                if "uv pip install" in line and ("requirements.txt" in line or "pgmpy" in line)
+                and not line.lstrip().startswith("#")]
+    assert len(installs) == 2
+    assert all('"numpy<2"' in line for line in installs)

@@ -17,3 +17,5 @@
 
 # Synthcity framework (includes all 4 plugin models)
 synthcity>=0.2.12
+# synthcity does not support NumPy 2.
+numpy>=1.26.4,<2.0.0
