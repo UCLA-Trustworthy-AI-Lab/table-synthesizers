@@ -78,12 +78,13 @@ def check_allowed(uri):
 
 # ---- credentials -----------------------------------------------------------
 
-def env_secret(name):
+def env_secret(name, env=None):
     """Read a secret from NAME, or from the file that NAME_FILE names."""
-    value = os.environ.get(name)
+    env = os.environ if env is None else env
+    value = env.get(name)
     if value:
         return value
-    path = os.environ.get(f"{name}_FILE")
+    path = env.get(f"{name}_FILE")
     if path:
         with open(path) as handle:
             return handle.read().strip()

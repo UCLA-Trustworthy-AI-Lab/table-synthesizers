@@ -276,3 +276,12 @@ def test_the_log_goes_to_stderr_in_the_chosen_format(run_inputs):
     bad = _run(config, data, tmp / "out2", STG_LOG_LEVEL="loud")
     assert bad.returncode != 0 and "STG_LOG_LEVEL" in bad.stderr
     assert not (tmp / "out2").exists()
+
+
+def test_wandb_without_the_package_or_the_key_stops_before_the_run(run_inputs):
+    tmp, config, data = run_inputs
+    env = {"STG_WANDB": "1", "WANDB_API_KEY": "", "WANDB_API_KEY_FILE": "", "WANDB_MODE": ""}
+    result = _run(config, data, tmp / "out", **env)
+    assert result.returncode != 0
+    assert "table-synthesizers[wandb]" in result.stderr or "WANDB_API_KEY" in result.stderr
+    assert not (tmp / "out").exists()
