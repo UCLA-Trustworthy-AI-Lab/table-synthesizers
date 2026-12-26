@@ -137,7 +137,9 @@ def main(args):
         train_data,
         batch_size = batch_size,
         shuffle = True,
-        num_workers = 4,
+        # stg: upstream has 4 workers. The data is in memory, so workers are slower, and spawn (macOS)
+        # cannot send the dataset to them (#124). The order of the rows does not change.
+        num_workers = 0,
     )
     d_numerical, categories = train_data.d_numerical, train_data.categories
     
