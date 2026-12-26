@@ -4,7 +4,7 @@ from collections import Counter
 from torch.utils.data import Dataset
 import pandas as pd
 
-__all__ = ['StandardScaler', 'LabelEncoder', 'FreqLabelEncoder', 'DataFrameParser', 'SingleDataset']
+__all__ = ['StandardScaler', 'LabelEncoder', 'FreqLabelEncoder', 'DataFrameParser']
 
 class StandardScaler(object):
     def __init__(self):
