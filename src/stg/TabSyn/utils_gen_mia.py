@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pandas as pd
 
-def create_dataset_with_metadata(np_array, dataset_name, task_type="binclass"):
+def create_dataset_with_metadata(np_array, dataset_name, task_type="binclass", base_dir=None):
     """
     Converts a NumPy array to a Pandas DataFrame, saves it to CSV, and generates
     a metadata JSON file as per the specified format.
@@ -12,6 +12,7 @@ def create_dataset_with_metadata(np_array, dataset_name, task_type="binclass"):
     - np_array (np.ndarray): The input NumPy array with data.
     - dataset_name (str): The name for the dataset and the directory.
     - task_type (str): Task type, "binclass" or "regression". Defaults to "binclass".
+    - base_dir (str): The folder to write into. Defaults to the TabSyn source folder.
     """
     # Step 1: Convert the NumPy array to a DataFrame
     df = pd.DataFrame(np_array)
@@ -43,7 +44,7 @@ def create_dataset_with_metadata(np_array, dataset_name, task_type="binclass"):
     cat_col_idx = [df_typed.columns.get_loc(col) for col in cat_cols if col != target_col] 
     
     # Step 3: Create the directory structure
-    base_dir = os.path.abspath(os.path.dirname(__file__))
+    base_dir = base_dir or os.path.abspath(os.path.dirname(__file__))
     data_dir = os.path.join(base_dir, "data", dataset_name)
     os.makedirs(data_dir, exist_ok=True)
     

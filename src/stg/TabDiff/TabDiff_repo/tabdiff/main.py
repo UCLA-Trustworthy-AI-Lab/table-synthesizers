@@ -72,7 +72,7 @@ def main(args):
         num_samples_to_generate = args.num_samples_to_generate
         ckpt_path = args.ckpt_path
         if ckpt_path is None:
-            ckpt_parent_path = f"{curr_dir}/ckpt/{dataname}/{exp_name}"
+            ckpt_parent_path = f"tabdiff/ckpt/{dataname}/{exp_name}"
             ckpt_path_arr = glob.glob(f"{ckpt_parent_path}/best_ema_model*")
             assert ckpt_path_arr, f"Cannot not infer ckpt_path from {ckpt_parent_path}, please make sure that you first train a model before testing!"
             ckpt_path = ckpt_path_arr[0]
@@ -85,10 +85,11 @@ def main(args):
     
     
     ## Creat model_save and result paths
+    ## stg: relative to the current folder, which is the folder of the run, and not to this file
     model_save_path, result_save_path = None, None
     if args.mode == 'train':
-        model_save_path = 'debug/ckpt' if args.debug else f'{curr_dir}/ckpt/{dataname}/{exp_name}'
-        result_save_path = model_save_path.replace('ckpt', 'result')  #i.e., f'{curr_dir}/results/{dataname}/{exp_name}'
+        model_save_path = 'debug/ckpt' if args.debug else f'tabdiff/ckpt/{dataname}/{exp_name}'
+        result_save_path = model_save_path.replace('ckpt', 'result')  #i.e., f'tabdiff/result/{dataname}/{exp_name}'
     elif args.mode == 'test':
         if args.report:
             result_save_path = f"eval/report_runs/{exp_name}/{dataname}"
@@ -173,7 +174,7 @@ def main(args):
         raw_config['unimodmlp_params']['dim_t'] = 128   #reduce the size of the mlp
         main_model_path = args.ckpt_path
         if main_model_path is None:
-            main_model_parent_path = f"{curr_dir}/ckpt/{dataname}/{exp_name.replace('_y_only', '')}"
+            main_model_parent_path = f"tabdiff/ckpt/{dataname}/{exp_name.replace('_y_only', '')}"
             main_model_path_arr = glob.glob(f"{main_model_parent_path}/best_ema_model*")
             assert main_model_path_arr, f"Cannot not infer the main model's ckpt_path from {main_model_parent_path}, please make sure that you first train a main model before training the y_only model!"
             main_model_path = main_model_path_arr[0]
@@ -204,7 +205,7 @@ def main(args):
     if args.impute:
         y_only_model_path = args.y_only_model_path
         if y_only_model_path is None:
-            y_only_model_parent_path = f"{curr_dir}/ckpt/{dataname}/{exp_name}_y_only"
+            y_only_model_parent_path = f"tabdiff/ckpt/{dataname}/{exp_name}_y_only"
             y_only_model_path_arr = glob.glob(f"{y_only_model_parent_path}/best_ema_model*")
             assert y_only_model_path_arr, f"Cannot not infer y_only model's ckpt_path from {y_only_model_parent_path}, please make sure that you first train a y_only model before testing imputation!"
             y_only_model_path = y_only_model_path_arr[0]

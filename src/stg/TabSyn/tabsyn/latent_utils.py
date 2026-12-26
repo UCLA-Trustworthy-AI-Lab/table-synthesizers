@@ -28,14 +28,13 @@ def get_input_train(args):
     dataname = args.dataname
 
     curr_dir = os.path.dirname(os.path.abspath(__file__))
-    # Align with dataset prepared by process_dataset (under TabSyn/data/<name>)
-    base_dir = os.path.abspath(os.path.join(curr_dir, '..'))
-    dataset_dir = os.path.join(base_dir, 'data', dataname)
+    # Relative to the current folder: TabSynSynthesizer runs this in the folder of the run
+    dataset_dir = os.path.join('data', dataname)
 
     with open(f'{dataset_dir}/info.json', 'r') as f:
         info = json.load(f)
 
-    ckpt_dir = f'{curr_dir}/ckpt/{dataname}/'
+    ckpt_dir = f'tabsyn/ckpt/{dataname}/'
     embedding_save_path = f'data/TabSyn/ckpt/{dataname}/train_z.npy'
     train_z = torch.tensor(np.load(embedding_save_path)).float()
 
@@ -52,9 +51,7 @@ def get_input_generate(args):
     dataname = args.dataname
 
     curr_dir = os.path.dirname(os.path.abspath(__file__))
-    base_dir = os.path.abspath(os.path.join(curr_dir, '..'))
-    dataset_dir = os.path.join(base_dir, 'data', dataname)
-    ckpt_dir = f'{curr_dir}/ckpt/{dataname}'
+    dataset_dir = os.path.join('data', dataname)
 
     with open(os.path.join(dataset_dir, 'info.json'), 'r') as f:
         info = json.load(f)
@@ -62,7 +59,7 @@ def get_input_generate(args):
     task_type = info['task_type']
 
 
-    ckpt_dir = f'{curr_dir}/ckpt/{dataname}'
+    ckpt_dir = f'tabsyn/ckpt/{dataname}'
 
     _, _, categories, d_numerical, num_inverse, cat_inverse = preprocess(dataset_dir, task_type = task_type, inverse = True)
 

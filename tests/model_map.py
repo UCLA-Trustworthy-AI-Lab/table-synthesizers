@@ -71,6 +71,7 @@ MODULE_MODEL = {
     "test_bayesian_network_integration": "BayesianNetwork",
     "test_great": "GREAT", "test_great_integration": "GREAT",
     "test_tabdiff": "TabDiff", "test_tabdiff_integration": "TabDiff",
+    "test_tabdiff_seed": "TabDiff", "test_tabdiff_spawn": "TabDiff",
     "test_tabpfgen": "TabPFGen", "test_tabpfgen_integration": "TabPFGen",
     "test_gaussian_copula": "GaussianCopula",
     "test_gaussian_copula_integration": "GaussianCopula",

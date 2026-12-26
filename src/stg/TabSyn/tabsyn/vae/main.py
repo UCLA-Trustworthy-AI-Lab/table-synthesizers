@@ -76,9 +76,8 @@ def compute_loss(X_num, X_cat, Recon_X_num, Recon_X_cat, mu_z, logvar_z):
 
 def main(args):
     dataname = args.dataname
-    # Use the TabSyn package base (two levels up) so it aligns with process_dataset outputs
-    base_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-    data_dir = os.path.join(base_dir, 'data', dataname)
+    # Relative to the current folder: TabSynSynthesizer runs this in the folder of the run
+    data_dir = os.path.join('data', dataname)
 
     max_beta = args.max_beta
     min_beta = args.min_beta

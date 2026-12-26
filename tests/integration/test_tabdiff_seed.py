@@ -21,7 +21,7 @@ def _run(**seed):
 
     def keep_checkpoint(args, description, **kwargs):
         if description == "sample":
-            state = torch.load(args[args.index("--ckpt_path") + 1], map_location="cpu")["denoise_fn"]
+            state = torch.load(model._in_run_dir(args[args.index("--ckpt_path") + 1]), map_location="cpu")["denoise_fn"]
             checkpoints.append(torch.cat([v.flatten().float() for v in state.values()]))
         return run_subprocess(args, description, **kwargs)
 
