@@ -49,7 +49,7 @@ Each model has a configuration file named `default_{MODEL_NAME}.json` with the f
 
 ### default_DPCART.json
 - **CART with random pruning** - no privacy guarantee now ([#122](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/122))
-- Hyperparameters: epsilon
+- Hyperparameters: epsilon_per_tree, max_depth, random_state
 
 ### default_SMOTE.json
 - **Oversampling Technique**

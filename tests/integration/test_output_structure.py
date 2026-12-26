@@ -35,7 +35,7 @@ CONFIGS = {
     "TVAE": {"epochs": 20, "batch_size": 100},
     "PATECTGAN": {"epochs": 100, "batch_size": 10, "teacher_iters": 1, "student_iters": 1},
     "CART": {"max_depth": 10},
-    "DPCART": {"max_depth": 10, "epsilon_per_tree": 1.0},
+    "DPCART": {"max_depth": 10, "epsilon_per_tree": 1.0, "random_state": 0},
     "SMOTE": {"k_neighbors": 5, "random_state": 42, "target_column": "charges_zscore"},
     "AIM": {"epsilon": 1.0, "delta": 1e-9},
     "GaussianCopula": {},
@@ -55,9 +55,7 @@ CONFIGS = {
 # Known structural bugs. strict=True: the bug shows every time, so a fix makes
 # the test pass and pytest reports it. strict=False: the bug depends on the
 # random sampling.
-KNOWN_BUGS = {
-    "DPCART": ("#86: gives averages, not samples", True),
-}
+KNOWN_BUGS = {}
 
 CONTINUOUS = ["age", "bmi", "children", "charges"]
 CATEGORICAL = ["sex", "smoker", "region"]
@@ -160,6 +158,13 @@ def test_autodiff_keeps_the_spread_and_the_classes(seed):
 def test_tabddpm_keeps_the_numeric_spread(seed):
     """A numeric target was 0 in each row, and the other numbers exploded (#80)."""
     _check_structure("TabDDPM", seed, {"steps": 1000, "num_timesteps": 1000, "seed": seed})
+
+
+@pytest.mark.parametrize("epsilon_per_tree", [0.1, 1.0, 10.0])
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_dpcart_gives_samples_not_averages(seed, epsilon_per_tree):
+    """A pruned tree gave the average of the column in each row, also for the class labels (#86)."""
+    _check_structure("DPCART", seed, {"max_depth": 10, "epsilon_per_tree": epsilon_per_tree, "random_state": seed})
 
 
 def _check_structure(model, seed, config=None):
