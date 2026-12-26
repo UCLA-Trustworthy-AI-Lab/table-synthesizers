@@ -35,7 +35,7 @@ CONFIGS = {
     "TVAE": {"epochs": 20, "batch_size": 100},
     "PATECTGAN": {"epochs": 100, "batch_size": 10, "teacher_iters": 1, "student_iters": 1},
     "CART": {"max_depth": 10},
-    "DPCART": {"max_depth": 10, "epsilon": 1.0},
+    "DPCART": {"max_depth": 10, "epsilon_per_tree": 1.0},
     "SMOTE": {"k_neighbors": 5, "random_state": 42, "target_column": "charges_zscore"},
     "AIM": {"epsilon": 1.0, "delta": 1e-9},
     "GaussianCopula": {},

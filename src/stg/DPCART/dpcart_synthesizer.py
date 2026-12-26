@@ -1,22 +1,41 @@
+import inspect
+from dataclasses import fields
+
 import numpy as np
 import pandas as pd
 import torch
 from typing import List, Dict, Optional
 
 from ..base import BaseSynthesizer
+from ..training import TrainingSettings
 from .dpcart import cart_synthesizer_dp_pruned
+
+# Keys that a caller can pass and DPCART does not use: the arguments of
+# BaseSynthesizer, the shared training settings, and the descriptive keys of
+# config/default_*.json and of a run config.
+_ACCEPTED = (
+    set(inspect.signature(BaseSynthesizer.__init__).parameters) - {"self", "kwargs"}
+    | {f.name for f in fields(TrainingSettings)}
+    | {"model_type", "description", "speedup", "quality", "backend", "N"}
+)
 
 
 class DPCARTSynthesizer(BaseSynthesizer):
     """
-    Differentially Private CART-based synthesizer for tabular data generation.
-    
-    This synthesizer uses DP-pruned Classification and Regression Trees to learn
-    conditional dependencies between columns while preserving privacy.
+    CART-based synthesizer with random pruning. It gives no privacy guarantee now (#122):
+    the trees are fitted on the real data, and the output rows start as copies of real rows.
+
+    epsilon_per_tree controls only how likely each branch is to be pruned.
     Only supports DataFrame input (not DataLoader).
     """
     
     def __init__(self, data_info=None, max_depth=None, epsilon_per_tree=1.0, random_state=None, **kwargs):
+        # BaseSynthesizer ignores unknown arguments. Here that would run with the
+        # default epsilon_per_tree when the caller asked for a different value.
+        unknown = sorted(set(kwargs) - _ACCEPTED)
+        if unknown:
+            raise TypeError(f"Unknown DPCART settings: {unknown}. "
+                            "The setting for each tree is epsilon_per_tree.")
         super().__init__(data_info=data_info, **kwargs)
         self.max_depth = max_depth
         self.epsilon_per_tree = epsilon_per_tree

@@ -245,7 +245,7 @@ def get_realistic_test_config(dataset_name, model_name):
         'PATECTGAN': {"epochs": 10, "batch_size": 128},
         'AIM': {"epsilon": 1.0, "delta": 1e-9, "max_iters": 100},
         'CART': {"max_depth": 10},
-        'DPCART': {"max_depth": 10, "epsilon": 1.0},
+        'DPCART': {"max_depth": 10, "epsilon_per_tree": 1.0},
         'BayesianNetwork': {"max_parents": 3},
         'GREAT': {"epochs": 5, "batch_size": 32},  # Reduced for testing
         'ARF': {"n_estimators": 10},  # Reduced for testing

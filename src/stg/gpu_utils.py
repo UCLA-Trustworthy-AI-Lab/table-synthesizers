@@ -217,7 +217,7 @@ def get_gpu_models_supported() -> Dict[str, Dict[str, any]]:
             'speedup': (15, 30),
             'recommended_batch_size': (100, 300),
             'memory_usage_gb': (3, 8),
-            'description': 'Automatic differential privacy'
+            'description': 'Autoencoder + diffusion model. No differential privacy'
         },
         'NFlow': {
             'gpu_support': True,
@@ -260,7 +260,7 @@ def get_gpu_models_supported() -> Dict[str, Dict[str, any]]:
             'speedup': (1, 1),
             'recommended_batch_size': None,
             'memory_usage_gb': None,
-            'description': 'Differential privacy tree'
+            'description': 'CART with random pruning (no privacy guarantee, #122)'
         },
         'SMOTE': {
             'gpu_support': False,

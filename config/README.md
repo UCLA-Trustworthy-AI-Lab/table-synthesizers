@@ -48,7 +48,7 @@ Each model has a configuration file named `default_{MODEL_NAME}.json` with the f
 - No specific hyperparameters (uses sklearn defaults)
 
 ### default_DPCART.json
-- **Differential Privacy Decision Tree**
+- **CART with random pruning** - no privacy guarantee now ([#122](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/122))
 - Hyperparameters: epsilon
 
 ### default_SMOTE.json

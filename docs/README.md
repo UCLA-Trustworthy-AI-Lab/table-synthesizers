@@ -165,10 +165,10 @@ synthetic = synth.sample(n=1000, return_dataframe=True)
 ```python
 # Differential privacy with AIM
 synth = TableSynthesizer('AIM', config={'epsilon': 1.0})
-
-# DP decision tree
-synth = TableSynthesizer('DPCART', config={'epsilon': 1.0})
 ```
+
+> **Warning: do not use DPCART for data that needs privacy.** It accepts `epsilon_per_tree`, but it does not give differential privacy now.
+> The trees are fitted on the real data, and the output rows start as copies of real rows. See [#122](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/122).
 
 > **Warning: do not use PATECTGAN for data that needs privacy.** It accepts `epsilon`, but it does not give differential privacy now.
 > The student network trains on the real data directly, and a saved checkpoint contains the training rows. See [#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114).
@@ -181,7 +181,7 @@ synth = TableSynthesizer('DPCART', config={'epsilon': 1.0})
 | General purpose | TVAE | Fast, good quality |
 | Large datasets | CTGAN | Handles scale well |
 | High quality | TabDDPM | Best generation quality |
-| Privacy required | AIM | Differential privacy. Do not use PATECTGAN ([#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114)) |
+| Privacy required | AIM | Differential privacy. Do not use DPCART ([#122](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/122)) or PATECTGAN ([#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114)) |
 | Imbalanced data | SMOTE | Designed for imbalance |
 | Interpretability | CART | Decision tree based |
 | Causal modeling | BayesianNetwork | Learns dependencies |
