@@ -63,6 +63,7 @@ MODULE_MODEL = {
     "test_tabddpm": "TabDDPM", "test_tabddpm_integration": "TabDDPM",
     "test_autodiff": "AutoDiff", "test_autodiff_integration": "AutoDiff",
     "test_tabsyn": "TabSyn", "test_tabsyn_integration": "TabSyn", "test_tabsyn_fixed": "TabSyn",
+    "test_tabsyn_seed": "TabSyn",
     "test_ltm_vae": "LTM_VAE",
     "test_arf": "ARF", "test_arf_integration": "ARF",
     "test_nflow": "NFlow", "test_nflow_integration": "NFlow",
