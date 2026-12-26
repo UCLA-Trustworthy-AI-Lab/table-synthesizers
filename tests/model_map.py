@@ -79,6 +79,7 @@ MODULE_MODEL = {
     "test_env_check": TOOLING,
     "test_model_map": TOOLING,
     "test_model_status": TOOLING,
+    "test_prune_images": TOOLING,
     "test_ruleset": TOOLING,
 }
 

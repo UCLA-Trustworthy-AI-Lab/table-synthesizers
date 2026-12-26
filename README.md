@@ -71,6 +71,9 @@ pip install -r requirements.txt -c docker/constraints/torch.txt -c docker/constr
 CI publishes three images to GHCR after each merge to main that changes the image inputs (Dockerfiles, requirements, pins, or source).
 Each image installs the exact versions in `docker/constraints/`, so a rebuild gives the same packages as the last tested build.
 
+GHCR keeps the 3 newest images of main and each release image (`v*`). `.github/workflows/prune-images.yaml` deletes the others after each publish.
+So a `sha-<commit>` tag stops working after some merges. To keep only the newest image of each type on your machine, run `scripts/prune_images.py --local`. It shows the old images. Add `--delete` to delete them.
+
 | Image | Dockerfile | Models |
 |-------|------------|--------|
 | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base` | `docker/Dockerfile.base` | CPU models (torch CPU) |
