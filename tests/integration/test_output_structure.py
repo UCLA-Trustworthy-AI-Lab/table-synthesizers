@@ -1,14 +1,16 @@
-"""Structural checks of synthetic output (#45).
+"""Structural checks of synthetic output, and a check that it is better than noise (#45).
 
 Each model trains on one small fixed table in the main.py input format
 (z-scores and whole-number class labels), as main.py gives it: a DataFrame
 for the models in DATAFRAME_MODELS, a DataLoader for the others. The test
-then checks the structure of the output, not its fidelity:
+then checks the output:
 
 - the shape is (N, number of columns), with no NaN
 - each categorical column has only real labels, and more than one class
 - each numeric column is not constant, is not only whole numbers, has a
   sane spread, and stays near the real range
+- the columns are nearer to the real columns than those of random noise. This
+  looks at each column alone, so it does not find a lost relation between columns
 
 A model that fails these checks gives wrong data, not only weak data. The
 fidelity thresholds of #45 are a decision for the lab and are not here.
@@ -30,9 +32,9 @@ N_ROWS, N_SAMPLES = 400, 200
 # Small settings, so that each model trains in seconds.
 CONFIGS = {
     "Identity": {},
-    # With fewer epochs, or with early stopping, the numeric spread is still too small.
-    "CTGAN": {"epochs": 100, "batch_size": 100, "patience": 100},
-    "TVAE": {"epochs": 20, "batch_size": 100},
+    # With fewer epochs, or with early stopping, CTGAN, TVAE and NFlow are not better than noise.
+    "CTGAN": {"epochs": 200, "batch_size": 100, "patience": 200},
+    "TVAE": {"epochs": 200, "batch_size": 100, "patience": 200},
     # 400 rows are few. With a smaller epsilon, the noise puts more than 5% of a column in empty bins (#114).
     "PATECTGAN": {"epochs": 100, "epsilon": 10.0,
                   "domain": {f"{c}_zscore": (-4, 4)
@@ -47,10 +49,10 @@ CONFIGS = {
     "TabPFNUnsupervised": {"n_permutations": 1},
     "TabDDPM": {"steps": 100, "num_timesteps": 100},
     "TabSyn": {"epochs": 100},  # with fewer epochs, the numeric spread is still too small
-    "TabDiff": {"epochs": 3},
+    "TabDiff": {"epochs": 30},
     "AutoDiff": {"n_epochs": 10, "diff_n_epochs": 10, "batch_size": 32},
     "ARF": {"n_estimators": 10},
-    "NFlow": {"epochs": 2, "batch_size": 64},
+    "NFlow": {"epochs": 20, "batch_size": 64},
     "BayesianNetwork": {"max_parents": 3},
     "LTM_VAE": {"epochs": 2},
     # Not here: GREAT (about 5 minutes for 1 epoch) and CLLM (needs the paid OpenAI API).
@@ -141,6 +143,52 @@ def _structure_problems(real, syn):
     return problems
 
 
+def _distance(real, syn):
+    """The mean distance of the columns: 0 is equal, 1 is no overlap.
+
+    Kolmogorov-Smirnov for a numeric column, total variation for a categorical one.
+    """
+    distances = []
+    for col in real.columns:
+        # Round: a model returns float32, so 0.1 is not equal to the 0.1 of the real table.
+        r, x = (np.sort(table[col].to_numpy(dtype=float).round(4)) for table in (real, syn))
+        values = np.union1d(r, x)
+        if col.endswith("_classLabels"):
+            distances.append(sum(abs((r == v).mean() - (x == v).mean()) for v in values) / 2)
+        else:
+            distances.append(np.abs(np.searchsorted(r, values, "right") / len(r)
+                                    - np.searchsorted(x, values, "right") / len(x)).max())
+    return float(np.mean(distances))
+
+
+def _noise(real, rng):
+    """A table with a valid structure and no information: each value of the real range is equally probable."""
+    return pd.DataFrame({
+        col: rng.choice(real[col].unique(), N_SAMPLES) if col.endswith("_classLabels")
+        else rng.uniform(real[col].min(), real[col].max(), N_SAMPLES) for col in real.columns})
+
+
+def _fidelity_problems(real, syn):
+    rng = np.random.default_rng(0)
+    limit = min(_distance(real, _noise(real, rng)) for _ in range(100))
+    distance = _distance(real, syn)
+    return [] if distance < limit else [f"not better than noise: distance {distance:.3f}, noise {limit:.3f} or more"]
+
+
+def test_noise_has_a_valid_structure_but_fails():
+    real, _ = _table()
+    noise = _noise(real, np.random.default_rng(1))
+    assert _structure_problems(real, noise) == []
+    assert _fidelity_problems(real, noise) != []
+
+
+def test_real_rows_are_better_than_noise():
+    real, _ = _table()
+    rows = real.sample(N_SAMPLES, replace=True, random_state=0).astype(np.float32)
+    assert _distance(real, real.astype(np.float32)) == 0
+    assert _fidelity_problems(real, rows) == []
+
+
 @pytest.mark.parametrize("model", list(_params()))
 def test_output_has_a_valid_structure(model):
     _check_structure(model, seed=0)
@@ -205,4 +253,4 @@ def _check_structure(model, seed, config=None):
         out = out.detach().cpu().numpy()
     syn = pd.DataFrame(np.asarray(out) if not isinstance(out, pd.DataFrame) else out.values,
                        columns=real.columns)
-    assert _structure_problems(real, syn) == []
+    assert (_structure_problems(real, syn) or _fidelity_problems(real, syn)) == []
