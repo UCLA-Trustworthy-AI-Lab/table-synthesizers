@@ -12,14 +12,25 @@ jobs:
         if: env.SLACK_WEBHOOK_URL != ''
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          # env, not inline: a person writes the title, and inline text becomes a part of the script.
+          ACTION: ${{ github.event.action }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          REPO: ${{ github.repository }}
+          TITLE: ${{ github.event.pull_request.title }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          LINK: ${{ github.event.pull_request.html_url }}
         run: |
-          ACTION="${{ github.event.action }}"
-          if [ "$ACTION" == "closed" ] && [ "${{ github.event.pull_request.merged }}" == "true" ]; then
+          if [ "$ACTION" = "closed" ] && [ "$MERGED" = "true" ]; then
             ACTION="merged"
-          elif [ "$ACTION" == "synchronize" ]; then
+          elif [ "$ACTION" = "synchronize" ]; then
             ACTION="updated with new commits"
           fi
-          
-          curl -X POST -H 'Content-type: application/json' \
-          --data "{\"text\":\"🚀 *PR ${ACTION}* in \\`${{ github.repository }}\\`\n*Title:* ${{ github.event.pull_request.title }}\n*Author:* ${{ github.event.pull_request.user.login }}\n*Link:* ${{ github.event.pull_request.html_url }}\"}" \
-          ${{ secrets.SLACK_WEBHOOK_URL }}
+          export ACTION
+          # json.dumps makes the JSON. Slack needs &, < and > as entities.
+          DATA=$(python3 - <<'PY'
+          import html, json, os
+          e = {k: html.escape(os.environ[k], quote=False) for k in ("ACTION", "REPO", "TITLE", "AUTHOR", "LINK")}
+          print(json.dumps({"text": "🚀 *PR {ACTION}* in `{REPO}`\n*Title:* {TITLE}\n*Author:* {AUTHOR}\n*Link:* {LINK}".format(**e)}))
+          PY
+          )
+          curl --fail -X POST -H 'Content-type: application/json' --data "$DATA" "$SLACK_WEBHOOK_URL"

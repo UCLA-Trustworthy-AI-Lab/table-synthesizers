@@ -82,6 +82,7 @@ MODULE_MODEL = {
     "test_model_status": TOOLING,
     "test_prune_images": TOOLING,
     "test_ruleset": TOOLING,
+    "test_workflow_injection": TOOLING,
 }
 
 # Changes to these paths affect every model, so CI tests everything.
@@ -133,7 +134,9 @@ def _model_for_file(path: str) -> Tuple[bool, Optional[str]]:
         return (False, TOOLING)              # tests/unit/test_ruleset.py checks rulesets
     if path.startswith(_FULL_PREFIXES):
         return (True, None)
-    return (False, None)                     # docs, other workflows
+    if path.startswith(".github/workflows/"):
+        return (False, TOOLING)              # tests/unit/test_workflow_injection.py checks them
+    return (False, None)                     # docs
 
 
 def select(changed_files: Iterable[str]) -> Tuple[str, List[str]]:
