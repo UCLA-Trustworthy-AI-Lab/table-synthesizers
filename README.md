@@ -84,6 +84,12 @@ echo "$GITHUB_TOKEN" | docker login ghcr.io -u <your-github-user> --password-std
 docker pull ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest
 ```
 
+| Tag | Image |
+|-----|-------|
+| `latest` | The last build of main. It changes with each publish. |
+| `sha-<commit>` | The build of one commit on main |
+| `v<version>` | The build of a GitHub release. No release exists yet. |
+
 Each container run does one task. Set one flag to 1 to run one test stage. With no flag, the container trains one model with `main.py`.
 
 | Image | Test flags |
@@ -726,6 +732,7 @@ Full documentation is available in the [docs/](https://github.com/UCLA-Trustwort
 1. Set `version` in `setup.cfg` and merge it to main.
 2. For a rehearsal, run the workflow by hand. It uploads to TestPyPI.
 3. Publish a GitHub release with the tag `v<version>`. The workflow uploads to PyPI. A version can never be uploaded twice.
+   `.github/workflows/publish-images.yaml` also publishes the three images with the same tag. It does not move `latest`.
 
 ## Citation
 

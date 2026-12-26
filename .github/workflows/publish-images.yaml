@@ -1,6 +1,7 @@
 name: "📦 Publish Images to GHCR"
 
-# Auto-publish on merge to main, or manually trigger a push
+# Auto-publish on merge to main, publish the version images of a GitHub release,
+# or manually trigger a push.
 on:
   push:
     branches: [main, master]
@@ -14,6 +15,10 @@ on:
       - 'setup.cfg'
       - 'config/**'
       - 'tests/**'
+  # Not a tag push: GitHub skips it if the tagged commit says [skip ci], as the
+  # commits of the model status bot do.
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
@@ -22,7 +27,8 @@ on:
         default: ''
 
 concurrency:
-  group: publish-images
+  # A release has its own group, because a new merge to main replaces a waiting run.
+  group: publish-images${{ github.event_name == 'release' && format('-{0}', github.ref_name) || '' }}
   cancel-in-progress: false   # Never cancel a publish mid-push
 
 env:
@@ -53,6 +59,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: The tag must match the version in setup.cfg
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          VERSION=$(python3 -c "import configparser; c = configparser.ConfigParser(); c.read('setup.cfg'); print(c['metadata']['version'])")
+          [ "$TAG" = "v$VERSION" ] || { echo "Tag $TAG does not match version $VERSION"; exit 1; }
+
       # Image names must be lowercase; the org name is not.
       - name: Image name
         id: image
@@ -75,7 +89,8 @@ jobs:
           images: ${{ steps.image.outputs.name }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
-            type=sha,format=short
+            type=sha,format=short,enable=${{ github.event_name != 'release' }}
+            type=raw,value=${{ github.event.release.tag_name }},enable=${{ github.event_name == 'release' }}
             type=raw,value=${{ inputs.tag }},enable=${{ inputs.tag != '' }}
 
       - name: Build and push image
@@ -88,7 +103,8 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.tier }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.tier }}
+          # Only a run on a branch writes the cache: no other run can read that of a tag.
+          cache-to: ${{ github.event_name != 'release' && format('type=gha,mode=max,scope={0}', matrix.tier) || '' }}
 
       - name: Image digest
         run: echo "Pushed ${{ steps.image.outputs.name }} → ${{ steps.build-and-push.outputs.digest }}"
