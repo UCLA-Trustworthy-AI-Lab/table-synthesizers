@@ -260,7 +260,7 @@ def get_gpu_models_supported() -> Dict[str, Dict[str, any]]:
             'speedup': (1, 1),
             'recommended_batch_size': None,
             'memory_usage_gb': None,
-            'description': 'CART with random pruning (no privacy guarantee, #122)'
+            'description': 'Decision trees with differential privacy (CPU-only)'
         },
         'SMOTE': {
             'gpu_support': False,

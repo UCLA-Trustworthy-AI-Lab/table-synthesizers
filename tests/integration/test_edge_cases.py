@@ -86,11 +86,11 @@ SEEDED_MODELS = [
 ]
 
 # Models that require at least 2 columns (need target + features)
-MULTI_COLUMN_ONLY = {"DPCART", "TabPFGen", "TabDDPM"}
+MULTI_COLUMN_ONLY = {"TabPFGen", "TabDDPM"}
 
 # Models that cannot handle NaN values natively
 # NFlow: synthcity's NFlow uses BayesianGaussianMixture for encoding which rejects NaN
-NO_NAN_SUPPORT = {"CART", "DPCART", "TVAE", "CTGAN", "PATECTGAN", "AutoDiff", "TabSyn", "NFlow",
+NO_NAN_SUPPORT = {"CART", "TVAE", "CTGAN", "PATECTGAN", "AutoDiff", "TabSyn", "NFlow",
                   "BayesianNetwork",  # synthcity's encoder (BayesianGaussianMixture) rejects NaN
                   "SMOTE"}  # rejects NaN in numeric columns (#96)
 

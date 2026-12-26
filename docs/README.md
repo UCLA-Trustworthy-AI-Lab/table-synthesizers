@@ -167,8 +167,23 @@ synthetic = synth.sample(n=1000, return_dataframe=True)
 synth = TableSynthesizer('AIM', config={'epsilon': 1.0})
 ```
 
-> **Warning: do not use DPCART for data that needs privacy.** It accepts `epsilon_per_tree`, but it does not give differential privacy now.
-> The trees are fitted on the real data, and the output rows start as copies of real rows. See [#122](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/122).
+```python
+# Differential privacy with DPCART. The total epsilon is the number of columns * epsilon_per_tree.
+synth = TableSynthesizer('DPCART', config={
+    'epsilon_per_tree': 1.0,
+    'domain': {'age': (0, 120), 'smoker': ['no', 'yes']},  # public facts, not read from the data
+    'missing_columns': [],                                 # the columns that can have missing values
+})
+```
+
+> **Warning: read the limits of DPCART before you use it for data that needs privacy.**
+>
+> - `epsilon_per_tree` is the cost of **one column**. A table with 7 columns costs 7 times this value. `fit()` prints the total.
+> - Give `domain` for each categorical column, and give `missing_columns`. If not, DPCART reads these facts from the data, and the guarantee does not cover them.
+> - Do not set `random_state` or `seed`. A person who knows the seed can remove the noise.
+> - The guarantee starts at the table that `fit()` gets. Z-scores that you made from the raw data are not covered.
+> - No privacy expert has reviewed the mechanism.
+> - A model that you saved with an earlier version contains the training table. Delete the file and train again.
 
 > **Warning: do not use PATECTGAN for data that needs privacy.** It accepts `epsilon`, but it does not give differential privacy now.
 > The student network trains on the real data directly, and a saved checkpoint contains the training rows. See [#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114).
@@ -181,7 +196,7 @@ synth = TableSynthesizer('AIM', config={'epsilon': 1.0})
 | General purpose | TVAE | Fast, good quality |
 | Large datasets | CTGAN | Handles scale well |
 | High quality | TabDDPM | Best generation quality |
-| Privacy required | AIM | Differential privacy. Do not use DPCART ([#122](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/122)) or PATECTGAN ([#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114)) |
+| Privacy required | AIM or DPCART | Differential privacy. Read the limits of DPCART above. Do not use PATECTGAN ([#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114)) |
 | Imbalanced data | SMOTE | Designed for imbalance |
 | Interpretability | CART | Decision tree based |
 | Causal modeling | BayesianNetwork | Learns dependencies |
