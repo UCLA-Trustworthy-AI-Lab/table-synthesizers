@@ -4,7 +4,7 @@
 
 CI tests only the models that a change touches. A change to shared code, and a weekly scheduled run, test every model. Each row shows the latest CI run that tested that model (the "Last tested" column).
 
-Latest run: commit `883cb69` on 2026-12-26, tested all models ([run 52020324074](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52020324074)).
+Latest run: commit `499bf26` on 2026-12-26, tested TabDDPM ([run 52024199244](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52024199244)).
 
 Each test cell shows the tests for that model in one CI stage: `pass N`, `FAIL F of N`, `skipped` (all tests skipped, usually because an optional dependency is missing), `mostly skipped` (no failures, but more tests skipped than passed), `N known bug(s)` (expected failures: tests marked xfail that name an open issue), `no tests`, `see synthcity image` (the model has its results in the Synthcity image column), `n/a` (the model does not use this image), or `not run` (the stage did not run). LTM_VAE has no code on main.
 
@@ -20,7 +20,7 @@ A `pass` cell shows that the tests of the model ran with no failure. Most tests 
 | CART | yes | base | pass 5 | pass 4 | pass 35, 2 skipped | pass 9 | n/a | base: success | [`883cb69`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52020324074) 2026-12-26 |
 | DPCART | yes | base | pass 53 | pass 4 | pass 37 | pass 57 | n/a | base: success | [`883cb69`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52020324074) 2026-12-26 |
 | AIM | yes | base, gpu | pass 35 | pass 1 | no tests | pass 40 | n/a | base: success, gpu: success | [`883cb69`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52020324074) 2026-12-26 |
-| TabDDPM | yes | gpu | pass 18 | pass 5 | pass 16, 2 skipped | pass 23 | n/a | gpu: success | [`883cb69`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52020324074) 2026-12-26 |
+| TabDDPM | yes | gpu | pass 19 | pass 5 | pass 16, 2 skipped | pass 24 | n/a | gpu: success | [`499bf26`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52024199244) 2026-12-26 |
 | AutoDiff | yes | gpu | pass 17 | pass 7 | pass 17, 1 skipped | pass 24 | n/a | gpu: success | [`883cb69`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52020324074) 2026-12-26 |
 | CTGAN | yes | base, gpu | pass 8 | pass 10, 1 known bug | pass 17, 1 skipped | pass 21, 1 known bug | n/a | base: success, gpu: success | [`883cb69`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52020324074) 2026-12-26 |
 | PATECTGAN | yes | base, gpu | pass 37 | pass 8 | pass 17, 1 skipped | pass 45 | n/a | base: success, gpu: success | [`883cb69`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52020324074) 2026-12-26 |
@@ -40,10 +40,10 @@ A `pass` cell shows that the tests of the model ran with no failure. Most tests 
 
 | CI stage | Image | Python | torch | As of |
 |---|---|---|---|---|
-| Unit | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.14.1+cpu | `883cb69` 2026-12-26 |
-| Integration | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.14.1+cpu | `883cb69` 2026-12-26 |
-| Edge cases | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.15 | 2.14.1+cu130 | `883cb69` 2026-12-26 |
-| GPU image (CPU) | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.15 | 2.14.1+cu130 | `883cb69` 2026-12-26 |
+| Unit | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.14.1+cpu | `499bf26` 2026-12-26 |
+| Integration | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.14.1+cpu | `499bf26` 2026-12-26 |
+| Edge cases | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.15 | 2.14.1+cu130 | `499bf26` 2026-12-26 |
+| GPU image (CPU) | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.15 | 2.14.1+cu130 | `499bf26` 2026-12-26 |
 | Synthcity image | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-synthcity:latest` | 3.11.15 | 2.14.1+cu130 | `883cb69` 2026-12-26 |
 
 ## GHCR deployment
