@@ -156,9 +156,10 @@ def test_patectgan_finds_the_ranges_with_a_larger_budget():
     _check_structure("PATECTGAN", 1, {"epochs": 100, "epsilon": 20.0, "seed": 1})
 
 
-def test_patectgan_keeps_the_numeric_spread_without_noise_on_the_votes():
+@pytest.mark.parametrize("seed", [1, 10])  # both failed on a CPU when the votes had all the weight
+def test_patectgan_keeps_the_numeric_spread_without_noise_on_the_votes(seed):
     """The votes then control the student. This is the other case where the columns collapsed (#114)."""
-    _check_structure("PATECTGAN", 1, {**CONFIGS["PATECTGAN"], "epsilon": 1e6, "epochs": 300, "seed": 1})
+    _check_structure("PATECTGAN", seed, {**CONFIGS["PATECTGAN"], "epsilon": 1e6, "epochs": 300, "seed": seed})
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])

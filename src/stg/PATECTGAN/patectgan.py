@@ -18,6 +18,7 @@ FREE_BATCH = 256           # rows in a step that costs no budget
 TEACHER_BATCH = 16
 KEPT_LABEL_BATCHES = 20
 MAX_TEACHERS = 1000
+MAX_TRUST = 0.75  # the part of the student loss that the votes can have
 # Settings of the earlier version. They have no meaning now, so a value other than the default is an error.
 REMOVED_SETTINGS = {
     "noise_multiplier": "the noise now follows from epsilon, delta and the number of labels",
@@ -240,7 +241,8 @@ class PATECTGAN(PrivateColumnsMixin, BaseSynthesizer):
             generator_step()
 
         # How much the student follows the votes. It depends only on the noise and the number of teachers.
-        trust = 1 / (1 + (sigma / count) ** 2)
+        # With votes only, each numeric column became too narrow. The noisy marginals cost nothing more.
+        trust = min(1 / (1 + (sigma / count) ** 2), MAX_TRUST)
         progress = TrainingProgress(self, optimizers={"lr_g": optimizer_g, "lr_s": optimizer_s})
         kept = []
         for i in range(1, steps + 1):
