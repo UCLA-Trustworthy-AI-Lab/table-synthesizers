@@ -1,5 +1,6 @@
-import pytest
+import gc
 import os
+import pytest
 import pandas as pd
 import numpy as np
 import torch
@@ -76,27 +77,22 @@ def test_sample_raises_after_cleanup(sample_data):
 
 
 @pytest.mark.skipif(not TABSYN_AVAILABLE, reason="TabSyn dependencies not installed")
-def test_cleanup_removes_tracked_dirs(tmp_path):
-    """cleanup() should remove directories and files it tracks."""
+def test_cleanup_removes_the_run_folder():
     model = TabSynSynthesizer(epochs=1)
-
-    # Simulate tracked artifacts by creating real temp dirs/files
-    fake_dir = tmp_path / "fake_ckpt"
-    fake_dir.mkdir()
-    (fake_dir / "model.pt").write_text("fake")
-
-    fake_file = tmp_path / "info.json"
-    fake_file.write_text("{}")
-
-    model._cleanup_dirs = [str(fake_dir)]
-    model._cleanup_files = [str(fake_file)]
-    model._cleaned_up = False
-
+    folder = model._new_run_dir()
     model.cleanup()
-
-    assert not fake_dir.exists()
-    assert not fake_file.exists()
+    assert not os.path.exists(folder)
     assert model._cleaned_up is True
+
+
+@pytest.mark.skipif(not TABSYN_AVAILABLE, reason="TabSyn dependencies not installed")
+def test_the_run_folder_goes_with_the_model():
+    model = TabSynSynthesizer(epochs=1)
+    folder = model._new_run_dir()
+    assert os.path.isdir(folder)
+    del model
+    gc.collect()
+    assert not os.path.exists(folder)
 
 
 # ------------------------------------------------------------------

@@ -293,14 +293,14 @@ def train_val_test_split(data_df, cat_columns, num_train = 0, num_test = 0, max_
     return train_df, test_df, 1234    
 
 
-def process_data(name):
+def process_data(name, base_dir=BASE_DIR):
 
     if name == 'news':
         preprocess_news()
     elif name == 'beijing':
         preprocess_beijing()
 
-    with open(os.path.join(INFO_PATH, f'{name}.json'), 'r') as f:
+    with open(os.path.join(base_dir, 'data', 'Info', f'{name}.json'), 'r') as f:
         info = json.load(f)
 
     data_path = info['data_path']
@@ -334,7 +334,7 @@ def process_data(name):
 
         with open(test_path, 'r') as f:
             lines = f.readlines()[1:]
-            test_save_path = os.path.join(BASE_DIR, 'data', name, 'test.data')
+            test_save_path = os.path.join(base_dir, 'data', name, 'test.data')
             if not os.path.exists(test_save_path):
                 with open(test_save_path, 'a') as f1:     
                     for line in lines:
@@ -410,7 +410,7 @@ def process_data(name):
     print("NP array created!")
 
  
-    save_dir = os.path.join(BASE_DIR, 'data', name)
+    save_dir = os.path.join(base_dir, 'data', name)
     np.save(os.path.join(save_dir, 'X_num_train.npy'), X_num_train)
     np.save(os.path.join(save_dir, 'X_cat_train.npy'), X_cat_train)
     np.save(os.path.join(save_dir, 'y_train.npy'), y_train)
@@ -426,7 +426,7 @@ def process_data(name):
     train_df.to_csv(os.path.join(save_dir, 'train.csv'), index = False)
     test_df.to_csv(os.path.join(save_dir, 'test.csv'), index = False)
 
-    synthetic_dir = os.path.join(BASE_DIR, 'synthetic', name)
+    synthetic_dir = os.path.join(base_dir, 'synthetic', name)
     if not os.path.exists(synthetic_dir):
         os.makedirs(synthetic_dir)
     

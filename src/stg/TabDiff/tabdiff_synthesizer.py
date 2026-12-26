@@ -15,10 +15,8 @@ import glob
 import json
 import logging
 import os
-import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import warnings
 from typing import Dict, List, Optional
@@ -28,6 +26,7 @@ import pandas as pd
 import torch
 
 from ..base import BaseSynthesizer
+from ..run_folder import RunFolderMixin
 from .tabdiff_ref_utils import get_column_name_mapping
 
 logger = logging.getLogger(__name__)
@@ -36,12 +35,12 @@ logger = logging.getLogger(__name__)
 _REPO_DIRNAME = "TabDiff_repo"
 
 
-class TabDiffSynthesizer(BaseSynthesizer):
+class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
     """
     Wrapper around the official TabDiff repository using subprocess calls.
 
     Training creates temporary files (preprocessed data, checkpoints, results)
-    inside the cloned TabDiff repo directory. Call ``cleanup()`` when done, or
+    in a temporary folder of its own. Call ``cleanup()`` when done, or
     use the instance as a context manager::
 
         with TabDiffSynthesizer(epochs=8000) as synth:
@@ -128,13 +127,7 @@ class TabDiffSynthesizer(BaseSynthesizer):
         self.trained = False
         self._bootstrap_sampling = False
 
-        # Cleanup lifecycle
-        self._cleanup_dirs: List[str] = []
-        self._cleanup_files: List[str] = []
-        self._cleaned_up = False
-        # Per-task TOML config path (set by _patch_toml_config). Each task writes
-        # its own TOML so multiple workers can run in parallel without racing on
-        # the shared upstream config file.
+        # The TOML config of this run (set by _patch_toml_config)
         self._task_config_path: Optional[str] = None
 
     # ------------------------------------------------------------------
@@ -166,7 +159,7 @@ class TabDiffSynthesizer(BaseSynthesizer):
     # ------------------------------------------------------------------
 
     def _prepare_data(self, df: pd.DataFrame):
-        """Convert DataFrame into the directory structure expected by TabDiff.
+        """Convert DataFrame into the directory structure expected by TabDiff, in the run folder.
 
         Creates:
           - data/{name}/{name}.csv
@@ -177,10 +170,9 @@ class TabDiffSynthesizer(BaseSynthesizer):
           - data/Info/{name}.json
           - synthetic/{name}/real.csv, test.csv
         """
-        repo_dir = self._get_repo_dir()
-        data_dir = os.path.join(repo_dir, "data", self.dataset_name)
-        info_dir = os.path.join(repo_dir, "data", "Info")
-        synth_dir = os.path.join(repo_dir, "synthetic", self.dataset_name)
+        data_dir = self._in_run_dir("data", self.dataset_name)
+        info_dir = self._in_run_dir("data", "Info")
+        synth_dir = self._in_run_dir("synthetic", self.dataset_name)
         os.makedirs(data_dir, exist_ok=True)
         os.makedirs(info_dir, exist_ok=True)
         os.makedirs(synth_dir, exist_ok=True)
@@ -352,10 +344,10 @@ class TabDiffSynthesizer(BaseSynthesizer):
                 "tabdiff_ckpt_epoch": int(m.group(1)) if m else None}
 
     def _patch_toml_config(self):
-        """Write a per-task TOML config so multiple workers can run in parallel.
+        """Write the TOML config of this run.
 
         Reads the canonical upstream TOML, applies our hyperparameter overrides,
-        and writes the result to a unique per-task path. The TabDiff subprocess
+        and writes the result to the run folder. The TabDiff subprocess
         is then invoked with --config_path pointing at this file.
         """
         try:
@@ -363,8 +355,8 @@ class TabDiffSynthesizer(BaseSynthesizer):
             import tomli_w
         except ImportError:
             logger.warning(
-                "tomli/tomli_w not installed; cannot create per-task TabDiff "
-                "config (parallelism will not be safe)"
+                "tomli/tomli_w not installed; TabDiff uses its own config file, "
+                "and not the epochs, batch size and learning rate of this model"
             )
             return
 
@@ -392,17 +384,9 @@ class TabDiffSynthesizer(BaseSynthesizer):
             config["diffusion_params"] = {}
         config["diffusion_params"]["num_timesteps"] = self.num_diffusion_steps
 
-        # Write to a per-task path so concurrent workers don't race
-        per_task_toml = os.path.join(
-            repo_dir, "tabdiff", "configs", f"tabdiff_configs_{self.dataset_name}.toml"
-        )
-        with open(per_task_toml, "wb") as f:
+        self._task_config_path = self._in_run_dir("tabdiff_configs.toml")
+        with open(self._task_config_path, "wb") as f:
             tomli_w.dump(config, f)
-
-        self._task_config_path = per_task_toml
-        # Track for cleanup
-        if per_task_toml not in self._cleanup_files:
-            self._cleanup_files.append(per_task_toml)
 
     # ------------------------------------------------------------------
     # Subprocess execution
@@ -413,13 +397,12 @@ class TabDiffSynthesizer(BaseSynthesizer):
         return str(int(self.random_state)) if self.random_state is not None else "0"
 
     def _run_subprocess(self, args: list, description: str, env=None):
-        """Run a subprocess in the TabDiff repo directory."""
-        repo_dir = self._get_repo_dir()
+        """Run a subprocess in the run folder. The TabDiff code uses paths relative to it."""
         logger.info("[TabDiff][%s] Running: %s", description, " ".join(args))
 
         result = subprocess.run(
             args,
-            cwd=repo_dir,
+            cwd=self._run_dir,
             capture_output=True,
             text=True,
             check=False,
@@ -486,30 +469,14 @@ class TabDiffSynthesizer(BaseSynthesizer):
 
         self._check_repo_available()
 
-        repo_dir = self._get_repo_dir()
-        repo_abs = os.path.abspath(repo_dir)
-
-        # Record cleanup paths. TabDiff's main.py uses curr_dir = TabDiff_repo/tabdiff,
-        # so checkpoints and results live under tabdiff/{ckpt,result}/. Keep the legacy
-        # repo_abs/{ckpt,result}/ entries as fallbacks so old runs are also cleaned up.
-        self._cleanup_dirs = [
-            os.path.join(repo_abs, "data", self.dataset_name),
-            os.path.join(repo_abs, "synthetic", self.dataset_name),
-            os.path.join(repo_abs, "ckpt", self.dataset_name),
-            os.path.join(repo_abs, "tabdiff", "ckpt", self.dataset_name),
-            os.path.join(repo_abs, "result", self.dataset_name),
-            os.path.join(repo_abs, "tabdiff", "result", self.dataset_name),
-        ]
-        self._cleanup_files = [
-            os.path.join(repo_abs, "data", "Info", f"{self.dataset_name}.json"),
-        ]
-        self._cleaned_up = False
+        repo_abs = self._get_repo_dir()
 
         _training_succeeded = False
         try:
             start = time.time()
 
             # Prepare data files
+            self._new_run_dir()
             logger.info("[TabDiff][train] Preparing dataset...")
             self._prepare_data(train_data)
 
@@ -572,12 +539,10 @@ class TabDiffSynthesizer(BaseSynthesizer):
             return synthetic_df
 
         self._check_repo_available()
-        repo_abs = os.path.abspath(self._get_repo_dir())
+        repo_abs = self._get_repo_dir()
 
         # Find the best checkpoint from training
-        ckpt_dir = os.path.join(repo_abs, "tabdiff", "ckpt", self.dataset_name, "learnable_schedule")
-        if not os.path.isdir(ckpt_dir):
-            ckpt_dir = os.path.join(repo_abs, "ckpt", self.dataset_name, "learnable_schedule")
+        ckpt_dir = self._in_run_dir("tabdiff", "ckpt", self.dataset_name, "learnable_schedule")
         ckpt_candidates = sorted(
             glob.glob(os.path.join(ckpt_dir, "best_ema_model_*.pt")),
             key=os.path.getmtime, reverse=True,
@@ -608,20 +573,16 @@ class TabDiffSynthesizer(BaseSynthesizer):
             # Save the samples only; upstream's metric suite and density plots
             # took about 40 s for each sample() call and their results are not used
             "--no_eval",
-            "--ckpt_path", ckpt_candidates[0],
+            # Relative: main.py replaces "ckpt" in this path, which can also be in the name of the run folder
+            "--ckpt_path", os.path.relpath(ckpt_candidates[0], self._run_dir),
             "--num_samples_to_generate", str(n_samples),
         ]
         if self._task_config_path:
             cmd.extend(["--config_path", self._task_config_path])
         self._run_subprocess(cmd, "sample")
 
-        # Find output CSV — glob for samples*.csv under result/.
-        # TabDiff main.py uses curr_dir = tabdiff/, so outputs land in
-        # tabdiff/result/{dataset}/. Fall back to legacy result/{dataset}/
-        # for older TabDiff layouts.
-        result_dir = os.path.join(repo_abs, "tabdiff", "result", self.dataset_name)
-        if not os.path.isdir(result_dir):
-            result_dir = os.path.join(repo_abs, "result", self.dataset_name)
+        # Find output CSV — glob for samples*.csv under tabdiff/result/{dataset}/.
+        result_dir = self._in_run_dir("tabdiff", "result", self.dataset_name)
         csv_candidates = sorted(
             glob.glob(os.path.join(result_dir, "**", "*.csv"), recursive=True),
             key=os.path.getmtime,
@@ -769,6 +730,7 @@ class TabDiffSynthesizer(BaseSynthesizer):
     def get_state(self):
         return {
             "dataset_name": self.dataset_name,
+            "run_dir": self._run_dir,
             "stored_data": self.stored_data,
             "original_dtypes": self.original_dtypes,
             "numeric_cols": self.numeric_cols,
@@ -801,70 +763,17 @@ class TabDiffSynthesizer(BaseSynthesizer):
             self.trained = True
             self.model_loaded = True
         elif self.stored_data is not None:
-            # Re-prepare data files so sampling subprocess can find them
+            # The state does not hold the weights. They are in the run folder of the trained
+            # model, which owns the folder, so this model must not delete it.
             try:
                 self._check_repo_available()
-                self._prepare_data(self.stored_data)
+                if state.get("run_dir") and os.path.isdir(state["run_dir"]):
+                    self._borrow_run_dir(state["run_dir"])
+                    self._categories_to_tokens(self.stored_data, self.categorical_cols)   # keeps the token map
+                else:
+                    self._new_run_dir()
+                    self._prepare_data(self.stored_data)
                 self.trained = True
                 self.model_loaded = True
             except RuntimeError:
                 logger.warning("Cannot restore full TabDiff state without repo")
-
-    # ------------------------------------------------------------------
-    # Cleanup lifecycle
-    # ------------------------------------------------------------------
-
-    def cleanup(self):
-        """Remove all temporary files created during training. Idempotent."""
-        if self._cleaned_up:
-            return
-
-        for d in self._cleanup_dirs:
-            if os.path.isdir(d):
-                shutil.rmtree(d, ignore_errors=True)
-
-        for f in self._cleanup_files:
-            try:
-                if os.path.isfile(f):
-                    os.remove(f)
-            except OSError:
-                pass
-
-        # Remove empty parent directories (never above TabDiff source root)
-        tabdiff_root = os.path.abspath(os.path.dirname(__file__))
-        _candidates = set()
-        for d in self._cleanup_dirs:
-            parent = os.path.dirname(d)
-            if parent:
-                _candidates.add(parent)
-        for f in self._cleanup_files:
-            parent = os.path.dirname(f)
-            if parent:
-                _candidates.add(parent)
-        for start in sorted(_candidates, key=lambda p: p.count(os.sep), reverse=True):
-            cur = start
-            while cur and cur != tabdiff_root:
-                try:
-                    if os.path.isdir(cur) and not os.listdir(cur):
-                        os.rmdir(cur)
-                    else:
-                        break
-                except OSError:
-                    break
-                cur = os.path.dirname(cur)
-
-        self._cleaned_up = True
-        self.trained = False
-
-    def __del__(self):
-        try:
-            self.cleanup()
-        except Exception:
-            pass
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        self.cleanup()
-        return False

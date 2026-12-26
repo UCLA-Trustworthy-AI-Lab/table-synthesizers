@@ -1,5 +1,5 @@
 """The seed of TabSyn must reach the training and the sampling, which run in subprocesses."""
-import os
+from pathlib import Path
 from functools import lru_cache
 
 import numpy as np
@@ -20,11 +20,9 @@ def _run(**seed):
     try:
         model.train(df)
         weights = []
-        for folder in model._cleanup_dirs:
-            path = os.path.join(folder, "model.pt")
-            if os.path.exists(path):
-                state = torch.load(path, map_location="cpu")
-                weights.append(torch.cat([v.flatten().float() for v in state.values()]))
+        for path in sorted(Path(model._run_dir).rglob("model.pt")):
+            state = torch.load(path, map_location="cpu")
+            weights.append(torch.cat([v.flatten().float() for v in state.values()]))
         assert len(weights) == 2  # the VAE and the diffusion model
         samples = [model.sample(20, return_dataframe=True) for _ in range(2)]
     finally:
