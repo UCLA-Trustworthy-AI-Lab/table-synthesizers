@@ -1,0 +1,37 @@
+name: Prune Images
+
+# Keep the 3 newest images of main and each release image on GHCR (#51).
+# A run by hand only shows what would go, unless you select "delete".
+on:
+  workflow_run:
+    workflows: ["📦 Publish Images to GHCR"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: 'Delete the old images. If not selected, only show them.'
+        type: boolean
+        default: false
+
+concurrency:
+  group: prune-images
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  prune:
+    name: Prune
+    # Not after a failed publish: the older images can still be necessary.
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prune
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DELETE: ${{ (github.event_name == 'workflow_run' || inputs.delete) && '--delete' || '' }}
+        run: python3 scripts/prune_images.py --keep 3 $DELETE
