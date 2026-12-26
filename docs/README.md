@@ -186,8 +186,12 @@ synth = TableSynthesizer('DPCART', config={
 > - No privacy expert has reviewed the mechanism.
 > - A model that you saved with an earlier version contains the training table. Delete the file and train again.
 
-> **Warning: do not use PATECTGAN for data that needs privacy.** It accepts `epsilon`, but it does not give differential privacy now.
-> The student network trains on the real data directly, and a saved checkpoint contains the training rows. See [#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114).
+> **Warning: read the limits of PATECTGAN before you use it.**
+>
+> - `epsilon` is the total cost of one `fit()`, with `delta`. The limits of DPCART about `domain`, `missing_columns`, the seed, z-scores and the missing expert review are also true for PATECTGAN.
+> - **Give `domain` for each numeric column.** On `insurance.csv` (1,338 rows, 7 columns) with `epsilon` 1 and no `domain`, the noise hid the range of each numeric column, and the numbers were not usable. `fit()` prints a warning if this occurs. With `domain`, or with `epsilon` 10, the model kept the distribution of each column.
+> - **The model almost loses the relations between the columns.** On the same table, the correlation of `smoker` and `charges` was -0.11 to 0.08 for `epsilon` 1 to 10. The real value is 0.79. With 10 times more rows, it was 0.10 to 0.27. If the relations are important, use AIM or DPCART.
+> - A checkpoint of an earlier version contains the training rows. Delete the file and train again.
 
 ### Model Selection Guide
 
@@ -197,7 +201,7 @@ synth = TableSynthesizer('DPCART', config={
 | General purpose | TVAE | Fast, good quality |
 | Large datasets | CTGAN | Handles scale well |
 | High quality | TabDDPM | Best generation quality |
-| Privacy required | AIM or DPCART | Differential privacy. Read the limits of DPCART above. Do not use PATECTGAN ([#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114)) |
+| Privacy required | AIM or DPCART | Differential privacy. Read the limits of DPCART above. PATECTGAN almost loses the relations between columns |
 | Imbalanced data | SMOTE | Designed for imbalance |
 | Interpretability | CART | Decision tree based |
 | Causal modeling | BayesianNetwork | Learns dependencies |

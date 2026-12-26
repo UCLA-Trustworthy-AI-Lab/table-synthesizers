@@ -1,40 +1,13 @@
-import inspect
-import math
-import warnings
-from dataclasses import fields
-
 import numpy as np
 import pandas as pd
 import torch
 
 from ..base import BaseSynthesizer
-from ..training import TrainingSettings
-from .dpcart import Bins, Categories, fit_tree, private_range, sample_tree, tree_depth
-
-# Keys that a caller can pass and DPCART does not use: the arguments of
-# BaseSynthesizer, the shared training settings, and the descriptive keys of
-# config/default_*.json and of a run config.
-_ACCEPTED = (
-    set(inspect.signature(BaseSynthesizer.__init__).parameters) - {"self", "kwargs"}
-    | {f.name for f in fields(TrainingSettings)}
-    | {"model_type", "description", "speedup", "quality", "backend", "N"}
-)
+from ..private_table import SHARED_SETTINGS, PrivateColumnsMixin, public_dtype
+from .dpcart import Categories, fit_tree, sample_tree, tree_depth
 
 
-def _warn(text):
-    """Warn and also print: some modules of stg turn all warnings off."""
-    print(f"DPCART warning: {text}")
-    warnings.warn(f"DPCART: {text}", stacklevel=2)
-
-
-def _public_dtype(dtype, domain):
-    """The dtype without facts from the data: a category dtype holds the categories that occur in the data."""
-    if isinstance(dtype, pd.CategoricalDtype):
-        return pd.CategoricalDtype(domain.values, dtype.ordered)
-    return dtype
-
-
-class DPCARTSynthesizer(BaseSynthesizer):
+class DPCARTSynthesizer(PrivateColumnsMixin, BaseSynthesizer):
     """
     Decision trees with differential privacy (epsilon-DP for one added or removed row).
 
@@ -68,20 +41,14 @@ class DPCARTSynthesizer(BaseSynthesizer):
                  missing_columns=None, **kwargs):
         # BaseSynthesizer ignores unknown arguments. Here that would run with the
         # default epsilon_per_tree when the caller asked for a different value.
-        unknown = sorted(set(kwargs) - _ACCEPTED)
+        unknown = sorted(set(kwargs) - SHARED_SETTINGS)
         if unknown:
             raise TypeError(f"Unknown DPCART settings: {unknown}. "
                             "The setting for each tree is epsilon_per_tree.")
-        if not (math.isfinite(epsilon_per_tree) and epsilon_per_tree > 0):
-            raise ValueError(f"epsilon_per_tree must be a positive number, got {epsilon_per_tree}")
         super().__init__(data_info=data_info, **kwargs)
-        if self.data_info:
-            # Keep only the column types. data_info also has the exact share of each class.
-            self.data_info = {"transform_info": {
-                name: {"transformed_dtypes": dict(info.get("transformed_dtypes", {}))}
-                for name, info in self.data_info.get("transform_info", {}).items()}}
+        self._keep_public_data_info()
         self.max_depth = max_depth
-        self.epsilon_per_tree = float(epsilon_per_tree)
+        self.epsilon_per_tree = self._check_epsilon("epsilon_per_tree", epsilon_per_tree)
         self.random_state = random_state if random_state is not None else self._seed
         self.domain = dict(domain or {})
         self.missing_columns = None if missing_columns is None else list(missing_columns)
@@ -98,40 +65,21 @@ class DPCARTSynthesizer(BaseSynthesizer):
         """Fit one private tree for each column. Only the noisy results stay in the model."""
         if not isinstance(train_data, pd.DataFrame):
             raise ValueError("DPCARTSynthesizer only supports DataFrame input, not DataLoader")
-        for setting, names in (("domain", self.domain), ("missing_columns", self.missing_columns or [])):
-            unknown = sorted(set(names) - set(train_data.columns), key=str)
-            if unknown:
-                raise ValueError(f"{setting} names columns that are not in the data: {unknown}")
+        self._check_settings(train_data)
 
         self.start_threading()
         try:
             self._fit_trees(train_data)
         finally:
             self.stop_threading()
-        budget = f"{self.total_epsilon:g} ({len(self.columns)} columns * {self.epsilon_per_tree:g})"
-        if self.random_state is None:
-            print(f"DPCART: total privacy budget epsilon = {budget}")
-        else:
-            print(f"DPCART: noise level epsilon = {budget}, but NO privacy guarantee")
-            _warn("random_state or seed is set. A person who knows it can remove the noise, and the "
-                          "saved model contains it. Use a seed only for tests.")
+        self._report_budget(f"epsilon = {self.total_epsilon:g} "
+                            f"({len(self.columns)} columns * {self.epsilon_per_tree:g})")
 
     def _fit_trees(self, df):
         # Fresh entropy without a seed: a known state would make the noise removable.
         rng = np.random.default_rng(self.random_state)
         columns = list(df.columns)
-        declared = set(self._find_categorical_columns(df))
-        # A boolean column has the public values False and True.
-        categorical = [c for c in columns if c in declared or pd.api.types.is_bool_dtype(df[c].dtype)]
-        from_data = [c for c in categorical if c not in self.domain
-                     and not pd.api.types.is_bool_dtype(df[c].dtype)]
-        if from_data:
-            _warn(f"the categories of {from_data} come from the data, and the privacy "
-                          "guarantee does not cover them. Give them in `domain` if they are secret.")
-
-        if self.missing_columns is None:
-            _warn("which columns have missing values comes from the data, and the privacy "
-                          "guarantee does not cover it. Give the list in `missing_columns`.")
+        categorical = self._private_categorical_columns(df)
 
         domains, codes, trees, noisy_rows = [], [], [], None
         for j, col in enumerate(columns):
@@ -154,50 +102,9 @@ class DPCARTSynthesizer(BaseSynthesizer):
         self.columns = columns
         self.categorical_cols = categorical
         self.numeric_cols = [c for c in columns if c not in categorical]
-        self._dtypes = [_public_dtype(df[c].dtype, domain) for c, domain in zip(columns, domains)]
+        self._dtypes = [public_dtype(df[c].dtype, domain) for c, domain in zip(columns, domains)]
         self._domains, self._trees, self._noisy_rows = domains, trees, int(noisy_rows)
         self.total_epsilon = len(columns) * self.epsilon_per_tree
-
-    def _encode_categories(self, series):
-        if series.name in self.domain:
-            values = pd.Index(list(self.domain[series.name]))
-        elif pd.api.types.is_bool_dtype(series.dtype):
-            values = pd.Index([False, True])
-        else:
-            values = pd.Categorical(series).categories
-        codes = values.get_indexer(series)
-        missing = series.isna().to_numpy()
-        if ((codes < 0) & ~missing).any():
-            raise ValueError(f"Column {series.name!r} has values that are not in its domain")
-        domain = Categories(values, self._can_be_missing(series.name, missing))
-        return domain, np.where(missing, len(values), codes).astype(np.int64)
-
-    def _can_be_missing(self, name, missing) -> bool:
-        if self.missing_columns is None:
-            return bool(missing.any())
-        if missing.any() and name not in self.missing_columns:
-            raise ValueError(f"Column {name!r} has missing values, but it is not in missing_columns")
-        return name in self.missing_columns
-
-    def _encode_numbers(self, series, epsilon, rng):
-        """The bins of a numeric column, its codes, and the budget that is left for its tree."""
-        values = pd.to_numeric(series).to_numpy(dtype=np.float64, na_value=np.nan)
-        integer = pd.api.types.is_integer_dtype(series.dtype)
-        if series.name in self.domain:
-            low, high = map(float, self.domain[series.name])
-            if not (math.isfinite(low) and math.isfinite(high) and low <= high):
-                raise ValueError(f"domain of {series.name!r} must be (low, high), got {(low, high)}")
-        else:
-            low, high, found = private_range(values[~np.isnan(values)], epsilon / 3, rng)
-            epsilon *= 2 / 3
-            if not found:  # a noisy result, so the warning tells nothing private
-                _warn(f"the noise hides the range of {series.name!r}, so its values can be "
-                              "far too large or too small. Give the range in `domain`, use more rows, or "
-                              "use a larger epsilon_per_tree.")
-            if integer:
-                low, high = math.ceil(low), max(math.ceil(low), math.ceil(high) - 1)  # high is not in the range
-        domain = Bins(low, high, integer, self._can_be_missing(series.name, np.isnan(values)))
-        return domain, domain.encode(values), epsilon
 
     def _train(self, train_data):
         """Not used - we override train() directly."""

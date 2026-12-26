@@ -1,13 +1,12 @@
 {
     "model_type": "gpu",
-    "epochs": 50,
-    "batch_size": 100,
-    "pac": 1,
-    "sample_per_teacher": 1000,
-    "epsilon": 1.0,
+    "epochs": 300,
+    "batch_size": 64,
+    "sample_per_teacher": 25,
+    "epsilon": 3.0,
     "delta": 1e-5,
     "embedding_dim": 128,
-    "description": "GAN with teacher networks (PATE). No privacy guarantee, see issue #114",
+    "description": "GAN with differential privacy (PATE). Give domain for numeric columns. It almost loses the relations between columns",
     "speedup": "10-25x",
-    "quality": "Good"
+    "quality": "Low"
 }

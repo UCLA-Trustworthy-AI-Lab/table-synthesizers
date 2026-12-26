@@ -14,11 +14,18 @@ from stg.tableSynthesizer import TableSynthesizer
 
 CONFIGS = {
     "CTGAN": {"epochs": 2, "batch_size": 50, "verbose": False},
-    "PATECTGAN": {"epochs": 2, "batch_size": 50, "teacher_iters": 1, "student_iters": 1, "verbose": False},
+    "PATECTGAN": {"epochs": 2, "batch_size": 50, "warm_start_steps": 50, "verbose": False},
     "TVAE": {"epochs": 2, "batch_size": 50},
 }
 MODELS = list(CONFIGS)
 LABELS = [3, 7, 20]
+
+
+def _config(model, df):
+    """PATECTGAN cannot show the exact limits of the data (#114), so these tests give them as public facts."""
+    if model != "PATECTGAN":
+        return CONFIGS[model]
+    return {**CONFIGS[model], "domain": {c: (df[c].min(), df[c].max()) for c in ("x", "constant") if c in df}}
 
 
 @pytest.fixture(autouse=True)
@@ -58,7 +65,7 @@ def _check(out, df):
 @pytest.mark.parametrize("model", MODELS)
 def test_output_has_the_format_of_the_input(model):
     df, info = _table()
-    synthesizer = TableSynthesizer(model, CONFIGS[model], info)
+    synthesizer = TableSynthesizer(model, _config(model, df), info)
     synthesizer.fit(_loader(df))
     _check(synthesizer.sample(200), df)
 
@@ -66,10 +73,10 @@ def test_output_has_the_format_of_the_input(model):
 @pytest.mark.parametrize("model", MODELS)
 def test_a_loaded_model_gives_the_same_format(model, tmp_path):
     df, info = _table()
-    trained = TableSynthesizer(model, CONFIGS[model], info)
+    trained = TableSynthesizer(model, _config(model, df), info)
     trained.fit(_loader(df))
     torch.save(trained.get_checkpoint(), tmp_path / "model.pt")
-    loaded = TableSynthesizer(model, CONFIGS[model], info)
+    loaded = TableSynthesizer(model, _config(model, df), info)
     loaded.load_checkpoint(tmp_path / "model.pt")
     _check(loaded.sample(200), df)
 
@@ -77,7 +84,7 @@ def test_a_loaded_model_gives_the_same_format(model, tmp_path):
 @pytest.mark.parametrize("model", MODELS)
 def test_a_second_fit_works(model):
     df, info = _table()
-    synthesizer = TableSynthesizer(model, CONFIGS[model], info)
+    synthesizer = TableSynthesizer(model, _config(model, df), info)
     synthesizer.fit(_loader(df))
     synthesizer.fit(_loader(df))
     _check(synthesizer.sample(200), df)
@@ -86,7 +93,7 @@ def test_a_second_fit_works(model):
 @pytest.mark.parametrize("model", MODELS)
 def test_dataframe_output_stays_in_the_real_range(model):
     df = pd.DataFrame({"x": np.linspace(100, 200, 300), "c": np.random.choice(["a", "b"], 300)})
-    synthesizer = TableSynthesizer(model, CONFIGS[model])
+    synthesizer = TableSynthesizer(model, _config(model, df))
     synthesizer.fit(df)
     out = synthesizer.sample(200, return_dataframe=True)
     assert out["x"].between(100 - 1e-3, 200 + 1e-3).all()
@@ -98,7 +105,7 @@ def test_a_missing_number_gives_a_clear_error(model):
     df, info = _table()
     df.loc[5, "x"] = np.nan
     with pytest.raises(ValueError, match="'x'.*missing"):
-        TableSynthesizer(model, CONFIGS[model], info).fit(_loader(df))
+        TableSynthesizer(model, _config(model, df), info).fit(_loader(df))
 
 
 def test_the_sampler_uses_the_real_class_shares():

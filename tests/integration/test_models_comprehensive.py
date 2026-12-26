@@ -320,7 +320,7 @@ def test_all_models(mode='comprehensive', specific_model=None, timeout=300):
             'TVAE': {'epochs': 1, 'batch_size': 16},
             'TabDDPM': {'epochs': 1, 'num_timesteps': 50},
             'CTGAN': {'epochs': 1, 'batch_size': 20, 'pac': 5},
-            'PATECTGAN': {'epochs': 1, 'batch_size': 20, 'pac': 5, 'epsilon': 0.1, 'teacher_iters': 1, 'student_iters': 1},
+            'PATECTGAN': {'epochs': 1, 'batch_size': 20, 'epsilon': 0.1, 'teacher_iters': 1, 'student_iters': 1},
             'LTM_VAE': {'model_type': 'vae', 'config_task': 'debug', 'num_epochs': 1},
             'AutoDiff': {'epochs': 1},
             'TabSyn': {'epochs': 1, 'batch_size': 16}
@@ -330,7 +330,7 @@ def test_all_models(mode='comprehensive', specific_model=None, timeout=300):
             'TVAE': {'epochs': 2, 'batch_size': 32},
             'TabDDPM': {'epochs': 1, 'num_timesteps': 100},
             'CTGAN': {'epochs': 2, 'batch_size': 30, 'pac': 5},
-            'PATECTGAN': {'epochs': 2, 'batch_size': 30, 'pac': 5, 'epsilon': 0.3, 'teacher_iters': 2, 'student_iters': 2},
+            'PATECTGAN': {'epochs': 2, 'batch_size': 30, 'epsilon': 0.3, 'teacher_iters': 2, 'student_iters': 2},
             'LTM_VAE': {'model_type': 'vae', 'config_task': 'debug', 'num_epochs': 1},
             'AutoDiff': {'epochs': 1},
             'TabSyn': {'epochs': 1, 'batch_size': 32}
@@ -340,7 +340,7 @@ def test_all_models(mode='comprehensive', specific_model=None, timeout=300):
             'TVAE': {'epochs': 10, 'batch_size': 32},
             'TabDDPM': {'epochs': 5, 'num_timesteps': 200},
             'CTGAN': {'epochs': 10, 'batch_size': 30, 'pac': 5},
-            'PATECTGAN': {'epochs': 10, 'batch_size': 30, 'pac': 5, 'epsilon': 1.0, 'teacher_iters': 3, 'student_iters': 3},
+            'PATECTGAN': {'epochs': 10, 'batch_size': 30, 'epsilon': 1.0, 'teacher_iters': 3, 'student_iters': 3},
             'LTM_VAE': {'model_type': 'vae', 'config_task': 'quick_test', 'num_epochs': 5},
             'AutoDiff': {'epochs': 5},
             'TabSyn': {'epochs': 5, 'batch_size': 32}
