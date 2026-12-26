@@ -95,6 +95,20 @@ def _dp_prune_tree(estimator, X, y, eps: float, is_classification: bool, rng: np
         if rng.rand() > p_keep:
             _prune_node_inplace(tree_, nid)  # prune
 
+def _sample_from_leaves(estimator, X_train, y_train, X, rng: np.random.RandomState) -> np.ndarray:
+    """For each row of X, draw one training value of y from the leaf that the row reaches.
+
+    predict() gives the average or the most common class of the leaf. If the pruning
+    cuts a tree back to its root, that is the same value for every row (#86).
+    """
+    train_leaves = estimator.apply(X_train)  # after the pruning, which changes the leaves
+    order = np.argsort(train_leaves, kind="stable")
+    counts = np.bincount(train_leaves, minlength=estimator.tree_.node_count)
+    starts = np.cumsum(counts) - counts
+    leaves = estimator.apply(X)
+    # Every leaf holds training rows, so randint() never gets an empty range.
+    return y_train[order[starts[leaves] + rng.randint(0, counts[leaves])]]
+
 # --------------------------
 # YOUR FUNCTION with DP hooks
 # --------------------------
@@ -111,7 +125,7 @@ def cart_synthesizer_dp_pruned(
     Same interface as your original, but:
       - trains a fully-grown tree per target
       - then applies DP random pruning at internal nodes using the exponential mechanism
-      - uses the pruned trees to generate synthetic rows.
+      - draws each synthetic value from the training values in a leaf of the pruned tree.
 
     NOTE: This is a didactic sketch (basic composition, no δ, no clipping defenses).
     """
@@ -121,7 +135,6 @@ def cart_synthesizer_dp_pruned(
     rng = np.random.RandomState(random_state)
 
     columns = list(df_encoded.columns)
-    synth_data = pd.DataFrame(index=range(n_rows), columns=columns)
 
     # -------- CHANGED: fit fully-grown trees (then DP prune) --------
     models: Dict[str, object] = {}
@@ -155,28 +168,22 @@ def cart_synthesizer_dp_pruned(
     # -------- UNCHANGED LOGIC: initialize from real rows --------
     print("Generating synthetic rows...")
     rand_indices = np.random.randint(0, len(df_encoded), size=n_rows)
-    synth_data = df_encoded.iloc[rand_indices].copy()
+    synth_data = df_encoded.iloc[rand_indices].reset_index(drop=True)
     # Ensure numeric columns use float64 to avoid dtype assignment errors
     for col in numeric_cols:
         if col in synth_data.columns:
             synth_data[col] = synth_data[col].astype(np.float64)
-    # Ensure categorical columns use int64 to avoid dtype assignment errors
-    for col in categorical_cols:
-        if col in synth_data.columns:
-            synth_data[col] = synth_data[col].astype(np.int64)
 
-    # -------- UNCHANGED LOGIC: overwrite each column via its (now DP-pruned) tree --------
-    batch_size = 1000
+    # -------- overwrite each column with samples from its (now DP-pruned) tree --------
     for col in columns:
         print(f"\rProcessing column: {col}", end="")
-        model = models[col]
         feature_cols = [c for c in columns if c != col]
-
-        for start_idx in range(0, n_rows, batch_size):
-            end_idx = min(start_idx + batch_size, n_rows)
-            batch_features = synth_data.iloc[start_idx:end_idx][feature_cols].values
-            predictions = model.predict(batch_features)
-            synth_data.iloc[start_idx:end_idx, synth_data.columns.get_loc(col)] = predictions
+        y_train = df_encoded[col].values
+        if col in numeric_cols:
+            y_train = y_train.astype(np.float64)  # also for boolean columns
+        synth_data[col] = _sample_from_leaves(
+            models[col], df_encoded[feature_cols].values, y_train,
+            synth_data[feature_cols].values, rng)
 
     print("\nGeneration complete!")
     return synth_data

@@ -23,7 +23,8 @@ _ACCEPTED = (
 class DPCARTSynthesizer(BaseSynthesizer):
     """
     CART-based synthesizer with random pruning. It gives no privacy guarantee now (#122):
-    the trees are fitted on the real data, and the output rows start as copies of real rows.
+    the trees are fitted on the real data, the output rows start as copies of real rows,
+    and each output value is a value from the training data.
 
     epsilon_per_tree controls only how likely each branch is to be pruned.
     Only supports DataFrame input (not DataLoader).
@@ -39,7 +40,7 @@ class DPCARTSynthesizer(BaseSynthesizer):
         super().__init__(data_info=data_info, **kwargs)
         self.max_depth = max_depth
         self.epsilon_per_tree = epsilon_per_tree
-        self.random_state = random_state
+        self.random_state = random_state if random_state is not None else self._seed
         self.trained_data = None
         self.numeric_cols = []
         self.categorical_cols = []
@@ -60,12 +61,9 @@ class DPCARTSynthesizer(BaseSynthesizer):
         self.original_data = train_data.copy()
         self.trained_data = self._encode_categorical_data(train_data)
 
-        # Determine numeric and categorical columns from original data
-        for col in self.original_data.columns:
-            if pd.api.types.is_numeric_dtype(self.original_data[col]):
-                self.numeric_cols.append(col)
-            else:
-                self.categorical_cols.append(col)
+        # Class labels can be whole numbers, so data_info decides the type when it is given (#86)
+        self.categorical_cols = self._find_categorical_columns(self.original_data)
+        self.numeric_cols = [c for c in self.original_data.columns if c not in self.categorical_cols]
 
         print(f"DPCART: stored {len(self.trained_data)} training samples")
         print(f"Numeric columns: {self.numeric_cols}")
@@ -134,14 +132,8 @@ class DPCARTSynthesizer(BaseSynthesizer):
         if n is None:
             n = len(self.trained_data) if self.trained_data is not None else 100
 
-        synthetic_df = self._generate(n)
-
-        if return_dataframe:
-            return synthetic_df
-        else:
-            # Convert to tensor format for compatibility - encode categorical columns first
-            encoded_df = self._encode_categorical_data(synthetic_df)
-            return torch.tensor(encoded_df.values, dtype=torch.float32)
+        # generate() uses the text categories of the training data for the tensor
+        return self._generate(n) if return_dataframe else self.generate(n)
     
     def generate(self, n_samples, condition=None):
         """Generate synthetic samples - called by TableSynthesizer.sample()."""
