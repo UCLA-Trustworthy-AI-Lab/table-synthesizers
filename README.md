@@ -622,7 +622,7 @@ synthesizer = TableSynthesizer('AIM', config={
 })
 ```
 
-> **AIM needs numeric input.** Code categories as integers, and call `sample(n)` without `return_dataframe=True`. Text columns and DataFrame output fail now.
+> **AIM accepts numbers and text.** With `return_dataframe=True`, `sample(n)` gives the types of the input. If not, it gives a tensor, where a text category is its position in the sorted categories. Set `preprocessor_eps` if a column has decimals.
 
 ```python
 # Differential privacy with DPCART. The total epsilon is the number of columns * epsilon_per_tree.
