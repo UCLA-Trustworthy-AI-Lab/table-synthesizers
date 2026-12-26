@@ -107,6 +107,9 @@ class AIM(BaseSynthesizer):
         self.stored_data: Optional[pd.DataFrame] = None
         self._column_names = []
         self._dtypes: Dict[str, np.dtype] = {}
+        # The sorted categories of each column that is not a number.
+        self._categories: Dict[str, pd.Index] = {}
+        self._last_sample = (None, None)  # the last tensor of generate(), and the same rows as a table
         # Bin edges of each continuous column, so the output gives values, not bin numbers (#84).
         self._bin_edges: Dict[str, list] = {}
         self.model = None  # kept for checkpoint compat
@@ -131,8 +134,7 @@ class AIM(BaseSynthesizer):
             logger.info("Training AIM model (epsilon=%.2f)...", self.epsilon)
 
             self.stored_data = train_data.copy()
-            self._column_names = list(train_data.columns)
-            self._dtypes = {col: train_data[col].dtype for col in train_data.columns}
+            self._remember_columns(train_data)
 
             # Create SmartNoise AIM synthesizer
             self._aim_synth = SNSynthesizer.create(
@@ -166,6 +168,12 @@ class AIM(BaseSynthesizer):
             # BaseSynthesizer.train).
             self.stop_threading()
 
+    def _remember_columns(self, df):
+        self._column_names = list(df.columns)
+        self._dtypes = {col: df[col].dtype for col in df.columns}
+        self._categories = {col: pd.Categorical(df[col]).categories for col in df.columns
+                            if not pd.api.types.is_numeric_dtype(df[col])}
+
     def _train(self, train_dataloader):
         """Handle DataLoader input by converting to DataFrame first."""
         all_data = []
@@ -191,8 +199,7 @@ class AIM(BaseSynthesizer):
                 df[col] = df[col].astype(int)
 
         self.stored_data = df.copy()
-        self._column_names = list(df.columns)
-        self._dtypes = {col: df[col].dtype for col in df.columns}
+        self._remember_columns(df)
 
         self._aim_synth = SNSynthesizer.create(
             "aim",
@@ -234,48 +241,57 @@ class AIM(BaseSynthesizer):
             out[col] = np.clip(values, low_edge, edges[-1])
         return out
 
-    def _generate(self, n, condition=None):
+    def _sample_table(self, n):
+        """n rows in the format of the training table: the same names, types and categories."""
         if self._aim_synth is None:
             raise RuntimeError("Model must be trained before generating samples")
 
         logger.info("Generating %d samples...", n)
-        samples_df = self._aim_synth.sample(n)
+        table = self._aim_synth.sample(int(n))
+        if self._column_names and len(table.columns) == len(self._column_names):
+            table.columns = self._column_names
+        return self._restore_types(self._decode_bins(table))
 
-        # Ensure column names match
-        if self._column_names and len(samples_df.columns) == len(self._column_names):
-            samples_df.columns = self._column_names
+    def _restore_types(self, table):
+        for col, dtype in self._dtypes.items():
+            # A binned column was a number with decimals. A whole number or a boolean cannot be missing.
+            whole = pd.api.types.is_integer_dtype(dtype) or pd.api.types.is_bool_dtype(dtype)
+            if col not in self._bin_edges and not (whole and table[col].isna().any()):
+                table[col] = table[col].astype(dtype)
+        return table
 
-        samples_df = self._decode_bins(samples_df)
+    def _to_tensor(self, table):
+        """One number for each column. Text gives the position in the sorted categories. A missing value gives NaN."""
+        columns = []
+        for col in table.columns:
+            if col in self._categories:
+                codes = pd.Categorical(table[col], categories=self._categories[col]).codes
+                columns.append(np.where(codes < 0, np.nan, codes))
+            else:
+                columns.append(table[col].to_numpy(dtype=float, na_value=np.nan))
+        return torch.tensor(np.column_stack(columns), dtype=torch.float32)
 
-        # Return as tensor (base class interface)
-        data = samples_df.to_numpy(dtype=float, na_value=0)
-        return torch.tensor(data, dtype=torch.float32)
+    def _generate(self, n, condition=None):
+        table = self._sample_table(n)
+        samples = self._to_tensor(table)
+        self._last_sample = (samples, table)
+        return samples
+
+    def decode_samples(self, samples):
+        """The output of generate() as a DataFrame with the types of the training table (#123)."""
+        last, table = self._last_sample
+        if samples is last:
+            return table.copy()  # exact: float32 cannot hold each value, for example a large whole number
+        out = pd.DataFrame(samples.detach().cpu().double().numpy(), columns=self._column_names)
+        for col, categories in self._categories.items():
+            out[col] = pd.Series(pd.Categorical.from_codes(out[col].fillna(-1).astype(int), categories)).astype(object)
+        return self._restore_types(out)
 
     def sample(self, n=None, return_dataframe=False):
         if n is None:
             n = len(self.stored_data) if self.stored_data is not None else 100
-
-        if self._aim_synth is None:
-            raise RuntimeError("Model must be trained before sampling")
-
-        samples_df = self._aim_synth.sample(int(n))
-
-        # Ensure column names match
-        if self._column_names and len(samples_df.columns) == len(self._column_names):
-            samples_df.columns = self._column_names
-
-        samples_df = self._decode_bins(samples_df)
-
-        if return_dataframe:
-            return samples_df
-
-        # Encode categorical columns to numeric for tensor output
-        encoded_df = samples_df.copy()
-        for col in encoded_df.columns:
-            if not pd.api.types.is_numeric_dtype(encoded_df[col]):
-                encoded_df[col] = pd.Categorical(encoded_df[col]).codes
-        data = encoded_df.to_numpy(dtype=float)
-        return torch.tensor(data, dtype=torch.float32)
+        table = self._sample_table(n)
+        return table if return_dataframe else self._to_tensor(table)
 
     def generate(self, n_samples, condition=None):
         return self._generate(int(n_samples), condition)
@@ -311,7 +327,7 @@ class AIM(BaseSynthesizer):
         self.stored_data = state.get("stored_data")
         self._column_names = state.get("column_names", [])
         self._dtypes = {
-            k: np.dtype(v) for k, v in state.get("dtypes", {}).items()
+            k: pd.api.types.pandas_dtype(v) for k, v in state.get("dtypes", {}).items()
         }
         self.epsilon = state.get("epsilon", self.epsilon)
         self.delta = state.get("delta", self.delta)

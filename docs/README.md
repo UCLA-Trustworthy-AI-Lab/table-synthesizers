@@ -164,7 +164,8 @@ synthetic = synth.sample(n=1000, return_dataframe=True)
 
 ```python
 # Differential privacy with AIM
-synth = TableSynthesizer('AIM', config={'epsilon': 1.0})
+# preprocessor_eps is a part of epsilon. Columns with decimals need it.
+synth = TableSynthesizer('AIM', config={'epsilon': 1.0, 'preprocessor_eps': 0.1})
 ```
 
 ```python

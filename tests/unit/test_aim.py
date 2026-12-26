@@ -189,3 +189,93 @@ def test_aim_keeps_the_bin_edges_in_its_state():
     loaded = AIM(epsilon=10.0)
     loaded.load_state(model.get_state())
     _assert_values_not_bins(loaded.generate(200).numpy(), data)
+
+
+# ------------------------------------------------------------------
+# Each use of TableSynthesizer.sample() works with each type (#123)
+# ------------------------------------------------------------------
+def _typed_table(rows=600):
+    rng = np.random.default_rng(0)
+    city = rng.choice(["NY", "LA", "SF"], rows, p=[0.6, 0.3, 0.1])
+    return pd.DataFrame({
+        "x": rng.normal(size=rows), "city": city, "kind": pd.Categorical(city), "flag": rng.random(rows) < 0.3,
+        "count": rng.integers(3, 6, rows), "big": rng.choice([2**40 + 1, 2**40 + 3], rows),
+    })
+
+
+def _fit_table(table):
+    from stg.tableSynthesizer import TableSynthesizer
+    ts = TableSynthesizer("AIM", config={"epsilon": 10.0, "delta": 1e-6, "preprocessor_eps": 1.0, "rounds": 12})
+    ts.fit(table)
+    return ts
+
+
+@pytest.fixture(scope="module")
+def typed_model():
+    if not AIM_AVAILABLE:
+        pytest.skip("smartnoise-synth / private-pgm not installed")
+    return _fit_table(_typed_table())
+
+
+def _check_types(out, table):
+    assert list(out.columns) == list(table.columns)
+    assert out.dtypes.to_dict() == table.dtypes.to_dict()
+    for col in ("city", "kind", "count", "big"):  # float32 cannot hold the values of "big"
+        assert set(out[col]) <= set(table[col]), col
+
+
+def test_aim_dataframe_output_has_the_types_of_the_input(typed_model):
+    out = typed_model.sample(200, return_dataframe=True)
+    assert len(out) == 200
+    _check_types(out, _typed_table())
+    assert (out["city"] == "NY").mean() == pytest.approx(0.6, abs=0.2)
+
+
+def test_aim_tensor_output_gives_the_position_of_a_text_category(typed_model):
+    """The positions must not depend on which categories are in the sample."""
+    out = typed_model.sample(200)
+    assert out.shape == (200, 6)
+    assert set(out[:, 1].tolist()) <= {0.0, 1.0, 2.0}
+    assert (out[:, 1] == 1).float().mean().item() == pytest.approx(0.6, abs=0.2)  # LA, NY, SF
+    single = {typed_model.model.sample(1)[0, 1].item() for _ in range(30)}
+    assert 1.0 in single and len(single) > 1
+
+
+def test_aim_decodes_a_tensor_that_is_not_the_last_sample(typed_model):
+    first = typed_model.sample(50)
+    typed_model.sample(50)
+    out = typed_model.model.decode_samples(first)
+    assert out["city"].tolist() == [["LA", "NY", "SF"][int(i)] for i in first[:, 1]]
+    assert out["count"].tolist() == first[:, 4].int().tolist()
+
+
+@pytest.mark.skipif(not AIM_AVAILABLE, reason="smartnoise-synth / private-pgm not installed")
+def test_aim_missing_values_stay_missing():
+    """A missing number was 0 in the tensor output."""
+    rng = np.random.default_rng(0)
+    table = pd.DataFrame({"city": rng.choice(["NY", "LA"], 600).astype(object), "k": rng.integers(3, 6, 600) * 1.0})
+    table.loc[::4, "city"] = None
+    table.loc[1::4, "k"] = np.nan
+    ts = _fit_table(table)
+    out = ts.sample(400, return_dataframe=True)
+    assert out.isna().mean().tolist() == pytest.approx([0.25, 0.25], abs=0.1)
+    tensor = ts.sample(400)
+    assert tensor.isnan().float().mean(dim=0).tolist() == pytest.approx([0.25, 0.25], abs=0.1)
+    assert set(tensor[:, 1][~tensor[:, 1].isnan()].tolist()) <= {3.0, 4.0, 5.0}
+
+
+def test_aim_a_loaded_model_keeps_the_types(typed_model, tmp_path):
+    from stg.tableSynthesizer import TableSynthesizer
+    torch.save(typed_model.get_checkpoint(), tmp_path / "aim.pt")
+    loaded = TableSynthesizer("AIM", config={"epsilon": 10.0, "preprocessor_eps": 1.0, "rounds": 12})
+    loaded.load_checkpoint(tmp_path / "aim.pt")
+    _check_types(loaded.sample(50, return_dataframe=True), _typed_table())
+
+
+@pytest.mark.skipif(not AIM_AVAILABLE, reason="smartnoise-synth / private-pgm not installed")
+def test_aim_dataframe_output_after_a_dataloader():
+    data, loader = _mixed_loader()
+    ts = _fit_table(loader)
+    out = ts.sample(200, return_dataframe=True)
+    assert list(out.columns) == ["col_0", "col_1"]
+    _assert_values_not_bins(out.to_numpy(), data)
