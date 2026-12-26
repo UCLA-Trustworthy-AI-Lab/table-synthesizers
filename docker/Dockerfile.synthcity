@@ -72,12 +72,13 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 # 2. Base requirements (pandas, scikit-learn, etc.)
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install -r requirements.txt
+    uv pip install -r requirements.txt "numpy<2"
 
 # 3. Synthcity (--no-deps to skip decaf-synthetic-data ↔ torch==2.0.1 conflict
 #    and torchtext missing Py3.11 wheels). Install all OTHER deps explicitly.
 #
 # Version pins for compatibility:
+#   numpy<2        — synthcity does not support NumPy 2 (#50)
 #   pgmpy<1.0.0    — 1.0.0 renamed K2Score→K2, BDeuScore→BDeu, etc.; synthcity
 #                    uses the old names (plugin_bayesian_network.py:136)
 #   datasets>=3.1.0 — 3.1.0+ removed use of pa.PyExtensionType (dropped in
@@ -89,7 +90,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
         accelerate arfpy "be-great>=0.0.5" cloudpickle \
         "datasets>=3.1.0" \
         fastai fastcore fflows geomloss importlib-metadata \
-        lifelines loguru monai networkx nflows numpy \
+        lifelines loguru monai networkx nflows "numpy<2" \
         opacus optuna pandas "pgmpy<1.0.0" pycox pydantic \
         redis scikit-learn scipy shap tenacity \
         tqdm transformers tsai "xgboost<3.0.0" \
