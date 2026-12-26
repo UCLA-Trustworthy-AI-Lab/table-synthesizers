@@ -1,4 +1,5 @@
 import contextlib
+import functools
 import tempfile
 import torch
 import threading
@@ -94,6 +95,28 @@ class BaseSynthesizer:
 
   # The number of epochs lives in self.train_settings. _epochs is the old name.
   _epochs = setting_alias("epochs")
+
+  _timer_active = False
+  timer = None
+
+  def __init_subclass__(cls, **kwargs):
+    """Stop the progress timer when the train() of a subclass ends, also when it fails (#49).
+
+    Many subclasses replace train() and call stop_threading() only at its end.
+    """
+    super().__init_subclass__(**kwargs)
+    train = cls.__dict__.get("train")
+    if train is None:
+      return
+
+    @functools.wraps(train)
+    def train_and_stop_timer(self, *args, **kwargs):
+      try:
+        return train(self, *args, **kwargs)
+      finally:
+        self._cancel_timer()
+
+    cls.train = train_and_stop_timer
 
   def __init__(self, data_info=None, checkpoint_interval_seconds=None, epochs=None, messageSender=None, seed: int = None,
                enable_data_manager: bool = True, enable_config_manager: bool = True,
@@ -832,9 +855,20 @@ class BaseSynthesizer:
     
     if self.checkpoint_interval_seconds is not None:
       self._logger.debug("Progress thread started")
-      self.timer = threading.Timer(self.checkpoint_interval_seconds, self.update_frontend)
-      self.timer.start()
-      
+      self._timer_active = True
+      self._start_timer()
+
+  def _start_timer(self):
+    self.timer = threading.Timer(self.checkpoint_interval_seconds, self.update_frontend)
+    self.timer.daemon = True  # an active timer must not keep the process alive (#49)
+    self.timer.start()
+
+  def _cancel_timer(self):
+    """Stop the timer, also if update_frontend() runs at this moment. It sends no message."""
+    self._timer_active = False
+    if self.timer is not None:
+      self.timer.cancel()
+
   def stop_threading(self):
     """
     This function ends threading by cancelling the timer and set the current_epoch to exceed the _epochs. 
@@ -842,14 +876,10 @@ class BaseSynthesizer:
     # No need to do anything if checkpoint_interval_seconds is None.
     if self.checkpoint_interval_seconds is None:
        return
-    self.current_epoch = self._epochs + 1
+    self.current_epoch = (self._epochs or 0) + 1  # some models have no epochs
     # Let front end know that the training is finished
     self.update_frontend()
-    if self.timer is not None:
-      #print("Timer cancelled!")
-      self.timer.cancel()
-      #print("self.currenet_epoch ",self.current_epoch )
-    
+    self._cancel_timer()
 
   def update_frontend(self):
       """
@@ -861,12 +891,13 @@ class BaseSynthesizer:
       4, message
       And start a new timer if the training has not finished. 
       """
+      epochs = self._epochs or 0  # some models have no epochs
       # If training has not started, return a message saying the transformation is ongoing. 
       # Currently we have no mean of tracking transformation progress.
       if self.current_epoch == 0:
           current_loss = estimated_remaining_time = remaining_epochs = float('inf')
           message = "Transforming real dataset.."
-      elif self.current_epoch == self._epochs + 1:
+      elif self.current_epoch == epochs + 1:
           current_loss = estimated_remaining_time = remaining_epochs = -1
           message = "Training completed!"
       else:
@@ -876,7 +907,7 @@ class BaseSynthesizer:
           current_loss = self.current_training_loss # Note: current_loss might be a list(for GAN)
           self.passed_training_time += self.checkpoint_interval_seconds
           estimated_time_per_epoch = self.passed_training_time / self.current_epoch
-          remaining_epochs = (self._epochs - self.current_epoch)
+          remaining_epochs = (epochs - self.current_epoch)
           estimated_remaining_time = remaining_epochs * estimated_time_per_epoch
           message = f"Current training_epoch: {self.current_epoch}. Training loss: {current_loss}. Estimated remaining time: {estimated_remaining_time}."
       # Send info to frontend.
@@ -884,6 +915,7 @@ class BaseSynthesizer:
           self.messageSender.reportLoss(current_loss,remaining_epochs,estimated_remaining_time,message,self.passed_training_time)
       
       # Start another timer if necessary
-      if self.current_epoch <= self._epochs:  # or whatever condition you want to stop the updates
-          self.timer = threading.Timer(self.checkpoint_interval_seconds, self.update_frontend)
-          self.timer.start()    
+      if self._timer_active and self.current_epoch <= epochs:
+          self._start_timer()
+          if not self._timer_active:  # the training stopped at this moment
+              self.timer.cancel()
