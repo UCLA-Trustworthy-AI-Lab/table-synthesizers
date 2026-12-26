@@ -258,7 +258,7 @@ See [config/README.md](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesi
 
 ## Available Synthesizers
 
-> **Known problems with output quality:** TabDDPM ([#80](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/80)), DPCART ([#86](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/86)) and AutoDiff ([#89](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/89)) have open bugs. Read them before you use these models.
+> **Before you use a model:** read the [open issues with the label bug](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues?q=is%3Aissue+is%3Aopen+label%3Abug). Some of them affect the quality of the output or the privacy.
 
 ### Core Models
 
