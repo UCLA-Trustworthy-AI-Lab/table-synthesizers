@@ -1,0 +1,81 @@
+name: "Publish to PyPI"
+
+# Release: set the version in setup.cfg, merge to main, then publish a GitHub
+# release with the tag v<version>. That uploads to PyPI.
+# Rehearsal: Actions > "Publish to PyPI" > Run workflow uploads to TestPyPI.
+#
+# One-time setup, on both pypi.org and test.pypi.org: add a trusted publisher
+# (owner UCLA-Trustworthy-AI-Lab, repository table-synthesizers, workflow
+# publish-pypi.yaml, environment "pypi" or "testpypi"). No API token is needed.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: The tag must match the version in setup.cfg
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          VERSION=$(python -c "import configparser; c = configparser.ConfigParser(); c.read('setup.cfg'); print(c['metadata']['version'])")
+          [ "$TAG" = "v$VERSION" ] || { echo "Tag $TAG does not match version $VERSION"; exit 1; }
+      - name: Build
+        run: |
+          pip install build twine
+          python -m build
+          twine check --strict dist/*
+      - name: Install the wheel and train one model
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install dist/*.whl
+          cp scripts/smoke_wheel.py "$RUNNER_TEMP/"
+          cd "$RUNNER_TEMP" && python smoke_wheel.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  testpypi:
+    name: Upload to TestPyPI
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: testpypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  pypi:
+    name: Upload to PyPI
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

@@ -2,7 +2,7 @@ import pytest
 import pandas as pd
 import tempfile
 from pathlib import Path
-from data_loader import DataLoader
+from stg.data_loader import DataLoader
 
 class TestDataLoader:
     

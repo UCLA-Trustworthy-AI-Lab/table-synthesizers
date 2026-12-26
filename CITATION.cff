@@ -3,10 +3,10 @@ message: "If you use this software, please cite it as below."
 type: software
 title: "table-synthesizers"
 abstract: >
-  A comprehensive Python library providing 16 synthetic tabular data generators
+  A comprehensive Python library providing 20 synthetic tabular data generators
   with a unified DataFrame interface. Supports GANs, VAEs, Diffusion Models,
   Transformers, Bayesian Networks, and privacy-preserving methods with GPU acceleration.
-url: "https://github.com/ohsono/table-synthesizers"
+url: "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers"
 license:
   - Apache-2.0
   - MIT

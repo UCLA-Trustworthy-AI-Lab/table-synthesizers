@@ -165,7 +165,7 @@ import json
 from importlib.metadata import requires, version, PackageNotFoundError
 from packaging.requirements import Requirement
 try:
-    declared = requires('stg') or []
+    declared = requires('table-synthesizers') or []
 except PackageNotFoundError:
     # Not pip-installed (e.g. run from a checkout with PYTHONPATH=src):
     # read install_requires from setup.cfg instead.

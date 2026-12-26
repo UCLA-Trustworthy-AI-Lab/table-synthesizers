@@ -1,14 +1,14 @@
 # Table Synthesizers
 
-A comprehensive Python library for generating synthetic tabular data using 21 machine learning models. Supports GANs, Variational Autoencoders, Diffusion Models, Transformers, Bayesian Networks, LLM-based generation, and privacy-preserving methods with GPU acceleration.
+A comprehensive Python library for generating synthetic tabular data using 20 machine learning models behind one pandas interface. Supports GANs, Variational Autoencoders, Diffusion Models, Transformers, Bayesian Networks, LLM-based generation, and privacy-preserving methods with GPU acceleration.
 
 ## Features
 
-- **21 Synthesizer Models** - CI tests each model; see [docs/MODEL_STATUS.md](docs/MODEL_STATUS.md) for the current status of each one
+- **20 Synthesizer Models** - CI tests each model; see [docs/MODEL_STATUS.md](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/blob/main/docs/MODEL_STATUS.md) for the current status of each one
 - **Simple DataFrame Interface** - direct pandas DataFrame input with automatic encoding
 - **GPU Acceleration** - CUDA and Apple Silicon (MPS) support with automatic device detection
-- **Privacy-Preserving Options** - differential privacy with AIM and DPCART
-- **Externalized Configuration** - JSON config files for all models with runtime overrides
+- **Privacy-Preserving Options** - differential privacy with AIM. DPCART and PATECTGAN do not give it now ([#122](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/122), [#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114))
+- **Externalized Configuration** - JSON config files for 15 models, with runtime overrides
 - **Iterative Training** - batch training across multiple datasets
 - **WandB Integration** - experiment tracking and monitoring
 - **Comprehensive Testing** - unit, integration, edge-case, and benchmark test suites
@@ -16,50 +16,55 @@ A comprehensive Python library for generating synthetic tabular data using 21 ma
 
 ## Installation
 
-Dependencies are split into tiers. Install only what you need. For the exact versions that CI tests, use the [Docker images](#docker-images) or the pin files in `docker/constraints/`.
+Python 3.10, 3.11 or 3.12. Python 3.13 does not work yet, because the package needs `numpy<2`.
+
+The package is `table-synthesizers`, and you import it as `stg`.
 
 ```bash
-# Clone the repository
-git clone https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers.git
-cd table-synthesizers
-
-# Base only (Identity, CART, DPCART, SMOTE)
-pip install -r requirements.txt
-
-# Add AIM (smartnoise-synth)
-pip install -r requirements-aim.txt
-# On Linux aarch64, pac-synth has no wheel. Drop it with uv:
-#   uv pip install -r requirements-aim.txt --override requirements-aim-overrides.txt
-
-# Add GPU models (CTGAN, TVAE, TabDDPM, PATECTGAN, AutoDiff, TabSyn, LTM_VAE)
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130  # Blackwell SM 12.1
-pip install -r requirements-gpu.txt
-
-# Or add CPU torch models (same models, no GPU required)
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-pip install -r requirements-cpu.txt
-
-# Add synthcity models (BayesianNetwork, ARF, GREAT, NFlow)
-pip install -r requirements-synthcity.txt
+pip install table-synthesizers
 ```
 
-> **Note:** synthcity declares dependencies that conflict with current torch and Python 3.11.
-> The synthcity image installs synthcity with `--no-deps` and then installs the other packages one by one.
-> If the pip install fails, use the synthcity image, or follow the steps in `docker/Dockerfile.synthcity`.
+> **Not on PyPI yet.** Until the first release, install from GitHub:
+> `pip install "table-synthesizers @ git+https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers.git"`.
+> For an extra, write `"table-synthesizers[tabsyn] @ git+https://..."`.
+>
+> Do not run `pip install stg`. That is a different project (Stochastic Gates), and it uses the same import name.
 
-To install the same versions as CI, add the pin files as constraints. For example, for the base tier:
+The core install has 10 models. The other models need an extra:
+
+| Install | Models |
+|---------|--------|
+| `table-synthesizers` | Identity, CART, DPCART, SMOTE, GaussianCopula, CTGAN, PATECTGAN, TVAE, TabDDPM, AutoDiff |
+| `table-synthesizers[tabsyn]` | TabSyn, TabDiff |
+| `table-synthesizers[aim]` | AIM |
+| `table-synthesizers[tabpfn]` | TabPFGen, TabPFNUnsupervised |
+| `table-synthesizers[llm]` | CLLM (needs an OpenAI API key) |
+| `table-synthesizers[synthcity]` | ARF, NFlow, BayesianNetwork, GREAT (see the note below) |
+| `table-synthesizers[all]` | All of the above, except the synthcity models |
+| `table-synthesizers[storage]` | No model. Adds `s3://` paths for run files |
+
+- **PyTorch:** pip installs the default build for your platform. For a specific CUDA version or a CPU-only build, install torch first, for example `pip install torch --index-url https://download.pytorch.org/whl/cpu`.
+- **synthcity:** it declares dependencies that conflict with current torch, and it has no solution on Python 3.12. If the install fails, use the [synthcity image](#docker-images), or follow the steps in `docker/Dockerfile.synthcity`.
+- **AIM on Linux aarch64:** `pac-synth` has no wheel. In a checkout, drop it with `uv pip install -r requirements-aim.txt --override requirements-aim-overrides.txt`.
+- **TabSyn and TabDiff** write temporary training files into their installed package folder, so they fail if `site-packages` is read-only.
+
+### From Source
+
+The training scripts, config files and tests are in the repository only, not in the PyPI package.
+
+```bash
+git clone https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers.git
+cd table-synthesizers
+pip install -e ".[all,dev]"
+```
+
+If you have an older checkout installed under the name `stg`, run `pip uninstall stg` first.
+
+The `requirements*.txt` files are the inputs of the Docker images. To install the versions that CI tests, use them with the pin files, for example for the base tier:
 
 ```bash
 pip install -r requirements.txt -c docker/constraints/torch.txt -c docker/constraints/base.txt
 ```
-
-| File | Models | Key Packages |
-|------|--------|-------------|
-| `requirements.txt` | Identity, CART, DPCART, SMOTE | pandas, numpy, sklearn, sdv |
-| `requirements-aim.txt` | AIM | smartnoise-synth |
-| `requirements-gpu.txt` | CTGAN, TVAE, TabDDPM, PATECTGAN, AutoDiff, TabSyn | torch (CUDA), transformers |
-| `requirements-cpu.txt` | Same as GPU, on CPU | torch (CPU), transformers |
-| `requirements-synthcity.txt` | BayesianNetwork, ARF, GREAT, NFlow | synthcity |
 
 ### Docker Images
 
@@ -200,6 +205,8 @@ print(synthetic_df.head())
 
 ### Using the Training Script
 
+The commands in this section and the next one need a [source checkout](#from-source).
+
 ```bash
 # Train a single model on a dataset
 python train_all_compatible_models.py \
@@ -247,11 +254,13 @@ python train_all_compatible_models.py \
     --batch_size 256
 ```
 
-See [config/README.md](config/README.md) for configuration details.
+See [config/README.md](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/blob/main/config/README.md) for configuration details.
 
 ## Available Synthesizers
 
-### Core Models (Fast, Production-Ready)
+> **Before you use a model:** read the [open issues with the label bug](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues?q=is%3Aissue+is%3Aopen+label%3Abug). Some of them affect the quality of the output or the privacy.
+
+### Core Models
 
 | Model | Type | Device | Description |
 |-------|------|--------|-------------|
@@ -259,7 +268,7 @@ See [config/README.md](config/README.md) for configuration details.
 | **TVAE** | VAE | GPU | Tabular Variational AutoEncoder |
 | **SMOTE** | Statistical | CPU | Synthetic Minority Oversampling Technique |
 | **CART** | Tree | CPU | Decision tree-based synthesis |
-| **DPCART** | Tree + DP | CPU | Differentially private CART |
+| **DPCART** | Tree | CPU | CART with random pruning. No privacy guarantee now ([#122](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/122)) |
 | **AIM** | DP | CPU | Adaptive and Iterative Mechanism |
 
 ### Advanced Deep Learning Models
@@ -313,7 +322,7 @@ synthesizer = TableSynthesizer('GREAT', config={
 })
 ```
 
-See [docs/CLAUDE.md](docs/CLAUDE.md#synthcity-plugin-parameter-passthrough) for all available parameters.
+See [docs/CLAUDE.md](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/blob/main/docs/CLAUDE.md#synthcity-plugin-parameter-passthrough) for all available parameters.
 
 ## Architecture
 
@@ -522,6 +531,7 @@ table-synthesizers/
 │   ├── base.py                    # BaseSynthesizer abstract class
 │   ├── tableSynthesizer.py        # Factory class for model selection
 │   ├── config_manager.py          # Configuration management
+│   ├── data_loader/               # File data loading interface
 │   ├── data_manager.py            # Unified data storage
 │   ├── metrics_manager.py         # Metrics tracking
 │   ├── wandb_manager.py           # WandB integration
@@ -541,13 +551,12 @@ table-synthesizers/
 │   ├── CLLM/                      # LLM-based synthesizer (OpenAI API)
 │   ├── SMOTE/                     # Oversampling
 │   ├── CART/                      # Decision tree
-│   ├── DPCART/                    # DP decision tree
+│   ├── DPCART/                    # CART + random pruning (no privacy guarantee, #122)
 │   ├── AIM/                       # Adaptive Iterative Mechanism
 │   ├── BayesianNetwork/           # Bayesian network (synthcity)
 │   ├── ARF/                       # Adversarial Random Forest (synthcity)
 │   ├── NFlow/                     # Normalizing flows (synthcity)
 │   └── GREAT/                     # Transformer-based (synthcity)
-├── src/data_loader/               # File data loading interface
 ├── config/                        # JSON model configuration files
 │   ├── default_CTGAN.json
 │   ├── default_TVAE.json
@@ -558,11 +567,12 @@ table-synthesizers/
 ├── docs/                          # Documentation and MODEL_STATUS.md
 ├── docker/                        # Dockerfiles and constraints/ (exact versions)
 ├── scripts/                       # CI helpers (model status, freeze_image.py)
-├── .github/workflows/             # CI (ci-cd.yaml) and image publish
+├── .github/workflows/             # CI (ci-cd.yaml), image publish and PyPI publish
 ├── train_all_compatible_models.py # Main multi-model training script
 ├── run_comprehensive_tests.sh     # Test runner script
-├── requirements*.txt              # Python dependencies for each tier
-└── pyproject.toml                 # Package configuration
+├── requirements*.txt              # Inputs of the Docker images
+├── setup.cfg                      # Package metadata, version and extras
+└── pyproject.toml                 # Build system and pytest settings
 ```
 
 ## Testing
@@ -572,7 +582,7 @@ CI (`.github/workflows/ci-cd.yaml`) runs on each PR and on each push to main:
 - A PR tests only the models that it changes. A change to shared code (for example `base.py`, the Dockerfiles, or the requirements) tests all models.
 - The stages are Unit, Integration, Edge Case, GPU (CPU fallback), and Synthcity. The synthcity models run only in the synthcity image.
 - A weekly run (Mondays 06:00 UTC) tests every model.
-- After each run on main, a bot writes [docs/MODEL_STATUS.md](docs/MODEL_STATUS.md): the test status of each model in each stage, the image versions, and the GHCR publish result.
+- After each run on main, a bot writes [docs/MODEL_STATUS.md](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/blob/main/docs/MODEL_STATUS.md): the test status of each model in each stage, the image versions, and the GHCR publish result.
 
 To run the tests locally:
 
@@ -661,12 +671,12 @@ See `src/stg/wandb_manager.py` for the options.
 
 ## Documentation
 
-Full documentation is available in the [docs/](docs/) directory:
+Full documentation is available in the [docs/](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/tree/main/docs/) directory:
 
-- [Documentation Index](docs/README.md) - Complete guide listing
-- [Model Status](docs/MODEL_STATUS.md) - Test status of each model, written by CI
-- [Configuration Guide](config/README.md) - Model configuration system
-- [Development Guide](docs/CLAUDE.md) - Contributing and architecture
+- [Documentation Index](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/blob/main/docs/README.md) - Complete guide listing
+- [Model Status](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/blob/main/docs/MODEL_STATUS.md) - Test status of each model, written by CI
+- [Configuration Guide](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/blob/main/config/README.md) - Model configuration system
+- [Development Guide](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/blob/main/docs/CLAUDE.md) - Contributing and architecture
 
 ## Contributing
 
@@ -679,6 +689,14 @@ Full documentation is available in the [docs/](docs/) directory:
 7. Open a PR to main. Main is protected: a PR can merge only when these checks pass:
    Detect Changes, Unit Tests, Integration Tests, Edge Case Tests, GPU Tests (CPU Fallback), and Synthcity Tests.
 8. To change a package version in the images, edit `docker/constraints/`, or rebuild an image and run `scripts/freeze_image.py`. CI then tests the new versions in the PR.
+
+### Releasing
+
+`.github/workflows/publish-pypi.yaml` builds the package, installs the wheel, trains a model with it, and uploads it.
+
+1. Set `version` in `setup.cfg` and merge it to main.
+2. For a rehearsal, run the workflow by hand. It uploads to TestPyPI.
+3. Publish a GitHub release with the tag `v<version>`. The workflow uploads to PyPI. A version can never be uploaded twice.
 
 ## Citation
 
@@ -707,5 +725,9 @@ This project integrates components inspired by:
 - [SynthCity](https://github.com/vanderschaarlab/synthcity) (VanderSchaar Lab) - Apache License 2.0
 - [TabSyn](https://github.com/amazon-science/tabsyn) (Amazon Science) - Apache License 2.0
 - [AutoDiffusion](https://github.com/UCLA-Trustworthy-AI-Lab/AutoDiffusion) (UCLA Trustworthy AI Lab)
+- [TabDiff](https://github.com/MinkaiXu/TabDiff) - MIT License
+- [TabDDPM](https://github.com/yandex-research/tab-ddpm) (Yandex Research) - MIT License
+- [SmartNoise SDK](https://github.com/opendp/smartnoise-sdk) (OpenDP) - MIT License (PATECTGAN)
+- [CTGAN](https://github.com/sdv-dev/CTGAN) (SDV)
 
 If you are an author or maintainer of any cited project and prefer a different attribution format, please open an issue.
