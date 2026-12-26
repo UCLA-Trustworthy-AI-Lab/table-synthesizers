@@ -26,6 +26,11 @@ def _table(offset):
                          "y": rng.normal(offset, 1, 200)})
 
 
+def _run_folders(tmp_path):
+    """The folders of the models. torch can also put a cache there (torchinductor_<user>)."""
+    return [p.name for p in tmp_path.iterdir() if p.name.startswith("stg_")]
+
+
 def _files(folder):
     return {p for p in folder.rglob("*") if "__pycache__" not in p.parts}
 
@@ -42,12 +47,14 @@ def test_two_models_with_the_same_dataset_name_do_not_share_files(name, tmp_path
         assert _files(PACKAGE / name) == package, "training wrote into the package"
         pd.testing.assert_frame_equal(first.sample(20, return_dataframe=True), before)
         assert second.sample(20, return_dataframe=True)["x"].mean() > 500
+        assert len(_run_folders(tmp_path)) == 2
         second.cleanup()
+        assert len(_run_folders(tmp_path)) == 1
         pd.testing.assert_frame_equal(first.sample(20, return_dataframe=True), before)
     finally:
         first.cleanup()
         second.cleanup()
-    assert os.listdir(tmp_path) == [], "cleanup left files"
+    assert _run_folders(tmp_path) == [], "cleanup left files"
     assert os.getcwd() == folder
 
 
@@ -57,7 +64,7 @@ def test_the_folder_goes_when_the_training_fails(name, tmp_path, monkeypatch):
     monkeypatch.setattr("sys.executable", shutil.which("false"))
     with pytest.raises(RuntimeError, match="training failed"):
         TableSynthesizer(name, {"epochs": 2}).model.train(_table(0))
-    assert os.listdir(tmp_path) == []
+    assert _run_folders(tmp_path) == []
 
 
 @pytest.mark.parametrize("name", ["TabDiff"], indirect=True)   # TabSyn has no state
