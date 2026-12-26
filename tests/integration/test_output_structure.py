@@ -33,7 +33,10 @@ CONFIGS = {
     # With fewer epochs, or with early stopping, the numeric spread is still too small.
     "CTGAN": {"epochs": 100, "batch_size": 100, "patience": 100},
     "TVAE": {"epochs": 20, "batch_size": 100},
-    "PATECTGAN": {"epochs": 100, "batch_size": 10, "teacher_iters": 1, "student_iters": 1},
+    # 400 rows are few. With a smaller epsilon, the noise puts more than 5% of a column in empty bins (#114).
+    "PATECTGAN": {"epochs": 100, "epsilon": 10.0,
+                  "domain": {f"{c}_zscore": (-4, 4)
+                             for c in ("age", "bmi", "children", "charges")}},
     "CART": {"max_depth": 10},
     "DPCART": {"max_depth": 10, "epsilon_per_tree": 1.0, "random_state": 0},
     "SMOTE": {"k_neighbors": 5, "random_state": 42, "target_column": "charges_zscore"},
@@ -145,7 +148,18 @@ def test_output_has_a_valid_structure(model):
 @pytest.mark.parametrize("seed", [1, 2, 3])
 def test_patectgan_keeps_the_numeric_spread(seed):
     """Numeric columns collapsed to one value after about 100 steps, for each seed (#113)."""
-    _check_structure("PATECTGAN", seed)
+    _check_structure("PATECTGAN", seed, {**CONFIGS["PATECTGAN"], "seed": seed})
+
+
+def test_patectgan_finds_the_ranges_with_a_larger_budget():
+    """Without the public ranges, the model finds them with a part of the budget (#114)."""
+    _check_structure("PATECTGAN", 1, {"epochs": 100, "epsilon": 20.0, "seed": 1})
+
+
+@pytest.mark.parametrize("seed", [1, 10])  # both failed on a CPU when the votes had all the weight
+def test_patectgan_keeps_the_numeric_spread_without_noise_on_the_votes(seed):
+    """The votes then control the student. This is the other case where the columns collapsed (#114)."""
+    _check_structure("PATECTGAN", seed, {**CONFIGS["PATECTGAN"], "epsilon": 1e6, "epochs": 300, "seed": seed})
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])

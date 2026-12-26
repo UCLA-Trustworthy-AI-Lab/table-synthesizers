@@ -28,8 +28,8 @@ def _steps(rec):
 
 
 def _patectgan():
-    return PATECTGAN(epochs=3, batch_size=10, verbose=False, teacher_iters=1,
-                     student_iters=1, cuda=False)
+    return PATECTGAN(epochs=3, batch_size=10, verbose=False, warm_start_steps=2, cuda=False,
+                     seed=0)  # without a seed, the privacy noise ignores the global seed
 
 
 def _tabddpm():

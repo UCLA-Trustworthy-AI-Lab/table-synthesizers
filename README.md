@@ -7,7 +7,7 @@ A comprehensive Python library for generating synthetic tabular data using 20 ma
 - **20 Synthesizer Models** - CI tests each model; see [docs/MODEL_STATUS.md](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/blob/main/docs/MODEL_STATUS.md) for the current status of each one
 - **Simple DataFrame Interface** - direct pandas DataFrame input with automatic encoding
 - **GPU Acceleration** - CUDA and Apple Silicon (MPS) support with automatic device detection
-- **Privacy-Preserving Options** - differential privacy with AIM. DPCART and PATECTGAN do not give it now ([#122](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/122), [#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114))
+- **Privacy-Preserving Options** - differential privacy with AIM, DPCART and PATECTGAN. Read the limits in the privacy section below
 - **Externalized Configuration** - JSON config files for 15 models, with runtime overrides
 - **Iterative Training** - batch training across multiple datasets
 - **WandB Integration** - experiment tracking and monitoring
@@ -268,7 +268,7 @@ See [config/README.md](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesi
 | **TVAE** | VAE | GPU | Tabular Variational AutoEncoder |
 | **SMOTE** | Statistical | CPU | Synthetic Minority Oversampling Technique |
 | **CART** | Tree | CPU | Decision tree-based synthesis |
-| **DPCART** | Tree | CPU | CART with random pruning. No privacy guarantee now ([#122](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/122)) |
+| **DPCART** | Tree | CPU | Decision trees with differential privacy |
 | **AIM** | DP | CPU | Adaptive and Iterative Mechanism |
 
 ### Advanced Deep Learning Models
@@ -278,7 +278,7 @@ See [config/README.md](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesi
 | **TabDDPM** | Diffusion | GPU | Diffusion model for tabular data |
 | **AutoDiff** | VAE+Diffusion | GPU | VAE + Diffusion hybrid |
 | **CTGAN** | GAN | GPU | Conditional GAN |
-| **PATECTGAN** | GAN | GPU | CTGAN with teacher networks (PATE). No privacy guarantee now ([#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114)) |
+| **PATECTGAN** | GAN | GPU | GAN with differential privacy (PATE). It almost loses the relations between columns |
 | **TabSyn** | Hybrid | GPU | Advanced tabular synthesis (VAE + Diffusion) |
 | **LTM_VAE** | VAE | GPU | Latent Table Model wrapper (see the note below) |
 | **TabDiff** | Diffusion | GPU | Mixed-type diffusion model (vendored from the official TabDiff code) |
@@ -540,7 +540,7 @@ table-synthesizers/
 │   ├── identity/                  # Identity baseline
 │   ├── TVAE/                      # Tabular VAE
 │   ├── CTGAN/                     # Conditional GAN
-│   ├── PATECTGAN/                 # CTGAN + PATE (no privacy guarantee, #114)
+│   ├── PATECTGAN/                 # GAN with differential privacy (PATE)
 │   ├── TabDDPM/                   # Diffusion model
 │   ├── TabSyn/                    # Advanced tabular synthesis
 │   ├── AutoDiff/                  # VAE + Diffusion hybrid
@@ -551,7 +551,7 @@ table-synthesizers/
 │   ├── CLLM/                      # LLM-based synthesizer (OpenAI API)
 │   ├── SMOTE/                     # Oversampling
 │   ├── CART/                      # Decision tree
-│   ├── DPCART/                    # CART + random pruning (no privacy guarantee, #122)
+│   ├── DPCART/                    # Decision trees with differential privacy
 │   ├── AIM/                       # Adaptive Iterative Mechanism
 │   ├── BayesianNetwork/           # Bayesian network (synthcity)
 │   ├── ARF/                       # Adversarial Random Forest (synthcity)
@@ -642,8 +642,12 @@ synth = TableSynthesizer('DPCART', config={
 > - No privacy expert has reviewed the mechanism.
 > - A model that you saved with an earlier version contains the training table. Delete the file and train again.
 
-> **Warning: do not use PATECTGAN for data that needs privacy.** It accepts `epsilon`, but it does not give differential privacy now.
-> The student network trains on the real data directly, and a saved checkpoint contains the training rows. See [#114](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/114).
+> **Warning: read the limits of PATECTGAN before you use it.**
+>
+> - `epsilon` is the total cost of one `fit()`, with `delta`. The limits of DPCART about `domain`, `missing_columns`, the seed, z-scores and the missing expert review are also true for PATECTGAN.
+> - **Give `domain` for each numeric column.** On `insurance.csv` (1,338 rows, 7 columns) with `epsilon` 1 and no `domain`, the noise hid the range of each numeric column, and the numbers were not usable. `fit()` prints a warning if this occurs. With `domain`, or with `epsilon` 10, the model kept the distribution of each column.
+> - **The model almost loses the relations between the columns.** On the same table, the correlation of `smoker` and `charges` was -0.11 to 0.08 for `epsilon` 1 to 10. The real value is 0.79. With 10 times more rows, it was 0.10 to 0.27. If the relations are important, use AIM or DPCART.
+> - A checkpoint of an earlier version contains the training rows. Delete the file and train again.
 
 ## GPU Acceleration
 

@@ -48,7 +48,7 @@ def get_synthesizer_configs():
         },
         'PATECTGAN': {
             'epochs': 50,  # Reduced for faster execution
-            'batch_size': 500
+            'batch_size': 64
         },
         'TVAE': {
             'epochs': 50,  # Reduced for faster execution

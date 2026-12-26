@@ -60,9 +60,9 @@ def get_realistic_synthesizer_configs():
         },
         
         'PATECTGAN': {
-            'epochs': 300,              # Similar to CTGAN
-            'batch_size': 500,
-            'epsilon': 1.0,             # Not a valid privacy budget now (#114)
+            'epochs': 300,
+            'batch_size': 64,           # Each row costs a part of epsilon
+            'epsilon': 1.0,             # The total privacy budget
             'delta': 1e-5,
             'generator_dim': (256, 256),
             'discriminator_dim': (256, 256)
@@ -212,7 +212,7 @@ def select_optimal_synthesizers(dataset_stats):
     if n_rows >= 1000:
         selected.extend(['CTGAN', 'TVAE'])
         
-    # Add PATECTGAN (no privacy guarantee, #114) and DPCART
+    # Add the models with differential privacy
     if n_rows >= 5000:
         selected.extend(['PATECTGAN', 'DPCART'])
     

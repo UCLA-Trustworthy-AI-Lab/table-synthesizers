@@ -1,4 +1,4 @@
-"""The data format that the networks of CTGAN, PATECTGAN and TVAE need (#85).
+"""The data format that the networks of CTGAN and TVAE need (#85).
 
 A softmax makes each category block, so a category must be one-hot: over 1 column,
 a softmax is always 1.0. A tanh makes each number, so a number must be in [-1, 1].
