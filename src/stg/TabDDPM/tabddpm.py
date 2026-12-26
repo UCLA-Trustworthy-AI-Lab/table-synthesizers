@@ -301,6 +301,9 @@ class TabDDPM(BaseSynthesizer):
         return state
 
   def load_state(self, state):
+        # A state from an older version has no num_bounds. Do not keep the limits of an
+        # earlier training of this object: _generate() uses them to find old models (#80).
+        self.num_bounds = None
         # Sets the attributes based on the provided state dictionary
         for attr, value in state.items():
             setattr(self, attr, value)

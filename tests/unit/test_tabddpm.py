@@ -105,6 +105,16 @@ def test_a_model_from_before_the_fix_must_be_trained_again():
         model.sample(10)
 
 
+def test_an_old_state_does_not_use_the_limits_of_an_earlier_training():
+    """load_state() kept num_bounds of the first training, so the old weights gave wrong samples."""
+    model = _fit(["n0", "c2", "c3"])
+    state = model.get_state()
+    del state["num_bounds"]
+    model.load_state(state)
+    with pytest.raises(RuntimeError, match="[Tt]rain the model again"):
+        model.sample(10)
+
+
 def test_a_loaded_state_gives_the_same_samples():
     model = _fit(["n0", "c2", "c3"])
     loaded = TabDDPM()
