@@ -39,13 +39,19 @@ class TabSynSynthesizer(BaseSynthesizer):
             synth.train(df)
             synthetic = synth.sample(1000, return_dataframe=True)
         # all temp files removed automatically
+
+    ``random_state`` is the seed for training and sampling. If it is not set,
+    ``seed`` is used. If neither is set, the seed is 0. Each ``sample(n)`` call
+    starts from this seed, so a second call gives the same rows.
     """
     
-    def __init__(self, data_info=None, dataset_name=None, epochs=1000, **kwargs):
+    def __init__(self, data_info=None, dataset_name=None, epochs=1000, random_state=None, **kwargs):
         if not TABSYN_AVAILABLE:
             raise ImportError("TabSyn dependencies are required for TabSynSynthesizer")
         
         super().__init__(data_info=data_info, **kwargs)
+        if random_state is not None:
+            self._seed = random_state
         
         # TabSyn parameters
         self.dataset_name = dataset_name or f"tabsyn_dataset_{id(self)}"
@@ -142,7 +148,8 @@ class TabSynSynthesizer(BaseSynthesizer):
                     "--dataname", self.dataset_name,
                     "--method", "vae",
                     "--mode", "train",
-                    "--epochs", str(self.epochs)
+                    "--epochs", str(self.epochs),
+                    "--seed", self._subprocess_seed()
                 ], capture_output=True, text=True, check=False, env=env)
 
             # Print subprocess output for debugging
@@ -166,7 +173,8 @@ class TabSynSynthesizer(BaseSynthesizer):
                     "--dataname", self.dataset_name,
                     "--method", "tabsyn",
                     "--mode", "train",
-                    "--epochs", str(self.epochs)
+                    "--epochs", str(self.epochs),
+                    "--seed", self._subprocess_seed()
                 ], capture_output=True, text=True, check=False, env=env)
 
             # Print subprocess output for debugging
@@ -198,6 +206,10 @@ class TabSynSynthesizer(BaseSynthesizer):
 
         self.stop_threading()
     
+    def _subprocess_seed(self) -> str:
+        """The seed for the training and sampling subprocesses. They do not see set_seed()."""
+        return str(int(self._seed)) if self._seed is not None else "0"
+
     def _train(self, train_data):
         """Not used - we override train() directly."""
         pass
@@ -238,7 +250,8 @@ class TabSynSynthesizer(BaseSynthesizer):
                 "--dataname", self.dataset_name,
                 "--method", "tabsyn",
                 "--mode", "sample",
-                "--save_path", save_path
+                "--save_path", save_path,
+                "--seed", self._subprocess_seed()
             ], capture_output=True, text=True, check=False)
 
             # Print subprocess output for debugging

@@ -56,6 +56,7 @@ def get_args():
     parser.add_argument('--mode', type=str, default='train', help='Mode: train or sample.')
     parser.add_argument('--method', type=str, default='tabsyn', help='Method: tabsyn or baseline.')
     parser.add_argument('--gpu', type=int, default=0, help='GPU index.')
+    parser.add_argument('--seed', type=int, default=None, help='Random seed. Not set: a different result each time.')
 
 
     ''' configs for CTGAN '''
