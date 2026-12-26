@@ -690,13 +690,6 @@ def train_and_generate(model_name, train_df, config, num_samples, is_gpu_model=T
                 }
 
             except Exception as cpu_error:
-                # Restore CUDA_VISIBLE_DEVICES even on failure
-                if original_cuda_visible is not None:
-                    os.environ['CUDA_VISIBLE_DEVICES'] = original_cuda_visible
-                else:
-                    if 'CUDA_VISIBLE_DEVICES' in os.environ:
-                        del os.environ['CUDA_VISIBLE_DEVICES']
-
                 print(f"❌ {model_name} also failed on CPU: {type(cpu_error).__name__}: {str(cpu_error)}")
                 print(f"Traceback: {traceback.format_exc()[:500]}")
 

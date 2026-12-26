@@ -1,0 +1,23 @@
+name: Lint
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  ruff:
+    name: Ruff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      # The rules are in pyproject.toml. Pinned, so a new ruff cannot break main.
+      - run: pip install ruff==0.17.8
+      - run: ruff check --output-format=github .
