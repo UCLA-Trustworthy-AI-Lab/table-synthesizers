@@ -1,9 +1,14 @@
+import logging
+
 from .scripts.train import train
 from .scripts.sample import sample
 
 
+from .. import model_file
 from ..base import BaseSynthesizer
 from ..training import TrainingProgress
+
+logger = logging.getLogger(__name__)
 
 
 class TabDDPM(BaseSynthesizer):
@@ -26,10 +31,10 @@ class TabDDPM(BaseSynthesizer):
         Generates n samples similar to the training data.
 
     get_state()
-        Retrieves the current state of the synthesizer, including the training data and diffusion model.
+        Returns the settings and the trained model. It holds no rows of the training table.
 
     load_state(checkpoint)
-        Loads the synthesizer state from a given checkpoint.
+        Loads the state from a dict or from a file path.
 
     Parameters
     ----------
@@ -295,15 +300,28 @@ class TabDDPM(BaseSynthesizer):
     seed = self.seed,
     num_bounds = self.num_bounds)
         
+  # The settings and the results of the training. No rows of the training table.
+  # The encoder of a numeric column keeps up to 1000 sorted values of the column: it needs
+  # them to return the original units. So a file is not private.
+  _STATE = ("data_info", "_data_info_is_derived", "target", "steps", "lr", "weight_decay", "model_type",
+            "model_params", "num_timesteps", "gaussian_loss_type", "scheduler", "seed", "sample_batch_size",
+            "num_cols", "ord_cols", "encoders", "feature_names", "empirical_class_dist", "num_bounds",
+            "diffusion_fn", "ema_model")
+
   def get_state(self):
-        # Returns a dictionary of the current state of all attributes
-        state = {attr: getattr(self, attr) for attr in self.__dict__}
-        return state
+        return {name: getattr(self, name) for name in self._STATE if hasattr(self, name)}
 
   def load_state(self, state):
+        state = model_file.load(state)
+        if state.get("encoded_data") is not None:
+            logger.warning("This TabDDPM file is from an old version. It contains the full training table, so do "
+                           "not share it. Save the model again, and delete the old file.")
         # A state from an older version has no num_bounds. Do not keep the limits of an
         # earlier training of this object: _generate() uses them to find old models (#80).
         self.num_bounds = None
-        # Sets the attributes based on the provided state dictionary
-        for attr, value in state.items():
-            setattr(self, attr, value)
+        self.encoded_data = None
+        for name in self._STATE:
+            if name in state:
+                setattr(self, name, state[name])
+        if not hasattr(self, "device"):
+            self.set_device("auto")
