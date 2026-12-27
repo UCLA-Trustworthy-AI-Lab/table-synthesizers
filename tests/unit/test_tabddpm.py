@@ -137,3 +137,53 @@ def test_a_loaded_state_gives_the_same_samples():
     loaded = TabDDPM()
     loaded.load_state(model.get_state())
     assert torch.equal(loaded.sample(50), model.sample(50))
+
+
+def _table_model():
+    rng = np.random.default_rng(0)
+    table = pd.DataFrame({"x": rng.normal(size=300), "c": rng.choice(["a", "b", "z"], 300),
+                          "y": rng.choice(["u", "v"], 300)})
+    model = TabDDPM(steps=2, num_timesteps=5)
+    model.fit(table)
+    return model
+
+
+def test_the_state_has_no_rows_and_no_tools_of_the_process():
+    """The state had the full encoded training table, a logger and the managers."""
+    model = _table_model()
+    state = model.get_state()
+    assert model.encoded_data is not None and len(model.encoded_data) == 300
+    tables = [k for k, v in state.items() if isinstance(v, (pd.DataFrame, pd.Series))
+              or isinstance(v, (np.ndarray, torch.Tensor)) and 300 in v.shape]
+    assert not tables
+    assert not {"encoded_data", "_logger", "data_manager", "config_manager", "train_data", "device"} & set(state)
+
+
+@pytest.mark.parametrize("as_file", [True, False])
+def test_a_loaded_model_returns_the_same_table(tmp_path, as_file):
+    model = _table_model()
+    source = model.get_state()
+    if as_file:
+        source = tmp_path / "model.pt"
+        torch.save(model.get_state(), source)
+    loaded = TabDDPM()
+    loaded.load_state(source)
+    pd.testing.assert_frame_equal(loaded.sample(50, return_dataframe=True), model.sample(50, return_dataframe=True))
+
+
+def test_an_old_file_loads_without_its_rows_and_gives_a_warning(caplog):
+    model = _table_model()
+    old = dict(model.__dict__)   # the state of the old version
+    loaded = TabDDPM()
+    manager = loaded.data_manager
+    with caplog.at_level("WARNING"):
+        loaded.load_state(old)
+    assert "training table" in caplog.text
+    assert loaded.encoded_data is None and loaded.data_manager is manager
+    pd.testing.assert_frame_equal(loaded.sample(50, return_dataframe=True), model.sample(50, return_dataframe=True))
+
+
+def test_a_load_does_not_keep_the_rows_of_an_earlier_training():
+    model = _table_model()
+    model.load_state(_table_model().get_state())
+    assert model.encoded_data is None
