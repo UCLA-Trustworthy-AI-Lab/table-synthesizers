@@ -36,6 +36,8 @@ from typing import Dict, Any, Optional, List, Union
 from datetime import datetime
 import logging
 
+from . import model_file
+
 
 class DataManager:
     """
@@ -181,9 +183,7 @@ class DataManager:
             self.logger.warning(f"Checkpoint not found: {file_path}")
             return None
 
-        # Use weights_only=False for compatibility with custom classes
-        # Note: Only load checkpoints from trusted sources
-        checkpoint = torch.load(file_path, weights_only=False)
+        checkpoint = model_file.load(file_path)  # it does not know the model, so it can only warn
         self.logger.info(f"Loaded checkpoint: {file_path}")
         return checkpoint
 

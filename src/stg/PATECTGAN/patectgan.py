@@ -7,8 +7,9 @@ import torch
 from torch import nn
 from torch.nn import functional
 
+from .. import model_file
 from ..base import BaseSynthesizer
-from ..DPCART.dpcart import Categories, fit_tree
+from ..DPCART.dpcart import Bins, Categories, fit_tree
 from ..private_table import SHARED_SETTINGS, PrivateColumnsMixin, public_dtype
 from ..training import TrainingProgress
 from .pate import LEAKY, Teachers, r1_penalty, vote_sigma, zcdp_epsilon
@@ -349,13 +350,18 @@ class PATECTGAN(PrivateColumnsMixin, BaseSynthesizer):
 
     # --- Checkpoints -----------------------------------------------------------------------
 
+    @staticmethod
+    def file_classes():
+        """The classes that get_state() can hold (see model_file)."""
+        return [Bins, Categories, *model_file.pandas_classes()]
+
     def get_state(self):
         """Only private results: no rows, no teachers and no exact statistics."""
         return {"columns": self._columns, "layout": self._layout, "privacy": self.privacy,
                 "generator": self._generator.state_dict(), "student_disc": self.student_disc.state_dict()}
 
     def load_state(self, checkpoint):
-        state = torch.load(checkpoint, weights_only=False)
+        state = model_file.load(checkpoint, self.file_classes)
         if "privacy" not in state:
             raise ValueError("This PATECTGAN checkpoint is from an earlier version. It has no privacy guarantee, "
                              "and it contains the training rows (#114). Delete it and train again.")

@@ -11,8 +11,9 @@ import warnings
 import time
 import threading
 
+from .. import model_file
 from ..base import BaseSynthesizer
-from ..CTGAN.model_format import ModelFormatMixin
+from ..CTGAN.model_format import ModelFormat, ModelFormatMixin
 from ..run_metrics import grad_norm, weight_norm
 from ..training import EarlyStopping, TrainingProgress, setting_alias
 
@@ -293,6 +294,11 @@ class TVAE(ModelFormatMixin, BaseSynthesizer):
 
         self.model_loaded=True
         
+  @staticmethod
+  def file_classes():
+      """The classes that get_state() can hold (see model_file)."""
+      return [TableTransformerInfo, TransformerInfo, ModelFormat]
+
   def get_state(self):
       """Write necessary model states into one dictionary."""
       state = {
@@ -306,11 +312,7 @@ class TVAE(ModelFormatMixin, BaseSynthesizer):
         
   def load_state(self, checkpoint):
       """Load state from a file path or dictionary"""
-      # Handle both file paths and pre-loaded dictionaries
-      if isinstance(checkpoint, dict):
-          state = checkpoint
-      else:
-          state = torch.load(checkpoint, map_location="cpu", weights_only=False)
+      state = model_file.load(checkpoint, self.file_classes)
       
       self._transformer = state['transformer']
       self._format = state.get('format')  # An old checkpoint has no format.

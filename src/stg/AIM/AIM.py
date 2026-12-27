@@ -34,6 +34,7 @@ import numpy as np
 import pandas as pd
 import torch
 
+from .. import model_file
 from ..base import BaseSynthesizer
 from ..DPCART.dpcart import Bins, Categories, private_range
 from ..private_table import PrivateColumnsMixin, public_dtype
@@ -407,13 +408,7 @@ class AIM(PrivateColumnsMixin, BaseSynthesizer):
         return {name: getattr(self, name) for name in self._STATE}
 
     def load_state(self, checkpoint):
-        from pathlib import Path
-
-        state = (
-            torch.load(checkpoint, weights_only=False)
-            if isinstance(checkpoint, (str, Path))
-            else checkpoint
-        )
+        state = model_file.load(checkpoint)
         if "stored_data" in state:
             raise ValueError(
                 "This AIM checkpoint is from an old version. It contains the training table, so do not share "
