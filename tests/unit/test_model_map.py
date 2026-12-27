@@ -58,7 +58,7 @@ def test_model_for_nodeid(nodeid, expected):
         (["scripts/env_check.py"], "models", ["tooling"]),
         (["tests/unit/test_env_check.py", "src/stg/AIM/AIM.py"], "models", ["AIM", "tooling"]),
         (["README.md", "docs/README.md"], "none", []),
-        ([".github/workflows/slack-notify.yml"], "none", []),
+        ([".github/workflows/slack-notify.yml"], "models", ["tooling"]),
         ([], "none", []),
     ],
 )
