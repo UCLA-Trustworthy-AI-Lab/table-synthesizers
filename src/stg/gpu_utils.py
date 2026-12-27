@@ -9,6 +9,8 @@ import torch
 import logging
 from typing import Optional, Dict, Tuple
 
+logger = logging.getLogger(__name__)
+
 
 def detect_best_device() -> torch.device:
     """
@@ -28,15 +30,15 @@ def detect_best_device() -> torch.device:
         device = torch.device("cuda")
         gpu_name = torch.cuda.get_device_name(0)
         gpu_memory = torch.cuda.get_device_properties(0).total_memory / 1024**3
-        logging.info(f"Detected CUDA GPU: {gpu_name} ({gpu_memory:.1f} GB)")
+        logger.info(f"Detected CUDA GPU: {gpu_name} ({gpu_memory:.1f} GB)")
         return device
     elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
         device = torch.device("mps")
-        logging.info("Detected Apple Silicon GPU (MPS)")
+        logger.info("Detected Apple Silicon GPU (MPS)")
         return device
     else:
         device = torch.device("cpu")
-        logging.info("No GPU detected, using CPU")
+        logger.info("No GPU detected, using CPU")
         return device
 
 
@@ -154,7 +156,7 @@ def get_optimal_batch_size(
         else:                       # Entry-level GPUs
             recommended_batch_size = min(32, max_batch_size, dataset_size // 10)
 
-        logging.info(
+        logger.info(
             f"GPU memory: {gpu_memory_gb:.1f}GB, "
             f"Available: {available_memory_mb:.0f}MB, "
             f"Recommended batch size: {recommended_batch_size}"

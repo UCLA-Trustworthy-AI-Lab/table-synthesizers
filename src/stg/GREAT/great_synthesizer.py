@@ -40,6 +40,7 @@ def _patch_great_trainer():
         def _patched_fit(self, data, column_names=None, conditional_col=None,
                          resume_from_checkpoint=False):
             import logging
+            logger = logging.getLogger(__name__)
             from be_great.great import (
                 GReaTDataCollator, GReaTDataset, GReaTTrainer,
                 TrainingArguments, _array_to_dataframe,
@@ -49,11 +50,11 @@ def _patch_great_trainer():
             self._update_column_information(df)
             self._update_conditional_information(df, conditional_col)
 
-            logging.info("Convert data into HuggingFace dataset object...")
+            logger.info("Convert data into HuggingFace dataset object...")
             great_ds = GReaTDataset.from_pandas(df)
             great_ds.set_tokenizer(self.tokenizer)
 
-            logging.info("Create GReaT Trainer...")
+            logger.info("Create GReaT Trainer...")
             training_args = TrainingArguments(
                 self.experiment_dir,
                 num_train_epochs=self.epochs,
@@ -68,7 +69,7 @@ def _patch_great_trainer():
                 data_collator=GReaTDataCollator(self.tokenizer),
             )
 
-            logging.info("Start training...")
+            logger.info("Start training...")
             great_trainer.train(resume_from_checkpoint=resume_from_checkpoint)
             return great_trainer
 

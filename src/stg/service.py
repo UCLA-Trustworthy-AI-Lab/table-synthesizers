@@ -10,8 +10,8 @@ Set ``STG_MODE``:
     probe    print the GPU, the driver and the network state as one JSON line
 
 Optional: STG_RUN_ID, STG_SOURCE_RUN_ID, STG_REASON_FILE (gets the reason for a failure),
-STG_MODEL_SHA256 (the expected digest of the model file) and STG_RECORD_EXTRA (a JSON object
-that goes to the record).
+STG_MODEL_SHA256 (the expected digest of the model file), STG_RECORD_EXTRA (a JSON object
+that goes to the record), STG_LOG_LEVEL and STG_LOG_FORMAT (stg.log_setup).
 
 Exit codes: 0 success, 1 error, 2 invalid input, 3 the output check failed.
 
@@ -22,7 +22,6 @@ digest before it opens the file.
 import hashlib
 import json
 import os
-import re
 import shutil
 import socket
 import subprocess
@@ -33,13 +32,15 @@ import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
+from stg import log_setup
+from stg.log_setup import SECRET_KEY
+
 MODES = ("train", "sample", "probe")
 # The models that tests/test_service.py trains, saves, loads and samples.
 MODELS = ("CTGAN", "TVAE")
 INPUT_FILES = ("transform_output.csv", "checkpoint.json", "data_info.json")
 CONFIG_DIR = Path(__file__).resolve().parent / "default_configs"
 NOT_SETTINGS = ("model", "N", "model_type", "description", "speedup", "quality", "backend")
-SECRET_KEY = re.compile(r"(api[_-]?key|secret|password|token|access[_-]?key)", re.IGNORECASE)
 MAX_REASON = 1000
 
 
@@ -259,6 +260,10 @@ def main(env=None):
     try:
         if mode not in MODES:
             raise InvalidInput(f"STG_MODE must be one of: {', '.join(MODES)}. It is {mode!r}.")
+        try:
+            log_setup.setup(env)
+        except ValueError as error:
+            raise InvalidInput(str(error)) from error
         {"train": train, "sample": sample, "probe": probe}[mode](env)
         return 0
     except InvalidInput as error:

@@ -239,3 +239,9 @@ def test_a_model_from_a_gpu_can_sample_on_a_cpu(tmp_path, model, monkeypatch):
     assert b"cuda:0" in (run.model / "model.pt").read_bytes()
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     assert run.sample() == 0, run.reason.read_text()
+
+
+def test_a_wrong_log_level_is_invalid_input(run):
+    assert run.train(STG_LOG_LEVEL="loud") == 2
+    assert "STG_LOG_LEVEL" in run.reason.read_text()
+    assert not run.model.exists()
