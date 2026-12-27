@@ -177,7 +177,7 @@ docker run --rm --gpus all --network none -v "$PWD/work":/work \
 
 - `config.json` changes the default settings of the model (`src/stg/default_configs/default_<model>.json`).
 - `train` writes `model.pt`, `run_meta.json` and `metrics/`. The model file does not hold the training rows. `run_meta.json` holds the class labels and the standard deviations of the training data.
-- `sample` writes `synthetic_data.csv`, `run.json` and `metrics/`. It first compares the SHA-256 of `model.pt` with the value of the training run. A model file is a Python pickle, so **use only model files that you trust**. Set `STG_MODEL_SHA256` to compare with a value that you kept in a different place.
+- `sample` writes `synthetic_data.csv`, `run.json` and `metrics/`. It first compares the SHA-256 of `model.pt` with the value of the training run. The files of CTGAN, TVAE and PATECTGAN open with a short list of known classes, so a changed file cannot run code. The files of the other models have no such protection, so **use only model files that you trust**. `STG_TRUST_MODEL_FILES=1` turns the protection off, for a file that you made. Set `STG_MODEL_SHA256` to compare with a value that you kept in a different place.
 - `sample` fails with exit code 3 if the output is broken: a wrong label, a missing or infinite number, or, for 1,000 rows or more, a column with one class only or a spread below 0.1 or above 10 times the real value. These checks do not measure quality or privacy.
 - `STG_MODE=probe` prints the GPU, the driver and the network state.
 - Exit codes: 0 success, 1 error, 2 invalid input, 3 broken output. `STG_REASON_FILE` names a file for the reason.

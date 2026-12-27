@@ -1,6 +1,6 @@
 from .models import Discriminator, Generator, Residual
 from .data_sampler import DataSampler
-from .model_format import ModelFormatMixin
+from .model_format import ModelFormat, ModelFormatMixin
 
 import numpy as np
 import torch
@@ -8,6 +8,7 @@ from torch import optim
 import pandas as pd
 
 from torch.nn import functional
+from torch.utils.data import DataLoader
 
 import warnings
 import time
@@ -16,7 +17,8 @@ import logging
 from packaging import version
 
 
-from ..base import BaseSynthesizer
+from .. import model_file
+from ..base import BaseSynthesizer, SimpleTensorDataset
 from ..run_metrics import weight_norm
 from ..training import EarlyStopping, TrainingProgress, setting_alias
 
@@ -366,6 +368,15 @@ class CTGAN(ModelFormatMixin, BaseSynthesizer):
         
         self.model_loaded=True
         
+  @staticmethod
+  def file_classes():
+      """The classes that get_state() can hold (see model_file)."""
+      from torch.utils.data import _utils, sampler
+
+      # The DataLoader has the training rows. The file of the service does not have it.
+      return [TransformerInfo, DataSampler, ModelFormat, SimpleTensorDataset, DataLoader, sampler.BatchSampler,
+              sampler.SequentialSampler, sampler.RandomSampler, _utils.collate.default_collate]
+
   def get_state(self):
       """Write necessary model states into one dictionary."""
       state = {
@@ -380,7 +391,7 @@ class CTGAN(ModelFormatMixin, BaseSynthesizer):
         
   def load_state(self, checkpoint):
       """Load state from checkpoint"""
-      state = torch.load(checkpoint, map_location="cpu", weights_only=False)
+      state = model_file.load(checkpoint, self.file_classes)
 
       if not hasattr(self, '_device'):
           self.set_device()

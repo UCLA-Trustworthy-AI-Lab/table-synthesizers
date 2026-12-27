@@ -14,6 +14,7 @@ from torch.utils.data import DataLoader, TensorDataset
 from sklearn.preprocessing import MinMaxScaler, OneHotEncoder, LabelEncoder
 
 # Import managers as strict dependencies
+from . import model_file
 from .data_manager import DataManager
 from .config_manager import ConfigManager
 from .training import TrainingSettings, setting_alias
@@ -716,7 +717,7 @@ class BaseSynthesizer:
         return False
 
     # Load the checkpoint file
-    checkpoint_data = torch.load(checkpoint_path, weights_only=False)
+    checkpoint_data = model_file.load(checkpoint_path, getattr(self, "file_classes", None))
 
     # Pass the checkpoint data directly to load_state
     # The checkpoint dict contains both the model state and metadata

@@ -25,6 +25,7 @@ import numpy as np
 import pandas as pd
 import torch
 
+from .. import model_file
 from ..base import BaseSynthesizer
 from ..run_folder import RunFolderMixin
 from .tabdiff_ref_utils import get_column_name_mapping
@@ -745,11 +746,7 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
         }
 
     def load_state(self, checkpoint):
-        state = (
-            torch.load(checkpoint, weights_only=False)
-            if isinstance(checkpoint, str)
-            else checkpoint
-        )
+        state = model_file.load(checkpoint)
         self.dataset_name = state["dataset_name"]
         self.stored_data = state["stored_data"]
         self.original_dtypes = state["original_dtypes"]
