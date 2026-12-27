@@ -13,7 +13,7 @@ import io
 # Use src/ next to this file when stg is not installed (the images install it).
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src'))
 
-from stg import log_setup, storage
+from stg import log_setup, storage, wandb_export
 from stg.log_setup import SECRET_KEY
 from stg.run_metrics import Recorder, SystemMonitor
 from stg.tableSynthesizer import DEFAULT_MODELS, TableSynthesizer
@@ -103,7 +103,7 @@ def main():
     parser.add_argument('--profile', default='quick', choices=['quick', 'default', 'production'],
                        help='Configuration profile to use')
     parser.add_argument('--with-wandb', action='store_true',
-                       help='Enable WandB experiment tracking')
+                       help='Also send the metrics and the config to Weights & Biases (same as STG_WANDB=1)')
     parser.add_argument('--template', type=str, default=None,
                        help='Configuration template to apply')
     parser.add_argument('--select-training-model', type=str, default=None,
@@ -136,6 +136,9 @@ def main():
     for location in (config_path, transformed_data_path, output_path):
         storage.check_allowed(location)
     monitor_interval = _monitor_interval()
+    use_wandb = wandb_export.enabled(flag=args.with_wandb)
+    if use_wandb:
+        wandb_export.check()
 
     started_at = _now()
     inputs = {}
@@ -224,6 +227,8 @@ def main():
             _write_metrics(run_dir, recorder, outputs)
         except Exception as exc:  # Do not hide the training error.
             print(f"Could not write the metrics of the failed run: {exc!r}", file=sys.stderr)
+        if use_wandb:
+            wandb_export.export(recorder, run_id, model, config, ok=False)
         raise
 
     # Convert sampled_data to DataFrame if needed
@@ -267,6 +272,8 @@ def main():
         "outputs": outputs,
     }
     storage.write_text(storage.join(run_dir, "manifest.json"), json.dumps(manifest, indent=2))
+    if use_wandb:   # after the manifest: the run is complete, also if W&B has a problem
+        wandb_export.export(recorder, run_id, model, config, ok=True)
     print(f"Synthetic data saved to {outputs['synthetic_data.csv']['uri']}")
     print(f"Run folder: {run_dir}")
 

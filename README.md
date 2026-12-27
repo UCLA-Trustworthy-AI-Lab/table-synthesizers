@@ -706,6 +706,14 @@ python train_all_compatible_models.py \
 
 See `src/stg/wandb_manager.py` for the options.
 
+`main.py` can also send the metrics of a run to W&B:
+
+1. Install the package: `pip install "table-synthesizers[wandb]"`. The images do not have it.
+2. Set `STG_WANDB=1`, or use `--with-wandb`. A `WANDB_API_KEY` alone sends nothing.
+3. Give the key as `WANDB_API_KEY` or `WANDB_API_KEY_FILE`. Set `WANDB_MODE=offline` to write local files only. `WANDB_PROJECT` and `WANDB_ENTITY` select the target.
+
+At the end of the run, W&B gets the rows of both metrics files and the run config. It gets no rows of the table. If the config has a list of categories (`domain`), W&B gets that list. If W&B has a problem, the run is still complete, and the log shows a warning.
+
 ## Documentation
 
 Full documentation is available in the [docs/](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/tree/main/docs/) directory:
