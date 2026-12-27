@@ -136,6 +136,27 @@ docker run --rm -v "$PWD/work":/work \
 - Give extra pytest options in `PYTEST_ADDOPTS`, for example `-e PYTEST_ADDOPTS="-k ctgan"`.
 - A command after the image name runs instead of the modes, for example `docker run --rm <image> python -c "import stg"`.
 
+#### Evaluate a run
+
+`STG_TASK=eval` compares the synthetic table of a finished `main.py` run with real data. It writes `metrics/eval.json` into the run folder one time, and changes no other file.
+
+```bash
+docker run --rm -v "$PWD/work":/work \
+  -e STG_TASK=eval \
+  -e STG_EVAL_RUN=/work/out/CTGAN/<run_id> \
+  -e TRANSFORMED_DATA_PATH=/work/in \
+  -e EVAL_DATA_URI=/work/holdout.csv \
+  -e STG_EVAL_TARGET=income \
+  ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest
+```
+
+- `EVAL_DATA_URI` is a CSV of real rows that the training did not use, with the columns of `transform_output.csv`. **Make it with the transformer of the training table**, or the numbers are wrong.
+- `STG_EVAL_TARGET` is optional. It is the original name of the column to predict. Without it, `utility` is `null`.
+- `fidelity`: the distance of each column, the mean correlation difference and the SDMetrics quality score. `fidelity_of_the_training_rows` has the same numbers for the real training rows, as a reference.
+- `utility`: a random forest trains on synthetic rows (`tstr`) or real rows (`trtr`), and the test is on the holdout. `baseline` ignores the features. RMSE and MAE are in the units of the transformed table.
+- `privacy`: the rate of exact copies, the share of rows that are closer to a training row than to a holdout row (about 0.5 is expected), and the nearest-neighbor distances.
+- The file has numbers only, and no pass or fail. The numbers use the real data, so they are **not differentially private**, also for AIM, PATECTGAN and DPCART. They do not prove that a table is private.
+
 #### Service modes: keep the trained model
 
 `main.py` discards the model at the end of the run. The service modes keep it, so you can sample again without training. They read and write folders only, and they need no network. They support CTGAN and TVAE.

@@ -1,0 +1,300 @@
+"""Compare the synthetic table of a finished run with the real data (#60, step 4).
+
+It writes ``metrics/eval.json`` into the run folder: numbers only, no pass or fail. The lab
+decides the limits (#45). Set STG_TASK=eval for main.py, and:
+
+    STG_EVAL_RUN           the run folder (it has manifest.json)
+    TRANSFORMED_DATA_PATH  the input folder of the training run
+    EVAL_DATA_URI          a CSV of real rows that the training did not use, with the columns of
+                           transform_output.csv. Make it with the transformer of the training table.
+    STG_EVAL_TARGET        optional: the column to predict (the original name), for the utility
+
+All numbers are in the units of the transformed table, for example z-scores.
+"""
+
+import hashlib
+import io
+import json
+import logging
+import os
+import warnings
+from datetime import datetime, timezone
+
+import numpy as np
+import pandas as pd
+
+from . import storage
+from .output_check import _kinds
+
+logger = logging.getLogger(__name__)
+SEED = 0
+MAX_FIT_ROWS = 20000       # rows to train each model of the utility
+MAX_DISTANCE_ROWS = 5000   # rows of each table for the nearest neighbors
+MAX_LABELS = 20            # a column with more labels is not in the correlation difference
+EVAL_FILE = "metrics/eval.json"
+PRIVATE_MODELS = ("AIM", "PATECTGAN", "DPCART")
+NOTE = ("These numbers use the real data. They are not differentially private, also for a model with a "
+        "privacy guarantee. They do not prove that the synthetic table is private or good.")
+
+
+def _numbers(table):
+    """float32, then rounded: a model returns float32, and a CSV file has more digits."""
+    out = table.apply(pd.to_numeric, errors="coerce").astype(np.float32).astype(float).round(4)
+    return out.replace([np.inf, -np.inf], np.nan) + 0.0   # -0.0 becomes 0.0
+
+
+def _value(number):
+    number = float(number)
+    return round(number, 6) if np.isfinite(number) else None
+
+
+def _sample(table, rows):
+    return table if len(table) <= rows else table.sample(rows, random_state=SEED)
+
+
+# ---- fidelity --------------------------------------------------------------
+
+def _column_distance(real, syn, categorical):
+    """0 is equal, 1 is no overlap: total variation or Kolmogorov-Smirnov."""
+    real, syn = np.sort(real.dropna()), np.sort(syn.dropna())
+    if not len(real) or not len(syn):
+        return None
+    values = np.union1d(real, syn)
+    below = [np.searchsorted(x, values, "right") / len(x) for x in (real, syn)]
+    if categorical:
+        shares = [np.diff(b, prepend=0.0) for b in below]
+        return _value(np.abs(shares[0] - shares[1]).sum() / 2)
+    return _value(np.abs(below[0] - below[1]).max())
+
+
+def _correlation(table, labels, kinds):
+    parts = []
+    for name, kind in kinds.items():
+        if kind != "categorical":
+            parts.append(table[name].to_numpy())
+        elif len(labels[name]) <= MAX_LABELS:
+            parts += [(table[name] == label).to_numpy(dtype=float) for label in labels[name]]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        # A constant column has no correlation. 0 makes a lost relation visible.
+        return np.nan_to_num(np.atleast_2d(np.corrcoef(parts))) if parts else np.zeros((0, 0))
+
+
+def _sdmetrics_score(real, syn, kinds):
+    from sdmetrics.reports.single_table import QualityReport
+
+    metadata = {"columns": {c: {"sdtype": "categorical" if k == "categorical" else "numerical"}
+                            for c, k in kinds.items()}}
+    report = QualityReport()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        report.generate(real, syn, metadata, verbose=False)
+    return _value(report.get_score())
+
+
+def fidelity(real, syn, kinds):
+    columns = {c: _column_distance(real[c], syn[c], k == "categorical") for c, k in kinds.items()}
+    known = [v for v in columns.values() if v is not None]
+    labels = {c: np.unique(real[c].dropna()) for c, k in kinds.items() if k == "categorical"}
+    keep = [t.dropna() for t in (real, syn)]
+    out = {"column_distance": columns, "column_distance_mean": _value(np.mean(known)) if known else None,
+           "correlation_difference_mean": None, "sdmetrics_quality_score": None}
+    if min(map(len, keep)) >= 2:
+        a, b = (_correlation(t, labels, kinds) for t in keep)
+        upper = np.triu_indices(len(a), 1)
+        if len(upper[0]):
+            out["correlation_difference_mean"] = _value(np.abs(a - b)[upper].mean())
+    try:
+        out["sdmetrics_quality_score"] = _sdmetrics_score(real, syn, kinds)
+    except Exception as error:   # a number less, not a failed evaluation
+        out["sdmetrics_reason"] = type(error).__name__
+    return out
+
+
+# ---- utility ---------------------------------------------------------------
+
+def _classification(model, x, y):
+    from sklearn.metrics import accuracy_score, precision_recall_fscore_support, roc_auc_score
+
+    guess, share = model.predict(x), model.predict_proba(x)
+    precision, recall, f1, _ = precision_recall_fscore_support(y, guess, average="macro", zero_division=0)
+    out = {"accuracy": _value(accuracy_score(y, guess)), "precision_macro": _value(precision),
+           "recall_macro": _value(recall), "f1_macro": _value(f1), "roc_auc_macro": None}
+    known, classes = list(model.classes_), np.unique(y)
+    if len(classes) > 1 and set(classes) <= set(known):
+        out["roc_auc_macro"] = _value(np.mean([roc_auc_score(y == c, share[:, known.index(c)]) for c in classes]))
+    else:
+        out["roc_auc_reason"] = "the holdout has one class, or a class that the training rows do not have"
+    return out
+
+
+def _regression(model, x, y):
+    from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+
+    guess = model.predict(x)
+    mse = mean_squared_error(y, guess)
+    return {"rmse": _value(np.sqrt(mse)), "mse": _value(mse), "mae": _value(mean_absolute_error(y, guess)),
+            "r2": _value(r2_score(y, guess)) if len(y) > 1 else None}
+
+
+def utility(train, holdout, syn, kinds, target):
+    """Train on synthetic (tstr) or real rows (trtr), and test both on the holdout."""
+    from sklearn.dummy import DummyClassifier, DummyRegressor
+    from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+
+    classify = kinds[target] == "categorical"
+    tables = {"tstr": syn.dropna(), "trtr": train.dropna()}
+    rows = min(MAX_FIT_ROWS, *map(len, tables.values()))
+    test = holdout.dropna()
+    out = {"task": "classification" if classify else "regression", "target": target,
+           "fit_rows": rows, "test_rows": len(test)}
+    features = [c for c in kinds if c != target]
+    if not features or not len(test):
+        return {**out, "reason": "no feature column or no complete holdout row"}
+    tables["baseline"] = tables["trtr"]   # it ignores the features
+    score = _classification if classify else _regression
+    for name, table in tables.items():
+        if not rows:
+            out[name] = {"reason": "no complete row"}
+            continue
+        table = table.sample(rows, random_state=SEED)
+        if classify and table[target].nunique() < 2:
+            out[name] = {"reason": "the target has one class only"}
+            continue
+        if name == "baseline":
+            model = DummyClassifier(strategy="most_frequent") if classify else DummyRegressor()
+        else:
+            kind = RandomForestClassifier if classify else RandomForestRegressor
+            model = kind(n_estimators=100, random_state=SEED)
+        # The labels are numbers such as 1.0. As text, scikit-learn takes them as classes.
+        y, y_test = (t[target].map(repr).to_numpy() if classify else t[target].to_numpy() for t in (table, test))
+        model.fit(table[features].to_numpy(), y)
+        out[name] = score(model, test[features].to_numpy(), y_test)
+    return out
+
+
+# ---- privacy ---------------------------------------------------------------
+
+def _space(tables, reference, kinds):
+    """Numbers in units of the training spread. Two different labels have the distance 1."""
+    parts = [[] for _ in tables]
+    for name, kind in kinds.items():
+        if kind == "categorical":
+            for label in np.unique(pd.concat([t[name] for t in tables])):
+                for part, table in zip(parts, tables):
+                    part.append((table[name] == label).to_numpy(dtype=float) / np.sqrt(2))
+        else:
+            spread = float(reference[name].std(ddof=0)) or 1.0
+            for part, table in zip(parts, tables):
+                part.append(table[name].to_numpy() / spread)
+    return [np.column_stack(part) for part in parts]
+
+
+def _copies(table, train_rows):
+    return _value(np.mean([row in train_rows for row in table.itertuples(index=False, name=None)]))
+
+
+def privacy(train, holdout, syn, kinds):
+    """Each number has a reference: the holdout rows were not in the training."""
+    from sklearn.neighbors import NearestNeighbors
+
+    train, holdout, syn = (t.dropna() for t in (train, holdout, syn))
+    if min(len(train), len(holdout), len(syn)) < 2:
+        return {"reason": "fewer than 2 complete rows in a table"}
+    rows = set(train.itertuples(index=False, name=None))
+    # Equal numbers of rows: a larger table has nearer neighbors by chance.
+    n = min(MAX_DISTANCE_ROWS, len(train), len(holdout))
+    near = [train.sample(n, random_state=SEED), holdout.sample(n, random_state=SEED), _sample(syn, MAX_DISTANCE_ROWS)]
+    a, b, s = _space(near, train, kinds)
+    to_train, to_holdout = NearestNeighbors(n_neighbors=2).fit(a), NearestNeighbors(n_neighbors=1).fit(b)
+    d_train, d_holdout = to_train.kneighbors(s)[0], to_holdout.kneighbors(s)[0][:, 0]
+    closer = np.where(np.isclose(d_train[:, 0], d_holdout), 0.5, d_train[:, 0] < d_holdout)
+
+    def ratio(d):
+        return _value(np.median(np.divide(d[:, 0], d[:, 1], out=np.ones(len(d)), where=d[:, 1] > 0)))
+
+    d_reference = to_train.kneighbors(b)[0]
+    return {"exact_copy_rate": _copies(syn, rows), "exact_copy_rate_holdout": _copies(holdout, rows),
+            "closer_to_train_share": _value(closer.mean()), "closer_to_train_share_expected": 0.5,
+            "distance_to_train_median": _value(np.median(d_train[:, 0])),
+            "distance_to_train_median_holdout": _value(np.median(d_reference[:, 0])),
+            "nndr_median": ratio(d_train), "nndr_median_holdout": ratio(d_reference),
+            "neighbor_rows": n, "synthetic_rows": len(s)}
+
+
+# ---- one evaluation --------------------------------------------------------
+
+def _target_column(target, data_info):
+    info = data_info["transform_info"].get(target)
+    if info is None:
+        raise ValueError(f"STG_EVAL_TARGET names the column {target!r}, but data_info.json does not have it.")
+    names = list(info["transformed_dtypes"])
+    if len(names) != 1:
+        raise ValueError(f"The target {target!r} has {len(names)} transformed columns. The evaluation needs 1.")
+    return names[0]
+
+
+def evaluate(train, holdout, synthetic, data_info, target=None):
+    """All tables have the columns of transform_output.csv. Returns a dict that JSON can hold."""
+    for name, table in (("holdout", holdout), ("synthetic", synthetic)):
+        if list(table.columns) != list(train.columns):
+            raise ValueError(f"The columns of the {name} table are not those of transform_output.csv.")
+        if table.empty:
+            raise ValueError(f"The {name} table has no rows.")
+    column = _target_column(target, data_info) if target else None
+    kinds = _kinds(train.columns, data_info)
+    train, holdout, synthetic = map(_numbers, (train, holdout, synthetic))
+    return {"rows": {"train": len(train), "holdout": len(holdout), "synthetic": len(synthetic)},
+            "rows_with_missing_values": {"train": int(train.isna().any(axis=1).sum()),
+                                         "holdout": int(holdout.isna().any(axis=1).sum()),
+                                         "synthetic": int(synthetic.isna().any(axis=1).sum())},
+            "fidelity": fidelity(holdout, synthetic, kinds),
+            # The same distance between real rows and real rows: a synthetic table is not better than this.
+            "fidelity_of_the_training_rows": fidelity(holdout, train, kinds),
+            "utility": utility(train, holdout, synthetic, kinds, column) if column else None,
+            "privacy": privacy(train, holdout, synthetic, kinds)}
+
+
+def _read(uri, files, name, expected=None):
+    if not storage.exists(uri):
+        raise FileNotFoundError(f"{name} not found at {uri}")
+    data = storage.read_bytes(uri)
+    digest = hashlib.sha256(data).hexdigest()
+    if expected is not None and digest != expected:
+        raise ValueError(f"{name} at {uri} is not the file of this run: the SHA-256 is not that of manifest.json.")
+    files[name] = {"uri": uri, "sha256": digest, "bytes": len(data)}
+    return data
+
+
+def run(env=None):
+    """Read the files, check that they belong to the run, and write metrics/eval.json one time."""
+    env = os.environ if env is None else env
+    names = ("STG_EVAL_RUN", "TRANSFORMED_DATA_PATH", "EVAL_DATA_URI")
+    missing = [n for n in names if not env.get(n)]
+    if missing:
+        raise ValueError(f"STG_TASK=eval needs {', '.join(missing)}.")
+    run_dir, data_dir, holdout_uri = (env[n] for n in names)
+    for location in (run_dir, data_dir, holdout_uri):
+        storage.check_allowed(location)
+    out = storage.join(run_dir, EVAL_FILE)
+    if storage.exists(out):
+        raise storage.StorageError(f"{out} already exists. An evaluation never overwrites a file.")
+    files = {}
+    # A run with no manifest is not complete.
+    manifest = json.loads(_read(storage.join(run_dir, "manifest.json"), files, "manifest.json"))
+    inputs, outputs = manifest["inputs"], manifest["outputs"]
+    syn = _read(storage.join(run_dir, "synthetic_data.csv"), files, "synthetic_data.csv",
+                outputs["synthetic_data.csv"]["sha256"])
+    train, info = (_read(storage.join(data_dir, n), files, n, inputs[n]["sha256"])
+                   for n in ("transform_output.csv", "data_info.json"))
+    holdout = _read(holdout_uri, files, "holdout")
+    if files["holdout"]["sha256"] == files["transform_output.csv"]["sha256"]:
+        raise ValueError("EVAL_DATA_URI is the training table. Give real rows that the training did not use.")
+    tables = [pd.read_csv(io.BytesIO(data)) for data in (train, holdout, syn)]
+    result = {"run_id": manifest["run_id"], "model": manifest["model"], "note": NOTE,
+              "model_has_privacy_guarantee": manifest["model"] in PRIVATE_MODELS, "seed": SEED,
+              "evaluated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "image": env.get("STG_IMAGE"), "files": files,
+              **evaluate(*tables, json.loads(info), env.get("STG_EVAL_TARGET") or None)}
+    storage.write_text(out, json.dumps(result, indent=2, allow_nan=False))
+    logger.info("Evaluation written to %s", out)
+    return result

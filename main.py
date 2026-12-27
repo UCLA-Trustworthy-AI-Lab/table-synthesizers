@@ -99,6 +99,7 @@ def main():
                'metrics/system.jsonl and manifest.json. Set STG_SYSTEM_METRICS_INTERVAL to the '
                'seconds between system samples (default 10). '
                'Set STG_LOG_LEVEL (default INFO) and STG_LOG_FORMAT (text or json) for the log on stderr. '
+               'Set STG_TASK=eval to compare a finished run with real data (stg/evaluate.py). '
                'Set STG_RUN_ID to name the run. Set STG_REQUIRE_OBJECT_STORAGE=1 to refuse local paths.')
     parser.add_argument('--profile', default='quick', choices=['quick', 'default', 'production'],
                        help='Configuration profile to use')
@@ -117,6 +118,14 @@ def main():
                        help='Path or URI of the output root')
     args = parser.parse_args()
     log_setup.setup()
+
+    task = os.environ.get('STG_TASK') or 'train'
+    if task not in ('train', 'eval'):
+        raise ValueError(f"STG_TASK must be train or eval, not {task!r}.")
+    if task == 'eval':
+        from stg import evaluate
+        evaluate.run()
+        return
 
     print("="*80)
     print("TABLE SYNTHESIZERS - Training with Management System")
