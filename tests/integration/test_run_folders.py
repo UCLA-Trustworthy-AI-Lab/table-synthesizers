@@ -1,5 +1,6 @@
 """TabSyn and TabDiff train in a folder of their own, and not in the installed package."""
 import os
+import pickle
 import shutil
 from pathlib import Path
 
@@ -69,13 +70,34 @@ def test_the_folder_goes_when_the_training_fails(name, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("name", ["TabDiff"], indirect=True)   # TabSyn has no state
+def test_a_saved_model_does_not_hold_the_training_rows(name):
+    synthesizer, table = TableSynthesizer(name, {"epochs": 2, "seed": 0}), _table(0)
+    try:
+        synthesizer.model.train(table)
+        state = synthesizer.get_checkpoint()
+    finally:
+        synthesizer.model.cleanup()
+    assert not [key for key, value in state.items() if isinstance(value, pd.DataFrame)]
+    # The rows in each form that the training files have: CSV text, float64 and float32.
+    # The weights have millions of float32 numbers, so some are equal to a value by chance.
+    whole = pickle.dumps(state)
+    small = pickle.dumps({**state, "files": {k: v for k, v in state["files"].items() if not k.endswith(".pt")}})
+    for column in ("x", "y"):
+        found = sum(repr(float(v)).encode() in whole or np.float64(v).tobytes() in whole
+                    or np.float32(v).tobytes() in small or np.float64(np.float32(v)).tobytes() in small
+                    for v in table[column])
+        # 10 quantiles convert the values back. Some of them are real values, such as the minimum.
+        assert found <= 10, f"{found} of the {len(table)} values of {column} are in the state"
+
+
+@pytest.mark.parametrize("name", ["TabDiff"], indirect=True)
 def test_a_saved_model_does_not_need_the_folder_of_the_training(name, tmp_path, caplog):
     trained, loaded = (TableSynthesizer(name, {"epochs": 2, "seed": 0}) for _ in range(2))
     try:
         trained.model.train(_table(0))
         expected = trained.model.sample(20, return_dataframe=True)
         torch.save(trained.get_checkpoint(), tmp_path / "model.pt")
-        assert "contains the full training table" in caplog.text
+        assert "contains the full training table" not in caplog.text
 
         # Its own state: the old folder goes, and the model can sample.
         old_folder = trained.model._run_dir
@@ -88,6 +110,7 @@ def test_a_saved_model_does_not_need_the_folder_of_the_training(name, tmp_path, 
             trained.get_checkpoint()
         loaded.load_checkpoint(tmp_path / "model.pt")
         pd.testing.assert_frame_equal(loaded.model.sample(20, return_dataframe=True), expected)
+        assert len(loaded.model.sample()) == 200   # by default, as many rows as the training table
         # A loaded model can be saved again.
         trained.load_checkpoint(loaded.get_checkpoint())
         pd.testing.assert_frame_equal(trained.model.sample(20, return_dataframe=True), expected)

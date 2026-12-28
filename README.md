@@ -691,9 +691,9 @@ synth = TableSynthesizer('DPCART', config={
 
 > **Warning: read the limits of TabDiff before you save a model or make a short run.**
 >
-> - A saved model contains the full training table, because sampling needs it. Do not share the file.
-> - With `epochs` of 1 or less, or a table with one column, TabDiff does not train. Its samples are copies of real training rows, and it prints a warning.
-> - A model that you saved with an earlier version contains the training table, but no trained weights, and cannot be loaded now. Delete the file and train again.
+> - A saved model does not contain the training rows, but it is not private. It contains each different value of each category or text column. If a column has a different value in each row, such as a name or an ID, the file contains all of them, so remove such columns before the training. The file also contains 10 to 1,000 quantiles of each numeric column. Some quantiles are real values, for example the minimum and the maximum. For a table of 10 rows or fewer, they are all the values.
+> - With `epochs` of 1 or less, or a table with one column, TabDiff does not train. Its samples are copies of real training rows, and it prints a warning. A saved model then contains the full training table.
+> - A model that you saved with an earlier version contains the training table, and cannot be loaded now. Delete the file and train again.
 
 ## GPU Acceleration
 

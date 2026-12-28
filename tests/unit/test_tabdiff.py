@@ -197,13 +197,22 @@ def test_tabdiff_large_sample(sample_data):
 # ------------------------------------------------------------------
 # Saved files and copied rows
 # ------------------------------------------------------------------
-def test_tabdiff_old_file_without_weights_is_refused(sample_data):
-    old = {**TabDiffSynthesizer().get_state(), "stored_data": sample_data, "run_dir": "/deleted"}
-    old.pop("weights", None)
+@pytest.mark.parametrize("weights", [{}, {"weights": {"best_ema_model_1.0_2.pt": b""}}])
+def test_tabdiff_old_file_with_the_training_table_is_refused(sample_data, weights):
+    old = {**TabDiffSynthesizer().get_state(), "stored_data": sample_data, **weights}
     model = TabDiffSynthesizer()
-    with pytest.raises(ValueError, match="no trained weights.*[Tt]rain again"):
+    with pytest.raises(ValueError, match="full training table.*Train again"):
         model.load_state(old)
     assert not model.trained
+
+
+def test_tabdiff_save_warns_if_the_file_holds_the_training_table(sample_data, caplog):
+    TabDiffSynthesizer().get_state()
+    assert "full training table" not in caplog.text
+    model = TabDiffSynthesizer(epochs=1)   # copies rows, so it must keep them
+    model.fit(sample_data)
+    model.get_state()
+    assert "contains the full training table" in caplog.text
 
 
 @pytest.mark.parametrize("epochs, columns", [(1, ["feature1", "target"]), (5, ["feature1"])])
