@@ -65,3 +65,18 @@ def test_no_seed_is_the_same_as_seed_0():
 def test_a_second_sample_call_gives_the_same_rows():
     _, (first, second) = _first_run(seed=1)
     pd.testing.assert_frame_equal(first, second)
+
+
+def test_no_row_is_a_repeat_of_another_row():
+    """TabSyn trains on 90% of the table, made that number of rows, and repeated them to get more."""
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"x": rng.normal(size=60), "label": rng.choice(["a", "b"], 60), "y": rng.normal(size=60)})
+    model = TableSynthesizer("TabSyn", {"epochs": 3, "seed": 1}).model
+    try:
+        model.train(df)
+        few, many = (model.sample(n, return_dataframe=True) for n in (60, 250))
+    finally:
+        model.cleanup()
+    assert len(few) == 60 and len(many) == 250
+    assert not few.duplicated().any() and not many.duplicated().any()
+    pd.testing.assert_frame_equal(many.head(54), few.head(54))   # the first batch is always the same

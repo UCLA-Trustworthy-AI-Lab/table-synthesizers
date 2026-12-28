@@ -233,6 +233,7 @@ class TabSynSynthesizer(RunFolderMixin, BaseSynthesizer):
                 "--method", "tabsyn",
                 "--mode", "sample",
                 "--save_path", save_path,
+                "--num-samples", str(n_samples),
                 "--seed", self._subprocess_seed()
             ], capture_output=True, text=True, check=False, cwd=self._run_dir)
 
@@ -258,15 +259,9 @@ class TabSynSynthesizer(RunFolderMixin, BaseSynthesizer):
                 print(f"[TabSyn][sample] Restored original column names: {list(synthetic_df.columns)}", flush=True)
                 synthetic_df = self._tokens_to_categories(synthetic_df)
             
-            # Ensure we get the requested number of samples
-            if len(synthetic_df) > n_samples:
-                synthetic_df = synthetic_df.head(n_samples)
-            elif len(synthetic_df) < n_samples:
-                # Repeat data if we have fewer samples than requested
-                repeats = (n_samples + len(synthetic_df) - 1) // len(synthetic_df)
-                synthetic_df = pd.concat([synthetic_df] * repeats, ignore_index=True)
-                synthetic_df = synthetic_df.head(n_samples)
-            
+            if len(synthetic_df) != n_samples:
+                raise RuntimeError(f"TabSyn made {len(synthetic_df)} rows, and not {n_samples}")
+
         except Exception as e:
             print(f"TabSyn sampling error: {e}")
             raise RuntimeError(f"TabSyn sampling failed: {e}")
