@@ -121,3 +121,17 @@ def test_vae_number_loss_is_zero_without_numeric_columns():
     mse_loss, _, _, _ = compute_loss(empty, torch.tensor([[0], [1]]), empty, [torch.zeros(2, 2)],
                                      torch.zeros(2, 3, 4), torch.zeros(2, 3, 4))
     assert mse_loss.item() == 0
+
+
+# ------------------------------------------------------------------
+# Copied rows
+# ------------------------------------------------------------------
+
+@pytest.mark.skipif(not TABSYN_AVAILABLE, reason="TabSyn dependencies not installed")
+@pytest.mark.parametrize("epochs, columns", [(1, ["feature1", "target"]), (5, ["feature1"])])
+def test_tabsyn_warns_that_the_rows_are_copies(sample_data, caplog, epochs, columns):
+    model = TabSynSynthesizer(epochs=epochs)
+    for step in (lambda: model.fit(sample_data[columns]), lambda: model.sample(3, return_dataframe=True)):
+        caplog.clear()
+        step()
+        assert [r.levelname for r in caplog.records if "copies of real training rows" in r.message] == ["WARNING"]

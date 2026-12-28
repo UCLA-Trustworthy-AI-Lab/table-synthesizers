@@ -47,6 +47,7 @@ The core install has 10 models. The other models need an extra:
 - **synthcity:** it declares dependencies that conflict with current torch, and it has no solution on Python 3.12. If the install fails, use the [synthcity image](#docker-images), or follow the steps in `docker/Dockerfile.synthcity`.
 - **AIM on Linux aarch64:** `pac-synth` has no wheel. In a checkout, drop it with `uv pip install -r requirements-aim.txt --override requirements-aim-overrides.txt`.
 - **TabSyn and TabDiff** write temporary training files into their installed package folder, so they fail if `site-packages` is read-only.
+- **TabSyn does not train** with `epochs` of 1 or less, or with a table of one column. Its samples are then copies of real training rows, and it prints a warning.
 
 ### From Source
 
