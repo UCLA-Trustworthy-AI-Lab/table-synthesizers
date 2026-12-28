@@ -16,6 +16,7 @@
   "tabdiff/main.py + tabdiff/metrics.py (lazy imports)": "wandb is imported only when logging is on (a no-op logger replaces it for --no_wandb/--debug). eval.mle.mle (xgboost, prdc) and eval.visualize_density (plotly) are imported only inside the metric that uses them. Training and sampling through stg then need none of these packages.",
   "tabdiff/trainer.py (categorical-only tables)": "split_num_cat_target() returns an empty float32 array for the numeric part when the table has no numeric columns. Upstream called .astype on the Tensor that the identity num_inverse returns and crashed.",
   "tabdiff/main.py (checkpoint and result paths)": "tabdiff/ckpt and tabdiff/result are relative to the current folder, not to the source file. stg's TabDiffSynthesizer runs main.py in a temporary folder for each training, so runs do not share files and the installed package can be read-only.",
-  "tabdiff/main.py (num_workers)": "the training DataLoader has num_workers 0 instead of 4 (#124): the data is in memory, and spawn (macOS) cannot pickle the dataset."
+  "tabdiff/main.py (num_workers)": "the training DataLoader has num_workers 0 instead of 4 (#124): the data is in memory, and spawn (macOS) cannot pickle the dataset.",
+  "utils_train.py + tabdiff/main.py (transforms.pkl)": "training saves the fitted conversion of the values (quantiles, category names) next to config.pkl. Test mode with --no_eval reads it, and not the training rows, so stg can save a model without the training table. Upstream fits the conversion again on the training rows for each sampling run."
  }
 }

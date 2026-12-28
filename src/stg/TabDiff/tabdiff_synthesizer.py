@@ -120,7 +120,8 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
         self.dataset_name = dataset_name or f"tabdiff_{id(self)}"
 
         # State
-        self.stored_data: Optional[pd.DataFrame] = None
+        self.stored_data: Optional[pd.DataFrame] = None   # only if the samples are copies of rows
+        self._n_rows: Optional[int] = None
         self.original_dtypes: Optional[pd.Series] = None
         self.numeric_cols: List[str] = []
         self.categorical_cols: List[str] = []
@@ -435,7 +436,8 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
         self.start_threading()
         self.set_seed(self._seed)
 
-        self.stored_data = train_data.copy()
+        self.stored_data = None
+        self._n_rows = len(train_data)
         self.original_dtypes = train_data.dtypes
         self._column_order = list(train_data.columns)
         self._bootstrap_sampling = False
@@ -457,6 +459,7 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
         if self._epochs <= 1:
             self.trained = True
             self._bootstrap_sampling = True
+            self.stored_data = train_data.copy()
             self._warn_copied_rows("epochs is 1 or less")
             self.stop_threading()
             return
@@ -464,6 +467,7 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
         if train_data.shape[1] <= 1:
             self.trained = True
             self._bootstrap_sampling = True
+            self.stored_data = train_data.copy()
             self._warn_copied_rows("the table has one column")
             self.stop_threading()
             return
@@ -616,8 +620,8 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
             synthetic_df = self._recover_sample_frame(result_dir)
 
         # Restore original column names
-        if self.stored_data is not None and synthetic_df.shape[1] == len(self.stored_data.columns):
-            synthetic_df.columns = self.stored_data.columns
+        if self._column_order is not None and synthetic_df.shape[1] == len(self._column_order):
+            synthetic_df.columns = self._column_order
             synthetic_df = self._tokens_to_categories(synthetic_df)
 
         # Trim/pad to requested size
@@ -641,15 +645,15 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
 
     def _is_valid_sample_frame(self, df: pd.DataFrame) -> bool:
         """A generated-sample table: the training schema's width, and not a metrics table."""
-        if self.stored_data is None:
+        if self._column_order is None:
             return True
-        if df.shape[1] != len(self.stored_data.columns):
+        if df.shape[1] != len(self._column_order):
             return False
         return not self._METRIC_TABLE_COLUMNS.intersection(set(map(str, df.columns)))
 
     def _recover_sample_frame(self, result_dir: str) -> pd.DataFrame:
         """Newest samples.csv / samples_*.csv under ``result_dir`` that is a valid sample table."""
-        if self.stored_data is None:
+        if self._column_order is None:
             raise RuntimeError("TabDiff returned a non-sample CSV and no stored schema is available")
         candidates = []
         for pattern in ("samples.csv", "samples_*.csv"):
@@ -664,7 +668,7 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
                 return candidate
         raise RuntimeError(
             "TabDiff sampling completed, but no generated sample CSV with the expected "
-            f"{len(self.stored_data.columns)} columns was found under {result_dir}"
+            f"{len(self._column_order)} columns was found under {result_dir}"
         )
 
     def _encode_for_tensor(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -676,7 +680,7 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
 
     def sample(self, n=None, return_dataframe=False):
         if n is None:
-            n = len(self.stored_data) if self.stored_data is not None else 100
+            n = self._n_rows if self._n_rows is not None else 100
 
         synthetic_df = self._generate(int(n))
         if return_dataframe:
@@ -705,7 +709,7 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
         ):
             return self._last_generated_df
 
-        if self.stored_data is not None:
+        if self._column_order is not None:
             return pd.DataFrame(tensor_samples.numpy(), columns=self._column_order)
         return pd.DataFrame(tensor_samples.numpy())
 
@@ -738,29 +742,46 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
     # Checkpointing
     # ------------------------------------------------------------------
 
-    def _read_weights(self) -> Dict[str, bytes]:
-        """The files of the trained model that sampling reads: the checkpoint and its config."""
+    # What sampling reads next to the checkpoint: the settings, and the conversion of the values.
+    _SAMPLING_FILES = ("config.pkl", "transforms.pkl")
+
+    def _info_path(self) -> str:
+        return self._in_run_dir("data", self.dataset_name, "info.json")
+
+    def _read_files(self) -> Dict[str, bytes]:
+        """The files that sampling needs. None of them holds the training rows."""
         checkpoint = self._find_checkpoint()
         if checkpoint is None:
             raise RuntimeError("This TabDiff model has no trained weights to save. Its files were deleted "
                                "(cleanup), or the training did not write a checkpoint.")
+        folder = os.path.dirname(checkpoint)
         files = {}
-        for path in (checkpoint, os.path.join(os.path.dirname(checkpoint), "config.pkl")):
+        for path in (checkpoint, *(os.path.join(folder, name) for name in self._SAMPLING_FILES), self._info_path()):
             with open(path, "rb") as f:
                 files[os.path.basename(path)] = f.read()   # sampling reads the epoch from the name
         return files
 
+    def _write_files(self, files: Dict[str, bytes]):
+        for name, content in files.items():
+            name = os.path.basename(name)
+            path = self._info_path() if name == "info.json" else os.path.join(self._checkpoint_dir(), name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(content)
+
     def get_state(self):
-        weights = None
-        if self.stored_data is not None:
-            if not self._bootstrap_sampling:
-                weights = self._read_weights()
-            logger.warning("The saved TabDiff model contains the full training table, "
-                           "because sampling needs it. Do not share the file.")
+        files = None
+        if self._bootstrap_sampling:
+            logger.warning("The saved TabDiff model contains the full training table, because its samples "
+                           "are copies of the rows. Do not share the file.")
+        elif self._column_order is not None:
+            files = self._read_files()
         return {
-            "weights": weights,
+            "files": files,
             "dataset_name": self.dataset_name,
             "stored_data": self.stored_data,
+            "n_rows": self._n_rows,
+            "token_columns": self._token_columns if files else {},
             "original_dtypes": self.original_dtypes,
             "numeric_cols": self.numeric_cols,
             "categorical_cols": self.categorical_cols,
@@ -776,30 +797,28 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
     def load_state(self, checkpoint):
         state = model_file.load(checkpoint)
         copies_rows = state.get("_bootstrap_sampling", False)
-        weights = state.get("weights")
-        if state["stored_data"] is not None and not copies_rows and not weights:
-            raise ValueError("This TabDiff file is from an old version. It contains the full training table, but "
-                             "no trained weights, so it cannot make samples. Train again, and delete the file.")
+        files, table = state.get("files"), state["stored_data"]
+        if table is not None and not copies_rows:
+            raise ValueError("This TabDiff file is from an old version, and cannot be loaded. It contains the "
+                             "full training table, so do not share it. Train again, and delete the file.")
         self.cleanup()   # the files of an earlier training of this object
         self._task_config_path = None   # sampling uses the config that is saved with the weights
         self.dataset_name = state["dataset_name"]
-        self.stored_data = state["stored_data"]
+        self.stored_data = table
+        self._n_rows = len(table) if table is not None else state.get("n_rows")
+        self._token_columns = state.get("token_columns", {})
         self.original_dtypes = state["original_dtypes"]
         self.numeric_cols = state["numeric_cols"]
         self.categorical_cols = state["categorical_cols"]
         self._column_order = state.get("column_order")
         self.target_column = state.get("target_column")
         self._bootstrap_sampling = copies_rows
-        if self.stored_data is None:
+        if not copies_rows and not files:
             return   # the state of a model without a training
 
-        if not copies_rows:
+        if files:
             self._check_repo_available()
             self._new_run_dir()
-            self._prepare_data(self.stored_data)   # also keeps the token map
-            os.makedirs(self._checkpoint_dir())
-            for name, content in weights.items():
-                with open(os.path.join(self._checkpoint_dir(), os.path.basename(name)), "wb") as f:
-                    f.write(content)
+            self._write_files(files)
         self.trained = True
         self.model_loaded = True

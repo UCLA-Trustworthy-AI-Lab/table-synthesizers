@@ -21,7 +21,9 @@ import warnings
 
 from copy import deepcopy
 
-from utils_train import TabDiffDataset
+from types import SimpleNamespace
+
+from utils_train import TabDiffDataset, load_transforms, save_transforms
 
 warnings.filterwarnings('ignore')
 
@@ -133,39 +135,44 @@ def main(args):
     ## Load training data
     batch_size = raw_config['train']['main']['batch_size']
 
-    train_data = TabDiffDataset(dataname, data_dir, info, y_only=args.y_only, isTrain=True, dequant_dist=raw_config['data']['dequant_dist'], int_dequant_factor=raw_config['data']['int_dequant_factor'])
-    train_loader = DataLoader(
-        train_data,
-        batch_size = batch_size,
-        shuffle = True,
-        # stg: upstream has 4 workers. The data is in memory, so workers are slower, and spawn (macOS)
-        # cannot send the dataset to them (#124). The order of the rows does not change.
-        num_workers = 0,
-    )
-    d_numerical, categories = train_data.d_numerical, train_data.categories
-    
-    val_data = TabDiffDataset(dataname, data_dir, info, y_only=args.y_only, isTrain=False, dequant_dist=raw_config['data']['dequant_dist'], int_dequant_factor=raw_config['data']['int_dequant_factor'])
-
-    ## Load Metrics
-    real_data_path = f'synthetic/{dataname}/real.csv'
-    test_data_path = f'synthetic/{dataname}/test.csv'
-    val_data_path = f'synthetic/{dataname}/val.csv'
-    if not os.path.exists(val_data_path):
-        print(f"{args.dataname} does not have its validation set. During MLE evaluation, a validation set will be splitted from the training set!")
-        val_data_path = None
-    if args.mode == 'train':
-        metric_list = ["density"]
+    # stg: with --no_eval, sampling needs the conversion of the values and not the training rows
+    if args.mode == 'test' and getattr(args, 'no_eval', False) and not (args.report or args.impute):
+        train_data = load_transforms(os.path.join(os.path.dirname(ckpt_path), 'transforms.pkl'))
+        train_loader, val_data, metrics = None, None, SimpleNamespace(info=info)
     else:
-        if is_dcr:
-            metric_list = ["dcr"]
-        else:
-            metric_list = [
-                "density", 
-                "mle", 
-                "c2st",
-            ]
-    metrics = TabMetrics(real_data_path, test_data_path, val_data_path, info, device, metric_list=metric_list)
+        train_data = TabDiffDataset(dataname, data_dir, info, y_only=args.y_only, isTrain=True, dequant_dist=raw_config['data']['dequant_dist'], int_dequant_factor=raw_config['data']['int_dequant_factor'])
+        train_loader = DataLoader(
+            train_data,
+            batch_size = batch_size,
+            shuffle = True,
+            # stg: upstream has 4 workers. The data is in memory, so workers are slower, and spawn (macOS)
+            # cannot send the dataset to them (#124). The order of the rows does not change.
+            num_workers = 0,
+        )
     
+        val_data = TabDiffDataset(dataname, data_dir, info, y_only=args.y_only, isTrain=False, dequant_dist=raw_config['data']['dequant_dist'], int_dequant_factor=raw_config['data']['int_dequant_factor'])
+
+        ## Load Metrics
+        real_data_path = f'synthetic/{dataname}/real.csv'
+        test_data_path = f'synthetic/{dataname}/test.csv'
+        val_data_path = f'synthetic/{dataname}/val.csv'
+        if not os.path.exists(val_data_path):
+            print(f"{args.dataname} does not have its validation set. During MLE evaluation, a validation set will be splitted from the training set!")
+            val_data_path = None
+        if args.mode == 'train':
+            metric_list = ["density"]
+        else:
+            if is_dcr:
+                metric_list = ["dcr"]
+            else:
+                metric_list = [
+                    "density", 
+                    "mle", 
+                    "c2st",
+                ]
+        metrics = TabMetrics(real_data_path, test_data_path, val_data_path, info, device, metric_list=metric_list)
+    d_numerical, categories = train_data.d_numerical, train_data.categories
+
     ## Load the module and models
     raw_config['unimodmlp_params']['d_numerical'] = d_numerical
     raw_config['unimodmlp_params']['categories'] = (categories+1).tolist()  # add one for the mask category
@@ -300,6 +307,7 @@ def main(args):
         config_save_path = raw_config['model_save_path']
         with open (os.path.join(config_save_path, 'config.pkl'), 'wb') as f:
             pickle.dump(raw_config, f)
+        save_transforms(train_data, os.path.join(config_save_path, 'transforms.pkl'))  # stg
         trainer.run_loop()
 
 

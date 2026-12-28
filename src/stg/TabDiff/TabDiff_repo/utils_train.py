@@ -1,5 +1,7 @@
 import numpy as np
 import os
+import pickle
+from types import SimpleNamespace
 
 import src
 from torch.utils.data import Dataset
@@ -55,6 +57,25 @@ class TabDiffDataset(Dataset):
     def __len__(self):
         return self.X.shape[0]
 
+def identity(x):
+    """stg: a function and not a lambda, so that save_transforms() can pickle it."""
+    return x
+
+
+# stg: sampling needs only these parts of the training dataset, and not its rows
+TRANSFORMS = ("num_inverse", "int_inverse", "cat_inverse", "d_numerical", "categories")
+
+
+def save_transforms(dataset, path):
+    with open(path, "wb") as f:
+        pickle.dump({name: getattr(dataset, name) for name in TRANSFORMS}, f)
+
+
+def load_transforms(path):
+    with open(path, "rb") as f:
+        return SimpleNamespace(**pickle.load(f))
+
+
 def preprocess(dataset_path, y_only=False, dequant_dist='none', int_dequant_factor=0.0, task_type = 'binclass', inverse = False, cat_encoding = None, concat = True):
     
     T_dict = {}
@@ -94,9 +115,9 @@ def preprocess(dataset_path, y_only=False, dequant_dist='none', int_dequant_fact
 
 
         if inverse:
-            num_inverse = dataset.num_transform.inverse_transform if dataset.num_transform is not None else lambda x: x
-            int_inverse = dataset.int_transform.inverse_transform if dataset.int_transform is not None else lambda x: x
-            cat_inverse = dataset.cat_transform.inverse_transform if dataset.cat_transform is not None else lambda x: x
+            num_inverse = dataset.num_transform.inverse_transform if dataset.num_transform is not None else identity
+            int_inverse = dataset.int_transform.inverse_transform if dataset.int_transform is not None else identity
+            cat_inverse = dataset.cat_transform.inverse_transform if dataset.cat_transform is not None else identity
 
             return X_num, X_cat, categories, d_numerical, num_inverse, int_inverse, cat_inverse
         else:
