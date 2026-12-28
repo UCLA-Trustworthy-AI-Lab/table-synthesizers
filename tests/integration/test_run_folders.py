@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+import torch
 
 import stg
 from stg.tableSynthesizer import DEFAULT_MODELS, TableSynthesizer
@@ -68,20 +69,28 @@ def test_the_folder_goes_when_the_training_fails(name, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("name", ["TabDiff"], indirect=True)   # TabSyn has no state
-def test_a_model_loads_the_state_of_a_trained_model(name):
-    trained, loaded = (TableSynthesizer(name, {"epochs": 2, "seed": 0}).model for _ in range(2))
+def test_a_saved_model_does_not_need_the_folder_of_the_training(name, tmp_path, caplog):
+    trained, loaded = (TableSynthesizer(name, {"epochs": 2, "seed": 0}) for _ in range(2))
     try:
-        trained.train(_table(0))
-        expected = trained.sample(20, return_dataframe=True)
-        loaded.load_state(trained.get_state())
-        pd.testing.assert_frame_equal(loaded.sample(20, return_dataframe=True), expected)
-        loaded.cleanup()   # must not delete the folder of the trained model
-        pd.testing.assert_frame_equal(trained.sample(20, return_dataframe=True), expected)
-        # Its own state: the folder stays its own, so cleanup() must delete it.
-        folder = trained._run_dir
-        trained.load_state(trained.get_state())
-        trained.cleanup()
-        assert not os.path.exists(folder)
+        trained.model.train(_table(0))
+        expected = trained.model.sample(20, return_dataframe=True)
+        torch.save(trained.get_checkpoint(), tmp_path / "model.pt")
+        assert "contains the full training table" in caplog.text
+
+        # Its own state: the old folder goes, and the model can sample.
+        old_folder = trained.model._run_dir
+        trained.load_checkpoint(trained.get_checkpoint())
+        assert not os.path.exists(old_folder)
+        pd.testing.assert_frame_equal(trained.model.sample(20, return_dataframe=True), expected)
+
+        trained.model.cleanup()   # as when the Python process of the training stops
+        with pytest.raises(RuntimeError, match="no trained weights"):
+            trained.get_checkpoint()
+        loaded.load_checkpoint(tmp_path / "model.pt")
+        pd.testing.assert_frame_equal(loaded.model.sample(20, return_dataframe=True), expected)
+        # A loaded model can be saved again.
+        trained.load_checkpoint(loaded.get_checkpoint())
+        pd.testing.assert_frame_equal(trained.model.sample(20, return_dataframe=True), expected)
     finally:
-        trained.cleanup()
-        loaded.cleanup()
+        trained.model.cleanup()
+        loaded.model.cleanup()

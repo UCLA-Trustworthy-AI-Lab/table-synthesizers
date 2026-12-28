@@ -192,3 +192,30 @@ def test_tabdiff_large_sample(sample_data):
     model.fit(sample_data)
     samples = model.sample(200, return_dataframe=True)
     assert samples.shape == (200, sample_data.shape[1])
+
+
+# ------------------------------------------------------------------
+# Saved files and copied rows
+# ------------------------------------------------------------------
+def test_tabdiff_old_file_without_weights_is_refused(sample_data):
+    old = {**TabDiffSynthesizer().get_state(), "stored_data": sample_data, "run_dir": "/deleted"}
+    old.pop("weights", None)
+    model = TabDiffSynthesizer()
+    with pytest.raises(ValueError, match="no trained weights.*[Tt]rain again"):
+        model.load_state(old)
+    assert not model.trained
+
+
+@pytest.mark.parametrize("epochs, columns", [(1, ["feature1", "target"]), (5, ["feature1"])])
+def test_tabdiff_warns_that_the_rows_are_copies(sample_data, caplog, epochs, columns):
+    message = "copies of real training rows"
+    model = TabDiffSynthesizer(epochs=epochs)
+    model.fit(sample_data[columns])
+    assert message in caplog.text
+
+    loaded = TabDiffSynthesizer()
+    loaded.load_state(model.get_state())
+    for trained in (model, loaded):
+        caplog.clear()
+        trained.sample(3)
+        assert [r.levelname for r in caplog.records if message in r.message] == ["WARNING"]

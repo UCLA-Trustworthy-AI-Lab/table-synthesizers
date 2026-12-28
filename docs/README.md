@@ -203,6 +203,12 @@ synth = TableSynthesizer('DPCART', config={
 > - **The model almost loses the relations between the columns.** On the same table, the correlation of `smoker` and `charges` was -0.11 to 0.08 for `epsilon` 1 to 10. The real value is 0.79. With 10 times more rows, it was 0.10 to 0.27. If the relations are important, use AIM or DPCART.
 > - A checkpoint of an earlier version contains the training rows. Delete the file and train again.
 
+> **Warning: read the limits of TabDiff before you save a model or make a short run.**
+>
+> - A saved model contains the full training table, because sampling needs it. Do not share the file.
+> - With `epochs` of 1 or less, or a table with one column, TabDiff does not train. Its samples are copies of real training rows, and it prints a warning.
+> - A model that you saved with an earlier version contains the training table, but no trained weights, and cannot be loaded now. Delete the file and train again.
+
 ### Model Selection Guide
 
 | Use Case | Recommended Model | Why |
