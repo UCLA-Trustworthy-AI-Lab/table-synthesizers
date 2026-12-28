@@ -13,7 +13,6 @@ class RunFolderMixin:
     """
 
     _run_dir = None
-    _borrowed_run_dir = False   # the folder is of another model, which deletes it
     _cleaned_up = False
 
     def _new_run_dir(self):
@@ -25,20 +24,14 @@ class RunFolderMixin:
         weakref.finalize(self, shutil.rmtree, self._run_dir, ignore_errors=True)
         return self._run_dir
 
-    def _borrow_run_dir(self, folder):
-        """Use the folder of another model, which stays its owner."""
-        if folder != self._run_dir:
-            self.cleanup()
-            self._run_dir, self._borrowed_run_dir = folder, True
-
     def _in_run_dir(self, *parts):
         return os.path.join(self._run_dir, *parts)
 
     def cleanup(self):
         """Delete the files of the training. Then the model cannot sample. Safe to call again."""
-        if self._run_dir and not self._borrowed_run_dir:
+        if self._run_dir:
             shutil.rmtree(self._run_dir, ignore_errors=True)
-        self._run_dir, self._borrowed_run_dir = None, False
+        self._run_dir = None
         self._cleaned_up = True
         self.trained = False
 

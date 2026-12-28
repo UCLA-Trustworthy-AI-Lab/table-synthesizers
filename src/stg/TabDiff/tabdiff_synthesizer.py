@@ -457,14 +457,14 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
         if self._epochs <= 1:
             self.trained = True
             self._bootstrap_sampling = True
-            logger.info("[TabDiff][train] Fast path (epochs<=1): using bootstrap sampling")
+            self._warn_copied_rows("epochs is 1 or less")
             self.stop_threading()
             return
 
         if train_data.shape[1] <= 1:
             self.trained = True
             self._bootstrap_sampling = True
-            logger.info("[TabDiff][train] Single-column fast path: using bootstrap sampling")
+            self._warn_copied_rows("the table has one column")
             self.stop_threading()
             return
 
@@ -521,6 +521,24 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
     # Generation
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _warn_copied_rows(reason):
+        logger.warning("TabDiff did not train a model (%s). Its samples are copies of real training rows, "
+                       "so do not use them as synthetic data.", reason)
+
+    def _checkpoint_dir(self) -> str:
+        return self._in_run_dir("tabdiff", "ckpt", self.dataset_name, "learnable_schedule")
+
+    def _find_checkpoint(self) -> Optional[str]:
+        """The best checkpoint of the training (the EMA weights, if there are any), or None."""
+        if not self._run_dir:
+            return None
+        for pattern in ("best_ema_model_*.pt", "best_model_*.pt"):
+            candidates = glob.glob(os.path.join(glob.escape(self._checkpoint_dir()), pattern))
+            if candidates:
+                return max(candidates, key=os.path.getmtime)
+        return None
+
     def _generate(self, n_samples: int, condition=None) -> pd.DataFrame:
         if not self.trained:
             raise RuntimeError("Model must be trained before generating samples")
@@ -529,6 +547,7 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
         if self._bootstrap_sampling:
             if self.stored_data is None or len(self.stored_data) == 0:
                 raise RuntimeError("No stored data for bootstrap sampling")
+            self._warn_copied_rows("epochs was 1 or less, or the table has one column")
             rs = self.random_state if self.random_state is not None else 42
             synthetic_df = self.stored_data.sample(
                 n=n_samples, replace=True, random_state=rs
@@ -543,23 +562,14 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
         repo_abs = self._get_repo_dir()
 
         # Find the best checkpoint from training
-        ckpt_dir = self._in_run_dir("tabdiff", "ckpt", self.dataset_name, "learnable_schedule")
-        ckpt_candidates = sorted(
-            glob.glob(os.path.join(ckpt_dir, "best_ema_model_*.pt")),
-            key=os.path.getmtime, reverse=True,
-        )
-        if not ckpt_candidates:
-            ckpt_candidates = sorted(
-                glob.glob(os.path.join(ckpt_dir, "best_model_*.pt")),
-                key=os.path.getmtime, reverse=True,
-            )
-        if not ckpt_candidates:
+        checkpoint = self._find_checkpoint()
+        if checkpoint is None:
             raise RuntimeError(
-                f"No checkpoint found in {ckpt_dir}. "
+                f"No checkpoint found in {self._checkpoint_dir()}. "
                 f"Training may not have run long enough to save a checkpoint."
             )
 
-        self._ckpt_used = os.path.basename(ckpt_candidates[0])
+        self._ckpt_used = os.path.basename(checkpoint)
 
         # Run sampling subprocess
         cmd = [
@@ -575,7 +585,7 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
             # took about 40 s for each sample() call and their results are not used
             "--no_eval",
             # Relative: main.py replaces "ckpt" in this path, which can also be in the name of the run folder
-            "--ckpt_path", os.path.relpath(ckpt_candidates[0], self._run_dir),
+            "--ckpt_path", os.path.relpath(checkpoint, self._run_dir),
             "--num_samples_to_generate", str(n_samples),
         ]
         if self._task_config_path:
@@ -728,10 +738,28 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
     # Checkpointing
     # ------------------------------------------------------------------
 
+    def _read_weights(self) -> Dict[str, bytes]:
+        """The files of the trained model that sampling reads: the checkpoint and its config."""
+        checkpoint = self._find_checkpoint()
+        if checkpoint is None:
+            raise RuntimeError("This TabDiff model has no trained weights to save. Its files were deleted "
+                               "(cleanup), or the training did not write a checkpoint.")
+        files = {}
+        for path in (checkpoint, os.path.join(os.path.dirname(checkpoint), "config.pkl")):
+            with open(path, "rb") as f:
+                files[os.path.basename(path)] = f.read()   # sampling reads the epoch from the name
+        return files
+
     def get_state(self):
+        weights = None
+        if self.stored_data is not None:
+            if not self._bootstrap_sampling:
+                weights = self._read_weights()
+            logger.warning("The saved TabDiff model contains the full training table, "
+                           "because sampling needs it. Do not share the file.")
         return {
+            "weights": weights,
             "dataset_name": self.dataset_name,
-            "run_dir": self._run_dir,
             "stored_data": self.stored_data,
             "original_dtypes": self.original_dtypes,
             "numeric_cols": self.numeric_cols,
@@ -747,6 +775,13 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
 
     def load_state(self, checkpoint):
         state = model_file.load(checkpoint)
+        copies_rows = state.get("_bootstrap_sampling", False)
+        weights = state.get("weights")
+        if state["stored_data"] is not None and not copies_rows and not weights:
+            raise ValueError("This TabDiff file is from an old version. It contains the full training table, but "
+                             "no trained weights, so it cannot make samples. Train again, and delete the file.")
+        self.cleanup()   # the files of an earlier training of this object
+        self._task_config_path = None   # sampling uses the config that is saved with the weights
         self.dataset_name = state["dataset_name"]
         self.stored_data = state["stored_data"]
         self.original_dtypes = state["original_dtypes"]
@@ -754,23 +789,17 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
         self.categorical_cols = state["categorical_cols"]
         self._column_order = state.get("column_order")
         self.target_column = state.get("target_column")
-        self._bootstrap_sampling = state.get("_bootstrap_sampling", False)
+        self._bootstrap_sampling = copies_rows
+        if self.stored_data is None:
+            return   # the state of a model without a training
 
-        if self._bootstrap_sampling:
-            self.trained = True
-            self.model_loaded = True
-        elif self.stored_data is not None:
-            # The state does not hold the weights. They are in the run folder of the trained
-            # model, which owns the folder, so this model must not delete it.
-            try:
-                self._check_repo_available()
-                if state.get("run_dir") and os.path.isdir(state["run_dir"]):
-                    self._borrow_run_dir(state["run_dir"])
-                    self._categories_to_tokens(self.stored_data, self.categorical_cols)   # keeps the token map
-                else:
-                    self._new_run_dir()
-                    self._prepare_data(self.stored_data)
-                self.trained = True
-                self.model_loaded = True
-            except RuntimeError:
-                logger.warning("Cannot restore full TabDiff state without repo")
+        if not copies_rows:
+            self._check_repo_available()
+            self._new_run_dir()
+            self._prepare_data(self.stored_data)   # also keeps the token map
+            os.makedirs(self._checkpoint_dir())
+            for name, content in weights.items():
+                with open(os.path.join(self._checkpoint_dir(), os.path.basename(name)), "wb") as f:
+                    f.write(content)
+        self.trained = True
+        self.model_loaded = True
