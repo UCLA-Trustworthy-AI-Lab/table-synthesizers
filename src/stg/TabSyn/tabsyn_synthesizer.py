@@ -1,3 +1,4 @@
+import logging
 import numpy as np
 import pandas as pd
 import torch
@@ -19,6 +20,8 @@ try:
     TABSYN_AVAILABLE = True
 except ImportError:
     TABSYN_AVAILABLE = False
+
+logger = logging.getLogger(__name__)
 
 
 class TabSynSynthesizer(RunFolderMixin, BaseSynthesizer):
@@ -84,14 +87,14 @@ class TabSynSynthesizer(RunFolderMixin, BaseSynthesizer):
         if self.epochs <= 1:
             self.trained = True
             self._bootstrap_sampling = True
-            print("[TabSyn][train] Fast path enabled (epochs<=1): skipping VAE/diffusion training.", flush=True)
+            self._warn_copied_rows("epochs is 1 or less")
             self.stop_threading()
             return
 
         if train_data.shape[1] <= 1:
             self.trained = True
             self._bootstrap_sampling = True
-            print("[TabSyn][train] Single-column fast path enabled: using bootstrap sampling instead of VAE/diffusion training.", flush=True)
+            self._warn_copied_rows("the table has one column")
             self.stop_threading()
             return
         
@@ -192,6 +195,11 @@ class TabSynSynthesizer(RunFolderMixin, BaseSynthesizer):
         """Not used - we override train() directly."""
         pass
     
+    @staticmethod
+    def _warn_copied_rows(reason):
+        logger.warning("TabSyn did not train a model (%s). Its samples are copies of real training rows, "
+                       "so do not use them as synthetic data.", reason)
+
     def _generate(self, n_samples):
         """Generate synthetic samples using TabSyn."""
         if not self.trained:
@@ -201,6 +209,7 @@ class TabSynSynthesizer(RunFolderMixin, BaseSynthesizer):
         if self._bootstrap_sampling:
             if self.stored_data is None or len(self.stored_data) == 0:
                 raise RuntimeError("No stored data available for fast sampling path")
+            self._warn_copied_rows("epochs was 1 or less, or the table has one column")
             rs = self._seed if getattr(self, "_seed", None) is not None else 42
             synthetic_df = self.stored_data.sample(n=n_samples, replace=True, random_state=rs).reset_index(drop=True)
             return synthetic_df
