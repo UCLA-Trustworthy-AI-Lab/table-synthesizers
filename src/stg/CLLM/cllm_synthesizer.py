@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import io
 import json
 import logging
@@ -118,6 +119,7 @@ class CLLMSynthesizer(BaseSynthesizer):
                 vc = train_data[col].value_counts()
                 stats["unique_values"] = vc.index.tolist()[:20]  # cap at 20
                 stats["n_unique"] = int(train_data[col].nunique())
+            stats["missing"] = bool(train_data[col].isna().any())
             self._column_stats[col] = stats
 
         # Select few-shot example rows
@@ -205,72 +207,70 @@ class CLLMSynthesizer(BaseSynthesizer):
             temperature=self.temperature,
             max_tokens=self.max_tokens,
         )
-        return response.choices[0].message.content
+        text = response.choices[0].message.content or ""
+        if response.choices[0].finish_reason == "length":
+            text = text.rpartition("\n")[0]   # the token limit can cut the last line in a number
+        return text
 
     # ------------------------------------------------------------------
     # Response parsing
     # ------------------------------------------------------------------
+    def _read_field(self, col: str, text: str):
+        """The value of one field. ValueError: no number or flag. KeyError: not a label of the column."""
+        stats = self._column_stats[col]
+        text = text.strip()
+        if text == "" or text.lower() in ("nan", "none", "null") and text not in stats.get("unique_values", ()):
+            if stats.get("missing", True):
+                return None
+            raise ValueError(f"{col} has no missing values")
+        if stats["type"] == "categorical":
+            # The prompt shows up to 20 labels. If it shows them all, a new label is an error.
+            labels = {str(label): label for label in stats["unique_values"]}
+            if text not in labels and stats["n_unique"] <= len(labels):
+                raise KeyError(text)
+            return text
+        if self._dtypes[col].startswith("bool"):
+            if text.lower() not in ("true", "false", "1", "0"):
+                raise ValueError(f"{text} is not a flag")
+            return text.lower() in ("true", "1")
+        value = float(text)
+        if not math.isfinite(value):
+            raise ValueError(f"{text} is not a number")
+        return value if "float" in self._dtypes[col].lower() else round(value)
+
     def _parse_response(self, response_text: str, n_expected: int) -> pd.DataFrame:
-        text = response_text.strip()
-
-        # Strip markdown code fences if present
-        if text.startswith("```"):
-            lines = text.split("\n")
-            # Remove first and last fence lines
-            lines = [l for l in lines if not l.strip().startswith("```")]
-            text = "\n".join(lines).strip()
-
-        # Try to detect and skip a header row
-        first_line = text.split("\n")[0] if text else ""
-        has_header = all(
-            col_name in first_line for col_name in self._column_names[:3]
-        ) if len(self._column_names) >= 3 else False
-
-        try:
-            df = pd.read_csv(
-                io.StringIO(text),
-                header=0 if has_header else None,
-                names=None if has_header else self._column_names,
-            )
-            if has_header:
-                # Ensure column order matches
-                df.columns = self._column_names[:len(df.columns)]
-        except Exception:
-            # Fallback: try line-by-line parsing
-            rows = []
-            for line in text.split("\n"):
-                line = line.strip()
-                if not line:
-                    continue
-                parts = line.split(",")
-                if len(parts) == len(self._column_names):
-                    rows.append(parts)
-            if not rows:
-                logger.warning("Failed to parse any rows from LLM response")
-                return pd.DataFrame(columns=self._column_names)
-            df = pd.DataFrame(rows, columns=self._column_names)
-
-        # Ensure correct column count
-        if len(df.columns) > len(self._column_names):
-            df = df.iloc[:, : len(self._column_names)]
-        if len(df.columns) < len(self._column_names):
-            for col in self._column_names[len(df.columns):]:
-                df[col] = np.nan
-        df.columns = self._column_names
-
-        # Cast dtypes
-        for col in self._column_names:
-            dtype_str = self._dtypes.get(col, "object")
+        """The lines of the answer that fit the columns. No rows, if most of the answer is not a table."""
+        text = response_text.rpartition("</think>")[2]   # a model can write drafts of rows in its thinking
+        rows, other_lines = [], 0
+        for line in text.splitlines():
+            if not line.strip() or line.strip().startswith("```"):
+                continue
+            fields = next(csv.reader([line], skipinitialspace=True))
+            if [field.strip() for field in fields] == [str(col) for col in self._column_names]:
+                continue   # a header
             try:
-                if "int" in dtype_str:
-                    df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0).astype(int)
-                elif "float" in dtype_str:
-                    df[col] = pd.to_numeric(df[col], errors="coerce")
-                else:
-                    df[col] = df[col].astype(str)
-            except (ValueError, TypeError):
+                if len(fields) != len(self._column_names):
+                    raise ValueError("wrong number of fields")
+                rows.append([self._read_field(col, field) for col, field in zip(self._column_names, fields)])
+            except KeyError:
                 pass
+            except ValueError:
+                other_lines += 1
+        if other_lines > len(rows):
+            logger.warning("CLLM: most lines of the answer are not rows of the table, so the answer is not used")
+            rows = []
 
+        df = pd.DataFrame(rows, columns=self._column_names, dtype=object)
+        for col in self._column_names:
+            if self._column_stats[col]["type"] == "categorical":
+                continue
+            missing = df[col].isna().any()
+            if self._dtypes[col].startswith("bool"):
+                df[col] = df[col].astype("boolean" if missing else bool)
+            elif "float" in self._dtypes[col].lower():
+                df[col] = df[col].astype(float)
+            else:
+                df[col] = df[col].astype("Int64" if missing else "int64")
         return df.head(n_expected)
 
     # ------------------------------------------------------------------
@@ -289,7 +289,8 @@ class CLLMSynthesizer(BaseSynthesizer):
             user_prompt = self._build_user_prompt(batch_n)
 
             parsed_df = pd.DataFrame(columns=self._column_names)
-            last_error = "the responses had no rows that match the columns"
+            last_error = ("the responses had no rows that match the columns. If the model writes its thinking into "
+                          "the answer, turn the thinking off or use a larger max_tokens")
             for attempt in range(self.max_retries):
                 try:
                     response_text = self._call_api(system_prompt, user_prompt)
