@@ -643,3 +643,13 @@ def test_cllm_reads_a_column_with_few_dates(cllm_model):
     cllm_model.fit(table)
     df = cllm_model._parse_response(table.to_csv(index=False, header=False), 10)
     assert pd.to_datetime(df["day"]).tolist() == table["day"].tolist()
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+@pytest.mark.parametrize("texts, expected", [
+    ([f"a\nb{i}" for i in range(30)], "new\ntext"),       # the prompt shows a line break as \n
+    ([f"C:\\new{i}" for i in range(30)], "new\\ntext"),   # a table that has a real backslash
+])
+def test_cllm_reads_a_line_break_that_the_model_wrote_as_two_characters(texts, expected, cllm_model):
+    cllm_model.fit(_table(texts))
+    assert cllm_model._parse_response('"new\\ntext",1,"new\\ntext"', 5)["text"].tolist() == [expected]

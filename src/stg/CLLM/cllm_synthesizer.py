@@ -252,6 +252,8 @@ class CLLMSynthesizer(BaseSynthesizer):
     def _read_label(self, stats: dict, text: str) -> str:
         """The label for a text. A model can leave out or add spaces at the ends. KeyError: not a label."""
         labels = [str(label) for label in stats["unique_values"]]
+        if stats.get("line_breaks") and not any("\\n" in label for label in labels):
+            text = text.replace("\\n", "\n")   # the prompt shows a line break as these two characters
         if text in labels:
             return text
         same = [label for label in labels if label.strip() == text.strip()]
