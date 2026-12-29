@@ -27,6 +27,7 @@ import torch
 
 from .. import model_file
 from ..base import BaseSynthesizer
+from ..label_codes import label_codes
 from ..run_folder import RunFolderMixin
 from .tabdiff_ref_utils import get_column_name_mapping
 
@@ -675,7 +676,11 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
         encoded_df = df.copy()
         for col in encoded_df.columns:
             if not pd.api.types.is_numeric_dtype(encoded_df[col]):
-                encoded_df[col] = pd.Categorical(encoded_df[col]).codes
+                if col in getattr(self, "_token_columns", {}):
+                    training = pd.Series(self._token_columns[col][0])
+                else:   # the samples are copies of rows
+                    training = self.stored_data[col]
+                encoded_df[col] = label_codes(encoded_df[col], training)
         return encoded_df
 
     def sample(self, n=None, return_dataframe=False):

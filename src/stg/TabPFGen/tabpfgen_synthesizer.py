@@ -8,6 +8,7 @@ import torch
 from sklearn.preprocessing import StandardScaler
 
 from ..base import BaseSynthesizer
+from ..label_codes import label_codes
 
 try:
     from tabpfn import TabPFNClassifier, TabPFNRegressor
@@ -306,7 +307,7 @@ class TabPFGenSynthesizer(BaseSynthesizer):
         encoded_df = df.copy()
         for col in encoded_df.columns:
             if not pd.api.types.is_numeric_dtype(encoded_df[col]):
-                encoded_df[col] = pd.Categorical(encoded_df[col]).codes
+                encoded_df[col] = label_codes(encoded_df[col], self.stored_data[col])
         return encoded_df
 
     def sample(self, n=None, return_dataframe=False):
