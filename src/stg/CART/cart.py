@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 import random
-from typing import List, Dict, Optional, Tuple
+from typing import List, Dict, Optional
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from sklearn.metrics import mutual_info_score
 
@@ -61,117 +61,62 @@ def _leaf_indices(estimator, X: np.ndarray) -> np.ndarray:
 
 # ---------- main synthesizer (no DP) ----------
 
-def cart_synthesizer(
+def fit_cart(
     df_encoded: pd.DataFrame,
     numeric_cols: List[str],
-    categorical_cols: List[str],
-    n_rows: int,
     random_state: Optional[int] = None,
     max_depth: Optional[int] = None,
     min_samples_leaf: int = MIN_SAMPLES_LEAF,
-) -> pd.DataFrame:
+) -> dict:
     """
-    CART-style generator:
-      - learn a dependency ORDER,
-      - sample the first column unconditionally from empirical dist,
-      - for subsequent columns, fit CART on *previous* columns only,
-      - at generation, sample stochastically from tree leaves.
+    Learn a dependency order of the columns, and one tree for each column that
+    predicts it from the previous columns. No DP in this version.
 
-    No DP in this version.
+    The result does not contain the rows. The stored values are sorted: in the
+    order of the rows, the trees would show which values belong together.
     """
+    order = _greedy_dependency_order(df_encoded)
+    first = df_encoded[order[0]].sort_values().values
+    trees: Dict[str, object] = {}
+    leaf_values: Dict[str, Dict[int, np.ndarray]] = {}   # for numeric columns: leaf -> its training values
+
+    for idx, col in enumerate(order[1:], start=1):
+        X = df_encoded[order[:idx]].values
+        numeric = col in numeric_cols
+        y = df_encoded[col].values.astype(float if numeric else int)
+        tree = (DecisionTreeRegressor if numeric else DecisionTreeClassifier)(
+            random_state=random_state,
+            max_depth=max_depth,
+            min_samples_split=2,
+            min_samples_leaf=min_samples_leaf,
+        )
+        tree.fit(X, y)
+        trees[col] = tree
+        if numeric:
+            leaves = _leaf_indices(tree, X)
+            leaf_values[col] = {int(leaf): np.sort(y[leaves == leaf]) for leaf in np.unique(leaves)}
+
+    return {"columns": list(df_encoded.columns), "order": order, "first": first,
+            "trees": trees, "leaf_values": leaf_values}
+
+
+def sample_cart(model: dict, n_rows: int, random_state: Optional[int] = None) -> pd.DataFrame:
+    """Sample the first column from its values, and each other column from the leaves of its tree."""
     if random_state is not None:
         random.seed(random_state)
         np.random.seed(random_state)
 
-    columns = list(df_encoded.columns)
+    order = model["order"]
+    synth = pd.DataFrame(index=range(n_rows), columns=model["columns"])
+    synth[order[0]] = np.random.choice(model["first"], size=n_rows, replace=True)
 
-    # 1) Learn an order to condition on (parents come first)
-    order = _greedy_dependency_order(df_encoded)
-
-    # 2) Train models using only previous columns as features
-    models: Dict[str, object] = {}
-    feature_sets: Dict[str, List[str]] = {}
-    leaf_y_values: Dict[str, Dict[int, np.ndarray]] = {}  # for regressors: leaf_id -> y values
-
-    for idx, col in enumerate(order):
-        parents = order[:idx]
-        feature_sets[col] = parents
-        if len(parents) == 0:
-            # first variable: no model needed (sample empirical)
-            continue
-
-        X_train = df_encoded[parents].values
-        y_train = df_encoded[col].values
-
-        if col in numeric_cols:
-            model = DecisionTreeRegressor(
-                random_state=random_state,
-                max_depth=max_depth,
-                min_samples_split=2,
-                min_samples_leaf=min_samples_leaf,
-            )
-            model.fit(X_train, y_train.astype(float))
-
-            # store training y-values per leaf for stochastic sampling
-            leaves = _leaf_indices(model, X_train)
-            leaf_map: Dict[int, List[float]] = {}
-            for lid, y in zip(leaves, y_train):
-                leaf_map.setdefault(int(lid), []).append(float(y))
-            leaf_y_values[col] = {lid: np.array(vals, dtype=float) for lid, vals in leaf_map.items()}
-
+    for idx, col in enumerate(order[1:], start=1):
+        X = synth[order[:idx]].values
+        tree = model["trees"][col]
+        if col in model["leaf_values"]:
+            values = model["leaf_values"][col]
+            synth[col] = np.array([np.random.choice(values[int(leaf)]) for leaf in _leaf_indices(tree, X)], dtype=float)
         else:
-            model = DecisionTreeClassifier(
-                random_state=random_state,
-                max_depth=max_depth,
-                min_samples_split=2,
-                min_samples_leaf=min_samples_leaf,
-            )
-            model.fit(X_train, y_train.astype(int))
+            synth[col] = [int(np.random.choice(tree.classes_, p=p / p.sum())) for p in tree.predict_proba(X)]
 
-        models[col] = model
-
-    # 3) Generation
-    synth = pd.DataFrame(index=range(n_rows), columns=columns)
-
-    # first column: sample unconditionally from empirical distribution
-    first = order[0]
-    base_vals = df_encoded[first].values
-    synth[first] = np.random.choice(base_vals, size=n_rows, replace=True)
-
-    # remaining columns: sample from CARTs conditioned on already-synthesized parents
-    for col in order[1:]:
-        parents = feature_sets[col]
-        X = synth[parents].values
-
-        if col in numeric_cols:
-            model: DecisionTreeRegressor = models[col]  # type: ignore
-            # find leaf for each row, then sample a y from that leaf's empirical targets
-            leaves = _leaf_indices(model, X)
-            ys = np.empty(n_rows, dtype=float)
-            store = leaf_y_values[col]
-            for i, lid in enumerate(leaves):
-                vals = store.get(int(lid))
-                if vals is None or len(vals) == 0:
-                    # fallback to deterministic prediction if leaf is empty (shouldn't happen)
-                    ys[i] = float(model.predict(X[i:i+1])[0])
-                else:
-                    ys[i] = np.random.choice(vals)
-            synth[col] = ys
-        else:
-            model: DecisionTreeClassifier = models[col]  # type: ignore
-            # sample class from predicted probabilities at the leaf
-            proba = model.predict_proba(X)  # shape (n_rows, n_classes)
-            classes = model.classes_
-            draws = []
-            for i in range(n_rows):
-                p = proba[i]
-                # numerical safety: renormalize if needed
-                s = p.sum()
-                if s <= 0:
-                    draws.append(int(model.predict(X[i:i+1])[0]))
-                else:
-                    draws.append(int(np.random.choice(classes, p=p / s)))
-            synth[col] = draws
-
-    # reorder to original column order
-    return synth[columns]
+    return synth

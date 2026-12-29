@@ -694,7 +694,8 @@ synth = TableSynthesizer('DPCART', config={
 > - CART has no privacy guarantee. Each value in a numeric column of a sample is a real training value.
 > - `min_samples_leaf` (default 10) is the minimum number of training rows in each leaf. With a smaller value, many samples can be copies of real training rows, and `fit()` prints a warning. In earlier versions the value was always 1. With no `max_depth`, all samples of our test tables were then copies.
 > - A table with few columns still gives some copies: about 8% for two numeric columns. With one column, all samples are copies.
-> - A saved model contains the full training table.
+> - A saved model does not contain the training rows, but it is not private. It contains all the values of each numeric column, and each different value of each category or text column. Remove columns such as names and IDs before the training. A person can possibly build some training rows again from the file, mainly with a small `min_samples_leaf` or a table with many columns.
+> - A model that you saved with an earlier version contains the full training table. Load it, save it again, and delete the old file.
 
 > **Warning: read the limits of TabDiff before you save a model or make a short run.**
 >
