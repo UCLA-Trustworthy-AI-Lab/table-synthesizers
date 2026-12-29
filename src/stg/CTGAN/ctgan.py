@@ -119,6 +119,8 @@ class CTGAN(ModelFormatMixin, BaseSynthesizer):
     if not self.model_loaded:
         self._transformer = TableTransformerInfo(self._format.transform_info)
     self.init_model(train_dataloader)
+    if not self._data_sampler.has_rows:   # a loaded model
+        self._data_sampler = DataSampler(train_dataloader, self._transformer.transformers)
 
     mean = torch.zeros(self._batch_size, self._embedding_dim, device=self._device)
     std = mean + 1
@@ -373,14 +375,25 @@ class CTGAN(ModelFormatMixin, BaseSynthesizer):
       """The classes that get_state() can hold (see model_file)."""
       from torch.utils.data import _utils, sampler
 
-      # The DataLoader has the training rows. The file of the service does not have it.
+      # A file of an earlier version has the DataLoader with the training rows.
       return [TransformerInfo, DataSampler, ModelFormat, SimpleTensorDataset, DataLoader, sampler.BatchSampler,
               sampler.SequentialSampler, sampler.RandomSampler, _utils.collate.default_collate]
+
+  def __getstate__(self):
+      state = super().__getstate__()
+      if state.get('_data_sampler') is not None:
+          state['_data_sampler'] = state['_data_sampler'].without_rows()
+      return state
+
+  def __setstate__(self, state):
+      super().__setstate__(state)
+      if self._data_sampler is not None:
+          self._data_sampler = self._data_sampler.without_rows()
 
   def get_state(self):
       """Write necessary model states into one dictionary."""
       state = {
-        'data_sampler':self._data_sampler,
+        'data_sampler': self._data_sampler.without_rows(),   # no training rows
         'format': self._format,
         'generator': self._generator.state_dict(),
         'discriminator': self.discriminator.state_dict(),
@@ -401,7 +414,9 @@ class CTGAN(ModelFormatMixin, BaseSynthesizer):
           self._transformer = TableTransformerInfo(self._format.transform_info)
       data_dim = self._transformer.output_width
       
-      self._data_sampler = state['data_sampler']
+      if state['data_sampler'].has_rows:
+          self._warn_old_file()
+      self._data_sampler = state['data_sampler'].without_rows()
 
       self._generator = Generator(
           self._embedding_dim + self._data_sampler.dim_cond_vec(),

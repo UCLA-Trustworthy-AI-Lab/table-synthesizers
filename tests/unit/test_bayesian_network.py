@@ -30,7 +30,7 @@ def test_bn_save_load(sample_data, tmp_path):
     model = BayesianNetworkSynthesizer()
     model.fit(sample_data)
     
-    assert model.stored_data is not None
+    assert model._table is not None
 
 
 @pytest.mark.skipif(not SYNTHCITY_AVAILABLE, reason="synthcity not installed")

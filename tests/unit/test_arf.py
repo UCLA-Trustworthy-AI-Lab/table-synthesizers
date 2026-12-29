@@ -38,4 +38,4 @@ def test_arf_save_load(sample_data, tmp_path):
     
     # Since ARF implementation relies on plugins, deeper persistence logic might be needed.
     # But let's check basic object integrity.
-    assert model.stored_data is not None
+    assert model._table is not None

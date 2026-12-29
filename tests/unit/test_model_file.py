@@ -10,7 +10,6 @@ import torch
 from torch.utils.data import DataLoader
 
 from stg import model_file, service
-from stg.service import _without_training_rows
 from stg.tableSynthesizer import TableSynthesizer
 
 COLUMNS = {"x": ("x_zscore", "continuous"), "c": ("c_classLabels", "categorical")}
@@ -83,14 +82,6 @@ def test_a_saved_model_loads_and_gives_the_same_samples(trained, tmp_path, as_te
     new = _model(name)
     new.load_checkpoint(str(path) if as_text else path)
     pd.testing.assert_frame_equal(_sample(new), _sample(model))
-
-
-def test_the_file_of_the_service_loads(trained, tmp_path):
-    name, model = trained
-    torch.save(_without_training_rows(model.get_checkpoint()), tmp_path / "model.pt")
-    new = _model(name)
-    new.load_checkpoint(tmp_path / "model.pt")
-    assert len(_sample(new)) == 50
 
 
 def test_a_state_in_memory_loads(trained):

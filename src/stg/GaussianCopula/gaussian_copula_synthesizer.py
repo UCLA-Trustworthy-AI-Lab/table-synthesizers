@@ -6,7 +6,7 @@ import pandas as pd
 import torch
 
 from ..base import BaseSynthesizer
-from ..label_codes import label_codes
+from ..table_facts import TableFacts
 
 try:
     import sdv
@@ -59,7 +59,7 @@ class GaussianCopulaSynthesizer(BaseSynthesizer):
         super().__init__(data_info=data_info, **kwargs)
         self.model: Optional[SDVGaussianCopulaSynthesizer] = None
         self.metadata: Optional[Metadata] = None
-        self.stored_data: Optional[pd.DataFrame] = None
+        self._table: Optional[TableFacts] = None
 
     def fit(self, data):
         self.train(data)
@@ -69,7 +69,6 @@ class GaussianCopulaSynthesizer(BaseSynthesizer):
             raise ValueError("GaussianCopulaSynthesizer only supports DataFrame input, not DataLoader")
 
         self.start_threading()
-        self.stored_data = train_data.copy()
 
         # detect_from_dataframes exists in sdv 1.34 (our minimum) and 2.x; the singular
         # detect_from_dataframe and SingleTableMetadata are gone in sdv 2.x.
@@ -77,8 +76,16 @@ class GaussianCopulaSynthesizer(BaseSynthesizer):
 
         self.model = SDVGaussianCopulaSynthesizer(self.metadata, **self._sdv_kwargs)
         self.model.fit(_to_sdv(train_data))
+        self._forget_table(train_data)
 
         self.stop_threading()
+
+    def _forget_table(self, table):
+        self._table = TableFacts(table)
+
+    def _rows_in_saved_model(self):
+        if self._table is not None and "gaussian_kde" in str(self._sdv_kwargs):
+            return "the training columns in the order of the rows, because the gaussian_kde distribution needs them"
 
     def _train(self, train_data):
         pass
@@ -114,8 +121,8 @@ class GaussianCopulaSynthesizer(BaseSynthesizer):
         else:
             synthetic_df = _from_sdv(self.model.sample(num_rows=n_samples))
 
-        if self.stored_data is not None:
-            synthetic_df = synthetic_df[self.stored_data.columns]
+        if self._table is not None:
+            synthetic_df = synthetic_df[self._table.columns]
 
         return synthetic_df
 
@@ -123,12 +130,12 @@ class GaussianCopulaSynthesizer(BaseSynthesizer):
         encoded_df = df.copy()
         for col in encoded_df.columns:
             if not pd.api.types.is_numeric_dtype(encoded_df[col]):
-                encoded_df[col] = label_codes(encoded_df[col], self.stored_data[col])
+                encoded_df[col] = self._table.codes(encoded_df[col], col)
         return encoded_df
 
     def sample(self, n=None, return_dataframe=False):
         if n is None:
-            n = len(self.stored_data) if self.stored_data is not None else 100
+            n = self._table.n_rows if self._table is not None else 100
 
         synthetic_df = self._generate(int(n))
         if return_dataframe:
@@ -155,8 +162,8 @@ class GaussianCopulaSynthesizer(BaseSynthesizer):
         ):
             return self._last_generated_df
 
-        if self.stored_data is not None:
-            return pd.DataFrame(tensor_samples.numpy(), columns=self.stored_data.columns)
+        if self._table is not None:
+            return pd.DataFrame(tensor_samples.numpy(), columns=self._table.columns)
         return pd.DataFrame(tensor_samples.numpy())
 
     def edit(self, x_row_df, intervention: dict, meta=None, n_samples=1):

@@ -105,13 +105,6 @@ def _config(model, folder):
 
 # ---- train -----------------------------------------------------------------
 
-def _without_training_rows(state):
-    """The model file must not hold the training rows (CTGAN keeps them in its data sampler)."""
-    if "data_sampler" in state:
-        state = {**state, "data_sampler": state["data_sampler"].without_rows()}
-    return state
-
-
 def train(env):
     import pandas as pd
     import torch
@@ -152,7 +145,7 @@ def train(env):
     (target / "metrics").mkdir(parents=True, exist_ok=True)
     (target / "metrics" / "train.jsonl").write_bytes(recorder.train_jsonl())
     (target / "metrics" / "system.jsonl").write_bytes(recorder.system_jsonl())
-    torch.save(_without_training_rows(synthesizer.get_checkpoint()), target / "model.pt")
+    torch.save(synthesizer.get_checkpoint(), target / "model.pt")
     meta.update(finished_at=_now(), model_sha256=_describe(target / "model.pt")["sha256"])
     _write_json(target / "run_meta.json", meta)
 

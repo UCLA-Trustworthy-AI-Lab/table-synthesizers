@@ -4,7 +4,8 @@ import torch
 from typing import Optional
 
 from ..base import BaseSynthesizer
-from ..label_codes import label_codes
+from ..synthcity_rows import forget_rows
+from ..table_facts import TableFacts
 
 try:
     from synthcity.plugins import Plugins
@@ -24,6 +25,9 @@ try:
     SYNTHCITY_AVAILABLE = True
 except (ImportError, AttributeError, ValueError):
     SYNTHCITY_AVAILABLE = False
+
+
+_ROWS_PER_VALUE = 10   # a value with fewer rows can show one row
 
 
 class BayesianNetworkSynthesizer(BaseSynthesizer):
@@ -68,7 +72,7 @@ class BayesianNetworkSynthesizer(BaseSynthesizer):
 
         super().__init__(data_info=data_info, **kwargs)
         self.model = None
-        self.stored_data = None
+        self._table = None   # the TableFacts
         self._constant_columns = {}
 
     def fit(self, data):
@@ -85,8 +89,6 @@ class BayesianNetworkSynthesizer(BaseSynthesizer):
 
         # Skip base class conversion and handle DataFrame directly
         self.start_threading()
-
-        self.stored_data = train_data.copy()
 
         # Build synthcity plugin kwargs
         plugin_kwargs = dict(self._synthcity_kwargs)
@@ -112,10 +114,21 @@ class BayesianNetworkSynthesizer(BaseSynthesizer):
         self.model = Plugins().get("bayesian_network", **plugin_kwargs)
         self.model.fit(loader)
 
-        logger.info("BayesianNetwork: trained on %d samples", len(self.stored_data))
+        self._forget_table(train_data)
+        logger.info("BayesianNetwork: trained on %d samples", self._table.n_rows)
 
         self.stop_threading()
     
+    def _forget_table(self, table):
+        self._table = TableFacts(table)
+        self._rare_values = [col for col in table.columns if table[col].value_counts().min() < _ROWS_PER_VALUE]
+        forget_rows(self.model)
+
+    def _rows_in_saved_model(self):
+        if self.__dict__.get("_rare_values"):
+            return ("values of real training rows, because the network has one state for each different value "
+                    f"of the columns {self._rare_values}")
+
     def _train(self, train_data):
         """Not used - we override train() directly."""
         pass
@@ -134,16 +147,16 @@ class BayesianNetworkSynthesizer(BaseSynthesizer):
                 synthetic_df[col] = pd.Series(
                     [value] * len(synthetic_df),
                     index=synthetic_df.index,
-                    dtype=self.stored_data[col].dtype,
+                    dtype=self._table.dtypes[col],
                 )
-            synthetic_df = synthetic_df[list(self.stored_data.columns)]
+            synthetic_df = synthetic_df[self._table.columns]
 
         return synthetic_df
     
     def sample(self, n=None, return_dataframe=False):
         """Generate synthetic samples."""
         if n is None:
-            n = len(self.stored_data) if self.stored_data is not None else 100
+            n = self._table.n_rows if self._table is not None else 100
         
         synthetic_df = self._generate(n)
         
@@ -177,7 +190,7 @@ class BayesianNetworkSynthesizer(BaseSynthesizer):
                 encoded_df[col] = series.astype(object)
                 series = encoded_df[col]
             if not pd.api.types.is_numeric_dtype(series):
-                encoded_df[col] = label_codes(series, self.stored_data[col]).astype(np.float64)
+                encoded_df[col] = self._table.codes(series, col).astype(np.float64)
             else:
                 encoded_df[col] = series.astype(np.float64)
 
@@ -205,8 +218,8 @@ class BayesianNetworkSynthesizer(BaseSynthesizer):
             return self._last_generated_df
         else:
             # Fallback: reconstruct DataFrame from tensor (loses original dtypes)
-            if self.stored_data is not None:
-                columns = self.stored_data.columns
+            if self._table is not None:
+                columns = self._table.columns
                 return pd.DataFrame(tensor_samples.numpy(), columns=columns)
             else:
                 return pd.DataFrame(tensor_samples.numpy())

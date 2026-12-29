@@ -134,6 +134,16 @@ class DataSampler(object):
             self._category_row_indices[col_idx] = {}
             for cat_val in range(n_cat):
                 self._category_row_indices[col_idx][cat_val] = np.where(category_choices == cat_val)[0]
+        self._count_classes()
+
+    def _count_classes(self):
+        self._class_counts = [
+            np.array([len(rows) for _, rows in sorted(self._category_row_indices[col].items())], dtype=float)
+            for col in range(self._n_discrete_columns)]
+
+    @property
+    def has_rows(self):
+        return self._cached_data is not None
 
     def without_rows(self):
         """A copy that does not hold the training rows. It can generate, but it cannot train.
@@ -141,10 +151,10 @@ class DataSampler(object):
         sample_original_condvec needs one class of one random row. The class counts of each
         column give the same distribution.
         """
+        if not self.has_rows:
+            return self
         small = copy.copy(self)
-        small._class_counts = [
-            np.array([len(rows) for _, rows in sorted(self._category_row_indices[col].items())], dtype=float)
-            for col in range(self._n_discrete_columns)]
+        small._count_classes()   # a file of an earlier version has no counts
         small._data_loader = small._cached_data = small._category_row_indices = None
         return small
 
@@ -189,24 +199,11 @@ class DataSampler(object):
 
         cond = np.zeros((batch_size, self._n_categories), dtype='float32')
 
-        if self._cached_data is None:  # without_rows(): draw from the class counts
-            for i, col_idx in enumerate(np.random.randint(0, self._n_discrete_columns, size=batch_size)):
-                counts = self._class_counts[col_idx]
-                pick = np.random.choice(len(counts), p=counts / counts.sum())
-                cond[i, pick + self._discrete_column_cond_st[col_idx]] = 1
-            return cond
-
-        row_indices = np.random.randint(0, self._cached_data.shape[0], size=batch_size)
-        col_indices = np.random.randint(0, self._n_discrete_columns, size=batch_size)
-
-        for i in range(batch_size):
-            row_idx = row_indices[i]
-            col_idx = col_indices[i]
-            matrix_st = self._discrete_column_matrix_st[col_idx]
-            matrix_ed = matrix_st + self._discrete_column_n_category[col_idx]
-            pick = np.argmax(self._cached_data[row_idx, matrix_st:matrix_ed])
+        # With and without the rows, one seed gives the same samples.
+        for i, col_idx in enumerate(np.random.randint(0, self._n_discrete_columns, size=batch_size)):
+            counts = self._class_counts[col_idx]
+            pick = np.random.choice(len(counts), p=counts / counts.sum())
             cond[i, pick + self._discrete_column_cond_st[col_idx]] = 1
-
         return cond
 
     def sample_data(self, n, col, opt):

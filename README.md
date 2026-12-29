@@ -697,6 +697,13 @@ synth = TableSynthesizer('DPCART', config={
 > - A saved model does not contain the training rows, but it is not private. It contains all the values of each numeric column, and each different value of each category or text column. Remove columns such as names and IDs before the training. A person can possibly build some training rows again from the file, mainly with a small `min_samples_leaf` or a table with many columns.
 > - A model that you saved with an earlier version contains the full training table. Load it, save it again, and delete the old file.
 
+> **Warning: a saved model is not private, and some models contain real training rows.**
+>
+> - SMOTE, TabPFGen, TabPFNUnsupervised and Identity contain **the full training table**, because they need it to make samples. This is also true for TabSyn and TabDiff with `epochs` of 1 or less, or with a table of one column. The save prints a warning. Do not share these files.
+> - CLLM contains a few real rows (`n_examples`), because its prompt shows them. BayesianNetwork has one state for each different value of a column. If a value has fewer than 10 rows, the network can show real rows. GaussianCopula with the `gaussian_kde` distribution contains the training columns. The save prints a warning in these cases.
+> - ARF, AutoDiff, CTGAN, GaussianCopula, GREAT, NFlow, TabDDPM, TabSyn and TVAE do not contain the training rows. The files still contain facts from the table, such as the limits of each numeric column and the labels of each text column. AutoDiff and TabDDPM keep up to 1,000 sorted values of each numeric column, and many of them can be real values. GREAT keeps all values of the last column. Remove columns such as names and IDs before the training.
+> - A file from an earlier version can contain the full training table. Load it, save it again, and delete the old file. AutoDiff cannot load such a file if the table has a text column, so train that model again.
+
 > **Warning: read the limits of TabDiff before you save a model or make a short run.**
 >
 > - A saved model does not contain the training rows, but it is not private. It contains each different value of each category or text column. If a column has a different value in each row, such as a name or an ID, the file contains all of them, so remove such columns before the training. The file also contains 10 to 1,000 quantiles of each numeric column. Some quantiles are real values, for example the minimum and the maximum. For a table of 10 rows or fewer, they are all the values.

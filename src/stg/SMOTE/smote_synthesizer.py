@@ -65,6 +65,10 @@ class SMOTESynthesizer(BaseSynthesizer):
 
         self.stop_threading()
     
+    def _rows_in_saved_model(self):
+        if self.stored_data is not None:
+            return "the full training table, because it makes each sample from real rows"
+
     def _train(self, train_data):
         """Not used - we override train() directly."""
         pass

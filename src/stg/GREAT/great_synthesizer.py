@@ -4,7 +4,8 @@ import torch
 from typing import Optional
 
 from ..base import BaseSynthesizer
-from ..label_codes import label_codes
+from ..synthcity_rows import forget_rows
+from ..table_facts import TableFacts
 
 try:
     from synthcity.plugins import Plugins
@@ -145,7 +146,7 @@ class GREATSynthesizer(BaseSynthesizer):
 
         super().__init__(data_info=data_info, **kwargs)
         self.model = None
-        self.stored_data = None
+        self._table = None   # the TableFacts
         _patch_great_trainer()
         _patch_great_device()
 
@@ -163,8 +164,6 @@ class GREATSynthesizer(BaseSynthesizer):
 
         # Skip base class conversion and handle DataFrame directly
         self.start_threading()
-
-        self.stored_data = train_data.copy()
 
         # Build synthcity plugin kwargs
         plugin_kwargs = dict(self._synthcity_kwargs)
@@ -191,9 +190,17 @@ class GREATSynthesizer(BaseSynthesizer):
         self.model = Plugins().get("great", **plugin_kwargs)
         self.model.fit(loader)
 
-        logger.info("GREAT: trained on %d samples", len(self.stored_data))
+        self._forget_table(train_data)
+        logger.info("GREAT: trained on %d samples", self._table.n_rows)
 
         self.stop_threading()
+
+    def _forget_table(self, table):
+        self._table = TableFacts(table)
+        forget_rows(self.model)
+        start = self.model.model.model   # be_great keeps the last column as the start of each sample
+        if isinstance(start.conditional_col_dist, list):
+            start.conditional_col_dist = sorted(start.conditional_col_dist)
 
     def _train(self, train_data):
         """Not used - we override train() directly."""
@@ -213,7 +220,7 @@ class GREATSynthesizer(BaseSynthesizer):
     def sample(self, n=None, return_dataframe=False):
         """Generate synthetic samples."""
         if n is None:
-            n = len(self.stored_data) if self.stored_data is not None else 100
+            n = self._table.n_rows if self._table is not None else 100
 
         synthetic_df = self._generate(n)
 
@@ -246,7 +253,7 @@ class GREATSynthesizer(BaseSynthesizer):
                 encoded_df[col] = series.astype(object)
                 series = encoded_df[col]
             if not pd.api.types.is_numeric_dtype(series):
-                encoded_df[col] = label_codes(series, self.stored_data[col]).astype(np.float64)
+                encoded_df[col] = self._table.codes(series, col).astype(np.float64)
             else:
                 encoded_df[col] = series.astype(np.float64)
 
@@ -274,8 +281,8 @@ class GREATSynthesizer(BaseSynthesizer):
             return self._last_generated_df
         else:
             # Fallback: reconstruct DataFrame from tensor (loses original dtypes)
-            if self.stored_data is not None:
-                columns = self.stored_data.columns
+            if self._table is not None:
+                columns = self._table.columns
                 return pd.DataFrame(tensor_samples.numpy(), columns=columns)
             else:
                 return pd.DataFrame(tensor_samples.numpy())
