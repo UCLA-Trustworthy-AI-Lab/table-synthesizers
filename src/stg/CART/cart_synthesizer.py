@@ -136,14 +136,9 @@ class CARTSynthesizer(BaseSynthesizer):
         if n is None:
             n = self._n_rows
 
-        synthetic_df = self._generate(n)
-
         if return_dataframe:
-            return synthetic_df
-        else:
-            # Convert to tensor format for compatibility - encode categorical columns first
-            encoded_df = self._encode_categorical_data(synthetic_df)
-            return torch.tensor(encoded_df.values, dtype=torch.float32)
+            return self._generate(n)
+        return self.generate(n)   # the codes of the training labels
     
     def generate(self, n_samples, condition=None):
         """Generate synthetic samples - called by TableSynthesizer.sample()."""
