@@ -76,6 +76,18 @@ def test_cart_warns_that_a_table_of_one_column_gives_copies(caplog):
     assert _copy_warnings(caplog) == ["WARNING"]
 
 
+def test_cart_tensor_sample_uses_the_labels_of_the_training():
+    """A sample without the first label must not change the codes, or the labels of later samples."""
+    table = pd.DataFrame({"x": np.arange(300.0), "text": ["a"] + ["b"] * 150 + ["c"] * 149})
+    model = CARTSynthesizer(random_state=0)
+    model.fit(table)
+    before = model.sample(20, return_dataframe=True)
+    assert set(before["text"]) == {"b", "c"}
+    codes = model.sample(20)[:, 1].tolist()
+    assert codes == before["text"].map({"a": 0, "b": 1, "c": 2}).tolist()
+    pd.testing.assert_frame_equal(model.sample(20, return_dataframe=True), before)
+
+
 @pytest.mark.parametrize("value", [0, -1, 0.5, "10", None, True])
 def test_cart_refuses_a_min_samples_leaf_that_is_not_a_whole_number(value):
     with pytest.raises(ValueError, match="min_samples_leaf"):
