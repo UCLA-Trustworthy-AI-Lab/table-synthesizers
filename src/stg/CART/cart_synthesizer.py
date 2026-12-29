@@ -7,7 +7,7 @@ import torch
 from typing import List, Dict, Optional
 
 from ..base import BaseSynthesizer
-from .cart import MIN_SAMPLES_LEAF, cart_synthesizer
+from .cart import MIN_SAMPLES_LEAF, fit_cart, sample_cart
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +25,9 @@ class CARTSynthesizer(BaseSynthesizer):
     copies of training rows.
     """
 
+    # Not in a saved model: they are, or can contain, complete training rows
+    _NOT_SAVED = ("original_data", "trained_data", "_last_generated_df", "_last_generated_encoded_df")
+
     # Also for a model that was pickled before this option was available
     min_samples_leaf = MIN_SAMPLES_LEAF
     
@@ -38,7 +41,8 @@ class CARTSynthesizer(BaseSynthesizer):
         self.min_samples_leaf = int(min_samples_leaf)
         # Use provided random_state or fallback to global seed if available
         self.random_state = random_state if random_state is not None else getattr(self, "_seed", None)
-        self.trained_data = None
+        self._trees = None   # the result of fit_cart: no rows of the training table
+        self._n_rows = 100
         self.numeric_cols = []
         self.categorical_cols = []
         
@@ -61,23 +65,35 @@ class CARTSynthesizer(BaseSynthesizer):
         # Skip base class conversion and handle DataFrame directly
         self.start_threading()
 
-        # Store original data and create encoded version for training
-        self.original_data = train_data.copy()
-        self.trained_data = self._encode_categorical_data(train_data)
+        self.numeric_cols = [c for c in train_data.columns if pd.api.types.is_numeric_dtype(train_data[c])]
+        self.categorical_cols = [c for c in train_data.columns if c not in self.numeric_cols]
+        self._fit_trees(self._encode_categorical_data(train_data))
 
-        # Determine numeric and categorical columns from original data
-        for col in self.original_data.columns:
-            if pd.api.types.is_numeric_dtype(self.original_data[col]):
-                self.numeric_cols.append(col)
-            else:
-                self.categorical_cols.append(col)
-
-        print(f"CART: stored {len(self.trained_data)} training samples")
+        print(f"CART: trained on {self._n_rows} rows")
         print(f"Numeric columns: {self.numeric_cols}")
         print(f"Categorical columns: {self.categorical_cols}")
 
         self.stop_threading()
         
+    def _fit_trees(self, encoded_df):
+        self._n_rows = len(encoded_df)
+        self._trees = fit_cart(encoded_df, self.numeric_cols, random_state=self.random_state,
+                               max_depth=self.max_depth, min_samples_leaf=self.min_samples_leaf)
+
+    def __getstate__(self):
+        return {k: v for k, v in self.__dict__.items() if k not in self._NOT_SAVED}
+
+    def __setstate__(self, state):
+        """A model of an earlier version has the training table and no trees. Make the trees, and drop the table."""
+        table = state.get("trained_data")
+        self.__dict__.update({k: v for k, v in state.items() if k not in self._NOT_SAVED})
+        if "_trees" not in state:
+            self._trees, self._n_rows = None, 100
+        if table is not None:
+            logger.warning("CART: this saved model is from an earlier version, and it contains the full training "
+                           "table. Do not share the file. Save the model again, and delete the old file.")
+            self._fit_trees(table)
+
     def _encode_categorical_data(self, df):
         """Encode categorical columns to integers for CART training."""
         encoded_df = df.copy()
@@ -118,7 +134,7 @@ class CARTSynthesizer(BaseSynthesizer):
     def sample(self, n=None, return_dataframe=False):
         """Generate synthetic samples."""
         if n is None:
-            n = len(self.trained_data) if self.trained_data is not None else 100
+            n = self._n_rows
 
         synthetic_df = self._generate(n)
 
@@ -145,22 +161,11 @@ class CARTSynthesizer(BaseSynthesizer):
     
     def _generate_encoded(self, n_samples):
         """Generate synthetic samples in encoded format (integers only)."""
-        if self.trained_data is None:
+        if self._trees is None:
             raise RuntimeError("Model must be trained before generating samples")
         
-        # Use the original CART synthesizer function on encoded data
-        synthetic_df = cart_synthesizer(
-            df_encoded=self.trained_data,
-            numeric_cols=self.numeric_cols,
-            categorical_cols=self.categorical_cols,
-            n_rows=n_samples,
-            random_state=self.random_state,
-            max_depth=self.max_depth,
-            min_samples_leaf=self.min_samples_leaf,
-        )
-        
-        return synthetic_df
-    
+        return sample_cart(self._trees, n_samples, random_state=self.random_state)
+
     def decode_samples(self, tensor_samples):
         """Convert tensor samples back to DataFrame - used for return_dataframe=True."""
         # Return the stored DataFrame if available and matches size
@@ -168,8 +173,7 @@ class CARTSynthesizer(BaseSynthesizer):
             return self._last_generated_df
         else:
             # Fallback: reconstruct DataFrame from tensor (loses original dtypes)
-            if self.trained_data is not None:
-                columns = self.trained_data.columns
-                return pd.DataFrame(tensor_samples.numpy(), columns=columns)
+            if self._trees is not None:
+                return pd.DataFrame(tensor_samples.numpy(), columns=self._trees["columns"])
             else:
                 return pd.DataFrame(tensor_samples.numpy())

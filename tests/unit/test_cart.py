@@ -1,3 +1,5 @@
+import pickle
+
 import pytest
 import pandas as pd
 import numpy as np
@@ -7,7 +9,8 @@ from stg.CART.cart_synthesizer import CARTSynthesizer
 def test_cart_initialization():
     """Test that CART can be initialized."""
     model = CARTSynthesizer()
-    assert model.trained_data is None
+    with pytest.raises(RuntimeError, match="trained"):
+        model.sample(5)
 
 def test_cart_fit_and_sample(sample_data):
     """Test CART training and sampling."""
@@ -20,20 +23,13 @@ def test_cart_fit_and_sample(sample_data):
     assert len(samples) == 10
     assert samples.shape[1] == sample_data.shape[1]
 
-def test_cart_save_load(sample_data, tmp_path):
-    """Test saving and loading."""
-    model = CARTSynthesizer()
+def test_cart_save_load(sample_data):
+    """A loaded model gives the same samples."""
+    model = CARTSynthesizer(random_state=0)
     model.fit(sample_data)
-    
-    import pickle
-    save_path = tmp_path / "cart.pkl"
-    with open(save_path, 'wb') as f:
-        pickle.dump(model, f)
-        
-    with open(save_path, 'rb') as f:
-        loaded_model = pickle.load(f)
-        
-    assert loaded_model.trained_data is not None
+    loaded_model = pickle.loads(pickle.dumps(model))
+    pd.testing.assert_frame_equal(loaded_model.sample(10, return_dataframe=True),
+                                  model.sample(10, return_dataframe=True))
 
 
 # --- Copied rows ---
@@ -82,10 +78,68 @@ def test_cart_refuses_a_min_samples_leaf_that_is_not_a_whole_number(value):
         CARTSynthesizer(min_samples_leaf=value)
 
 
-def test_cart_model_of_an_earlier_version_gives_no_copies():
-    """The trees are made in sample(), so an old pickle must also get the minimum."""
+# --- Saved models ---
+
+def _objects(value, seen=None):
+    """Each object that a pickle of the value would hold."""
+    seen = {} if seen is None else seen
+    if id(value) in seen:
+        return seen
+    seen[id(value)] = value
+    if isinstance(value, dict):
+        children = list(value.values())
+    elif isinstance(value, (list, tuple, set)):
+        children = list(value)
+    else:
+        children = list(getattr(value, "__dict__", {}).values())
+    for child in children:
+        _objects(child, seen)
+    return seen
+
+
+def test_cart_saved_model_does_not_contain_the_training_table():
     table = _table()
     model = CARTSynthesizer(random_state=0)
     model.fit(table)
-    model.__dict__.pop("min_samples_leaf", None)
+    model.generate(500)   # the last samples can be copies of rows, so they must not be in the file
+    objects = list(_objects(pickle.loads(pickle.dumps(model))).values())
+    assert not any(isinstance(v, (pd.DataFrame, pd.Series)) for v in objects)
+    # Values in the order of the rows would let a person build the rows again.
+    values = [v for v in objects if isinstance(v, np.ndarray) and len(v) > 1]
+    assert sum(len(v) for v in values) >= 3 * len(table)   # the check found the values of a, b and c
+    assert all((np.diff(v) >= 0).all() for v in values)
+
+
+def test_cart_second_fit_replaces_the_first():
+    model = CARTSynthesizer(random_state=0)
+    model.fit(_table())
+    second = _table(300)[["b", "text"]]
+    model.fit(second)
+    assert model.sample(return_dataframe=True).shape == second.shape
+    assert model.numeric_cols == ["b"] and model.categorical_cols == ["text"]
+
+
+def _old_state(table):
+    """The state in a pickle of an earlier version: with the table, and without trees."""
+    fitted = CARTSynthesizer(random_state=0)
+    fitted.fit(table)
+    state = CARTSynthesizer(random_state=0).__dict__
+    state.pop("min_samples_leaf")
+    state.pop("_trees", None)
+    state.update(original_data=table.copy(), trained_data=fitted._encode_categorical_data(table),
+                 categorical_encoders=fitted.categorical_encoders,
+                 numeric_cols=["a", "b", "c"], categorical_cols=["text"],
+                 _last_generated_df=table.sample(500, random_state=0),   # its samples were copies
+                 _last_generated_encoded_df=fitted._encode_categorical_data(table.sample(500, random_state=0)))
+    return state
+
+
+def test_cart_model_of_an_earlier_version_loads_without_the_table(caplog):
+    table = _table()
+    state = _old_state(table)
+    caplog.clear()
+    model = CARTSynthesizer.__new__(CARTSynthesizer)
+    model.__setstate__(state)   # as pickle does it
+    assert not any(isinstance(v, pd.DataFrame) for v in _objects(model).values())
     assert _copy_rate(model, table) < 0.02
+    assert [r.levelname for r in caplog.records if "full training table" in r.message] == ["WARNING"]
