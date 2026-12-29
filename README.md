@@ -689,6 +689,13 @@ synth = TableSynthesizer('DPCART', config={
 > - **The model almost loses the relations between the columns.** On the same table, the correlation of `smoker` and `charges` was -0.11 to 0.08 for `epsilon` 1 to 10. The real value is 0.79. With 10 times more rows, it was 0.10 to 0.27. If the relations are important, use AIM or DPCART.
 > - A checkpoint of an earlier version contains the training rows. Delete the file and train again.
 
+> **Warning: read the limits of CART before you share its samples or a saved model.**
+>
+> - CART has no privacy guarantee. Each value in a numeric column of a sample is a real training value.
+> - `min_samples_leaf` (default 10) is the minimum number of training rows in each leaf. With a smaller value, many samples can be copies of real training rows, and `fit()` prints a warning. In earlier versions the value was always 1. With no `max_depth`, all samples of our test tables were then copies.
+> - A table with few columns still gives some copies: about 8% for two numeric columns. With one column, all samples are copies.
+> - A saved model contains the full training table.
+
 > **Warning: read the limits of TabDiff before you save a model or make a short run.**
 >
 > - A saved model does not contain the training rows, but it is not private. It contains each different value of each category or text column. If a column has a different value in each row, such as a name or an ID, the file contains all of them, so remove such columns before the training. The file also contains 10 to 1,000 quantiles of each numeric column. Some quantiles are real values, for example the minimum and the maximum. For a table of 10 rows or fewer, they are all the values.

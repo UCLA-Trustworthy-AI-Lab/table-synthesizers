@@ -5,6 +5,9 @@ from typing import List, Dict, Optional, Tuple
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from sklearn.metrics import mutual_info_score
 
+# The generator samples real values from a leaf. A leaf with one row gives back that row.
+MIN_SAMPLES_LEAF = 10
+
 # ---------- helpers: ordering & stochastic leaf sampling ----------
 
 def _discretize_for_mi(s: pd.Series, n_bins: int = 10) -> pd.Series:
@@ -65,6 +68,7 @@ def cart_synthesizer(
     n_rows: int,
     random_state: Optional[int] = None,
     max_depth: Optional[int] = None,
+    min_samples_leaf: int = MIN_SAMPLES_LEAF,
 ) -> pd.DataFrame:
     """
     CART-style generator:
@@ -104,7 +108,7 @@ def cart_synthesizer(
                 random_state=random_state,
                 max_depth=max_depth,
                 min_samples_split=2,
-                min_samples_leaf=1,
+                min_samples_leaf=min_samples_leaf,
             )
             model.fit(X_train, y_train.astype(float))
 
@@ -120,7 +124,7 @@ def cart_synthesizer(
                 random_state=random_state,
                 max_depth=max_depth,
                 min_samples_split=2,
-                min_samples_leaf=1,
+                min_samples_leaf=min_samples_leaf,
             )
             model.fit(X_train, y_train.astype(int))
 

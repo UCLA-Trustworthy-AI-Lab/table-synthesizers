@@ -1,10 +1,15 @@
+import logging
+import numbers
+
 import numpy as np
 import pandas as pd
 import torch
 from typing import List, Dict, Optional
 
 from ..base import BaseSynthesizer
-from .cart import cart_synthesizer
+from .cart import MIN_SAMPLES_LEAF, cart_synthesizer
+
+logger = logging.getLogger(__name__)
 
 
 class CARTSynthesizer(BaseSynthesizer):
@@ -14,11 +19,23 @@ class CARTSynthesizer(BaseSynthesizer):
     This synthesizer uses Classification and Regression Trees (CART) to learn
     conditional dependencies between columns and generate synthetic data.
     Only supports DataFrame input (not DataLoader).
+
+    Each value of a sample is a real value from a leaf with at least
+    `min_samples_leaf` training rows. A small value gives samples that are
+    copies of training rows.
     """
+
+    # Also for a model that was pickled before this option was available
+    min_samples_leaf = MIN_SAMPLES_LEAF
     
-    def __init__(self, data_info=None, max_depth=None, random_state=None, **kwargs):
+    def __init__(self, data_info=None, max_depth=None, random_state=None,
+                 min_samples_leaf=MIN_SAMPLES_LEAF, **kwargs):
         super().__init__(data_info=data_info, **kwargs)
+        if (not isinstance(min_samples_leaf, numbers.Integral) or isinstance(min_samples_leaf, bool)
+                or min_samples_leaf < 1):
+            raise ValueError(f"min_samples_leaf must be a whole number of 1 or more, not {min_samples_leaf!r}")
         self.max_depth = max_depth
+        self.min_samples_leaf = int(min_samples_leaf)
         # Use provided random_state or fallback to global seed if available
         self.random_state = random_state if random_state is not None else getattr(self, "_seed", None)
         self.trained_data = None
@@ -33,6 +50,13 @@ class CARTSynthesizer(BaseSynthesizer):
         """Override base train method to handle DataFrame input directly."""
         if not isinstance(train_data, pd.DataFrame):
             raise ValueError("CARTSynthesizer only supports DataFrame input, not DataLoader")
+
+        if train_data.shape[1] == 1:
+            logger.warning("CART: the table has one column. The samples are copies of real training rows. "
+                           "Do not share them as synthetic data.")
+        elif self.min_samples_leaf < MIN_SAMPLES_LEAF:
+            logger.warning("CART: min_samples_leaf is %d. Many samples can be copies of real training rows. "
+                           "Use %d or more before you share them.", self.min_samples_leaf, MIN_SAMPLES_LEAF)
 
         # Skip base class conversion and handle DataFrame directly
         self.start_threading()
@@ -131,7 +155,8 @@ class CARTSynthesizer(BaseSynthesizer):
             categorical_cols=self.categorical_cols,
             n_rows=n_samples,
             random_state=self.random_state,
-            max_depth=self.max_depth
+            max_depth=self.max_depth,
+            min_samples_leaf=self.min_samples_leaf,
         )
         
         return synthetic_df
