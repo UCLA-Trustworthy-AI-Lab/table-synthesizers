@@ -4,6 +4,7 @@ import torch
 from typing import Optional
 
 from ..base import BaseSynthesizer
+from ..label_codes import label_codes
 
 try:
     from synthcity.plugins import Plugins
@@ -161,7 +162,7 @@ class ARFSynthesizer(BaseSynthesizer):
                 encoded_df[col] = series.astype(object)
                 series = encoded_df[col]
             if not pd.api.types.is_numeric_dtype(series):
-                encoded_df[col] = pd.Categorical(series).codes.astype(np.float64)
+                encoded_df[col] = label_codes(series, self.stored_data[col]).astype(np.float64)
             else:
                 # Homogenise all numeric dtypes (bool, int32, int64, etc.) to
                 # float64 so that df.values never returns an object array.

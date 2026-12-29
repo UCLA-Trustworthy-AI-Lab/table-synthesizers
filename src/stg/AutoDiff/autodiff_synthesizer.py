@@ -5,6 +5,7 @@ import time
 from typing import Optional
 
 from ..base import BaseSynthesizer
+from ..label_codes import label_codes
 from ..training import TrainingProgress
 
 try:
@@ -213,8 +214,7 @@ class AutoDiffSynthesizer(BaseSynthesizer):
         for col in df.columns:
             if not pd.api.types.is_numeric_dtype(df[col]):
                 # Encode categorical column to integers
-                categories = pd.Categorical(df[col])
-                encoded_df[col] = categories.codes
+                encoded_df[col] = label_codes(df[col], self.stored_data[col])
         
         return encoded_df
     
