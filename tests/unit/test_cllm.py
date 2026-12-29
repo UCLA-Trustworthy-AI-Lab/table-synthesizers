@@ -489,3 +489,33 @@ def test_cllm_categorical_in_prompt(trained_cllm):
     assert target_stats["type"] == "categorical"
     assert "A" in target_stats["unique_values"]
     assert "B" in target_stats["unique_values"]
+
+
+# ------------------------------------------------------------------
+# Local servers
+# ------------------------------------------------------------------
+NO_THINKING = {"chat_template_kwargs": {"enable_thinking": False}}
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+@pytest.mark.parametrize("options, expected", [({}, None), ({"extra_body": NO_THINKING}, NO_THINKING)])
+def test_cllm_sends_the_extra_settings_to_the_server(options, expected, sample_data, mock_openai_client):
+    model = CLLMSynthesizer(api_key="k", **options)
+    model.fit(sample_data)
+    loaded = CLLMSynthesizer(api_key="k")
+    loaded.load_state(model.get_state())
+    for m in (model, loaded):
+        m.sample(5)
+        assert mock_openai_client[1].chat.completions.create.call_args.kwargs["extra_body"] == expected
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_loads_a_state_without_extra_settings(trained_cllm):
+    state = {k: v for k, v in trained_cllm.get_state().items() if k != "extra_body"}
+    CLLMSynthesizer(api_key="k").load_state(state)
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_refuses_extra_settings_that_are_not_a_dictionary():
+    with pytest.raises(ValueError, match="extra_body"):
+        CLLMSynthesizer(api_key="k", extra_body="enable_thinking=false")

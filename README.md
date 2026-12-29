@@ -326,6 +326,21 @@ See [config/README.md](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesi
 | **TabPFNUnsupervised** | TabPFN-based | GPU | Unsupervised generator from TabPFN-extensions |
 | **CLLM** | LLM | API | LLM-based synthesizer that uses the OpenAI API (needs an API key) |
 
+CLLM can also use a local server with the OpenAI API, such as vLLM. The table then stays on your computer.
+
+```bash
+export OPENAI_BASE_URL=http://localhost:8000/v1
+export OPENAI_API_KEY=...   # the key of the local server, or any text if it has no key
+```
+
+```python
+synth = TableSynthesizer('CLLM', config={
+    'llm_model': 'Qwen3.5-35B-A3B-FP8',   # the name that the server gives to the model
+    # More settings for the server. Qwen writes its thinking into the answer. CLLM needs only the rows, so turn it off:
+    'extra_body': {'chat_template_kwargs': {'enable_thinking': False}},
+})
+```
+
 ### Synthcity-Based Models
 
 | Model | Type | Device | Description |
