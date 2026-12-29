@@ -269,7 +269,8 @@ class CLLMSynthesizer(BaseSynthesizer):
     def _read_field(self, col: str, text: str):
         """The value of one field. ValueError: no number or flag. KeyError: not a label of the column."""
         stats = self._column_stats[col]
-        if text.strip().lower() in ("", "nan", "none", "null") and text not in stats.get("unique_values", ()):
+        labels = {str(label).strip() for label in stats.get("unique_values", ())}
+        if text.strip().lower() in ("", "nan", "none", "null") and text.strip() not in labels:
             if stats.get("missing", True):
                 return None
             raise ValueError(f"{col} has no missing values")

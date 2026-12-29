@@ -653,3 +653,16 @@ def test_cllm_reads_a_column_with_few_dates(cllm_model):
 def test_cllm_reads_a_line_break_that_the_model_wrote_as_two_characters(texts, expected, cllm_model):
     cllm_model.fit(_table(texts))
     assert cllm_model._parse_response('"new\\ntext",1,"new\\ntext"', 5)["text"].tolist() == [expected]
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+@pytest.mark.parametrize("labels, answer, expected", [
+    (["None", "Mild"], "1, None, 2", "None"),
+    ([" None", " Mild"], "1,None,2", " None"),
+    (["None", "Mild", None], "1, None, 2", "None"),
+    (["Severe", "Mild", None], "1, None, 2", None),
+])
+def test_cllm_keeps_a_label_that_looks_like_a_missing_value(labels, answer, expected, cllm_model):
+    n = 10 * len(labels)
+    cllm_model.fit(pd.DataFrame({"a": np.arange(n) + 0.5, "pain": labels * 10, "b": np.arange(n) + 0.5}))
+    assert cllm_model._parse_response(answer, 5)["pain"].tolist() == [expected]
