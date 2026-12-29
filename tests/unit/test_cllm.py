@@ -1,4 +1,5 @@
 import io
+import pickle
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -275,6 +276,31 @@ def test_cllm_get_state_excludes_api_key(trained_cllm):
 
 
 @pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_a_pickled_model_has_no_api_key(sample_data, monkeypatch, mock_openai_client):
+    """Also the object that main.py and the README use."""
+    from stg.tableSynthesizer import TableSynthesizer
+    model = TableSynthesizer("CLLM", config={"api_key": "secret-key-1"})
+    model.fit(sample_data)
+    data = pickle.dumps(model)
+    assert b"secret-key-1" not in data
+    assert model.model.api_key == "secret-key-1"   # the save does not change the model
+
+    loaded = pickle.loads(data).model
+    monkeypatch.setenv("OPENAI_API_KEY", "key-of-the-environment")
+    assert len(loaded.sample(5, return_dataframe=True)) == 5
+    assert mock_openai_client[0].call_args.kwargs["api_key"] == "key-of-the-environment"
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_an_old_pickle_loses_its_api_key(trained_cllm, caplog):
+    loaded = CLLMSynthesizer.__new__(CLLMSynthesizer)
+    loaded.__setstate__({**vars(trained_cllm), "api_key": "secret-key-1"})
+    assert loaded.api_key is None
+    warnings = [r.getMessage() for r in caplog.records if "API key" in r.getMessage()]
+    assert len(warnings) == 1 and "secret-key-1" not in warnings[0]
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
 def test_cllm_load_state(trained_cllm):
     state = trained_cllm.get_state()
 
@@ -540,3 +566,33 @@ def test_cllm_categorical_in_prompt(trained_cllm):
     assert target_stats["type"] == "categorical"
     assert "A" in target_stats["unique_values"]
     assert "B" in target_stats["unique_values"]
+
+
+# ------------------------------------------------------------------
+# Local servers
+# ------------------------------------------------------------------
+NO_THINKING = {"chat_template_kwargs": {"enable_thinking": False}}
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+@pytest.mark.parametrize("options, expected", [({}, None), ({"extra_body": NO_THINKING}, NO_THINKING)])
+def test_cllm_sends_the_extra_settings_to_the_server(options, expected, sample_data, mock_openai_client):
+    model = CLLMSynthesizer(api_key="k", **options)
+    model.fit(sample_data)
+    loaded = CLLMSynthesizer(api_key="k")
+    loaded.load_state(model.get_state())
+    for m in (model, loaded):
+        m.sample(5)
+        assert mock_openai_client[1].chat.completions.create.call_args.kwargs["extra_body"] == expected
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_loads_a_state_without_extra_settings(trained_cllm):
+    state = {k: v for k, v in trained_cllm.get_state().items() if k != "extra_body"}
+    CLLMSynthesizer(api_key="k").load_state(state)
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_refuses_extra_settings_that_are_not_a_dictionary():
+    with pytest.raises(ValueError, match="extra_body"):
+        CLLMSynthesizer(api_key="k", extra_body="enable_thinking=false")

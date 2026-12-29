@@ -211,7 +211,7 @@ def test_an_old_cllm_file_loses_its_table_when_it_loads(caplog):
     with caplog.at_level(logging.WARNING):
         by_state.load_state({**{k: v for k, v in new.get_state().items() if k != "table"}, "stored_data": _table()})
         by_pickle.__setstate__({**{k: v for k, v in vars(new).items() if k != "_table"}, "stored_data": _table()})
-    assert len([r for r in caplog.records if "earlier version" in r.message]) == 2
+    assert len([r for r in caplog.records if "full training table" in r.message]) == 2
     for loaded in (by_state, by_pickle):
         assert _rows_in(loaded) == [] and loaded._table.n_rows == N
 

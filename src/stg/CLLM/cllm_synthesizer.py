@@ -46,8 +46,14 @@ class CLLMSynthesizer(BaseSynthesizer):
     given column metadata and example rows from the training data, then asked
     to produce new rows in CSV format.
 
+    For a local server with the same API, such as vLLM, set the environment variable
+    OPENAI_BASE_URL and give the model name as llm_model. If the model writes its thinking
+    into the answer, turn that off with extra_body (see the README).
+
     Based on the CLLM framework (https://github.com/seedatnabeel/CLLM).
     """
+
+    extra_body = None   # also for a model that was pickled before this option was available
 
     def __init__(
         self,
@@ -61,6 +67,7 @@ class CLLMSynthesizer(BaseSynthesizer):
         max_retries: int = 3,
         random_state: Optional[int] = None,
         llm_model: Optional[str] = None,
+        extra_body: Optional[dict] = None,
         **kwargs,
     ):
         if not OPENAI_AVAILABLE:
@@ -68,6 +75,9 @@ class CLLMSynthesizer(BaseSynthesizer):
                 "CLLMSynthesizer requires the openai package. "
                 "Install with: pip install openai"
             )
+
+        if extra_body is not None and not isinstance(extra_body, dict):
+            raise ValueError(f"extra_body must be a dictionary, not {type(extra_body).__name__}")
 
         super().__init__(data_info=data_info, **kwargs)
         self.api_key = api_key
@@ -79,6 +89,8 @@ class CLLMSynthesizer(BaseSynthesizer):
         self.batch_size_per_call = batch_size_per_call
         self.max_retries = max_retries
         self.random_state = random_state
+        # More settings for the server, for example to turn off the thinking text of a local model.
+        self.extra_body = extra_body
 
         self._table: Optional[TableFacts] = None
         self._column_names: List[str] = []
@@ -206,6 +218,7 @@ class CLLMSynthesizer(BaseSynthesizer):
             ],
             temperature=self.temperature,
             max_tokens=self.max_tokens,
+            extra_body=self.extra_body,
         )
         text = response.choices[0].message.content or ""
         if response.choices[0].finish_reason == "length":
@@ -401,6 +414,16 @@ class CLLMSynthesizer(BaseSynthesizer):
     # ------------------------------------------------------------------
     # Checkpointing (never serialize api_key)
     # ------------------------------------------------------------------
+    _NOT_SAVED = (*BaseSynthesizer._NOT_SAVED, "api_key")
+
+    def __setstate__(self, state):
+        super().__setstate__(state)
+        self.api_key = None   # a loaded model reads OPENAI_API_KEY
+        if state.get("api_key"):
+            logger.warning("This CLLM file is from an earlier version, and it contains the API key. Do not share the "
+                           "file. If another person has it, make a new key. Save the model again, and delete the old "
+                           "file. The loaded model does not use this key: set OPENAI_API_KEY, or set api_key.")
+
     def get_state(self):
         self._warn_saved_rows()
         return {
@@ -415,6 +438,7 @@ class CLLMSynthesizer(BaseSynthesizer):
             "n_examples": self.n_examples,
             "batch_size_per_call": self.batch_size_per_call,
             "max_retries": self.max_retries,
+            "extra_body": self.extra_body,
         }
 
     def load_state(self, checkpoint):
@@ -433,3 +457,4 @@ class CLLMSynthesizer(BaseSynthesizer):
         self.n_examples = checkpoint.get("n_examples", self.n_examples)
         self.batch_size_per_call = checkpoint.get("batch_size_per_call", self.batch_size_per_call)
         self.max_retries = checkpoint.get("max_retries", self.max_retries)
+        self.extra_body = checkpoint.get("extra_body", self.extra_body)
