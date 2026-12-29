@@ -413,6 +413,16 @@ class CLLMSynthesizer(BaseSynthesizer):
     # ------------------------------------------------------------------
     # Checkpointing (never serialize api_key)
     # ------------------------------------------------------------------
+    _NOT_SAVED = (*BaseSynthesizer._NOT_SAVED, "api_key")
+
+    def __setstate__(self, state):
+        super().__setstate__(state)
+        self.api_key = None   # a loaded model reads OPENAI_API_KEY
+        if state.get("api_key"):
+            logger.warning("This CLLM file is from an earlier version, and it contains the API key. Do not share the "
+                           "file. If another person has it, make a new key. Save the model again, and delete the old "
+                           "file. The loaded model does not use this key: set OPENAI_API_KEY, or set api_key.")
+
     def get_state(self):
         self._warn_saved_rows()
         return {
