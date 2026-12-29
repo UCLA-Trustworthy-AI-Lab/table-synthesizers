@@ -1,4 +1,5 @@
 import io
+import pickle
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -220,6 +221,31 @@ def test_cllm_get_state_excludes_api_key(trained_cllm):
     assert "column_names" in state
     assert "dtypes" in state
     assert "column_stats" in state
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_a_pickled_model_has_no_api_key(sample_data, monkeypatch, mock_openai_client):
+    """Also the object that main.py and the README use."""
+    from stg.tableSynthesizer import TableSynthesizer
+    model = TableSynthesizer("CLLM", config={"api_key": "secret-key-1"})
+    model.fit(sample_data)
+    data = pickle.dumps(model)
+    assert b"secret-key-1" not in data
+    assert model.model.api_key == "secret-key-1"   # the save does not change the model
+
+    loaded = pickle.loads(data).model
+    monkeypatch.setenv("OPENAI_API_KEY", "key-of-the-environment")
+    assert len(loaded.sample(5, return_dataframe=True)) == 5
+    assert mock_openai_client[0].call_args.kwargs["api_key"] == "key-of-the-environment"
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_an_old_pickle_loses_its_api_key(trained_cllm, caplog):
+    loaded = CLLMSynthesizer.__new__(CLLMSynthesizer)
+    loaded.__setstate__({**vars(trained_cllm), "api_key": "secret-key-1"})
+    assert loaded.api_key is None
+    warnings = [r.getMessage() for r in caplog.records if "API key" in r.getMessage()]
+    assert len(warnings) == 1 and "secret-key-1" not in warnings[0]
 
 
 @pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
