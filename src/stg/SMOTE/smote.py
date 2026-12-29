@@ -373,10 +373,9 @@ def sample_smote(
     if is_regression:
         target_res = target_res_numeric
         if pd.api.types.is_integer_dtype(original_target_dtype):
-            target_res = np.rint(target_res).astype(original_target_dtype)
-        else:
-            target_res = target_res.astype(original_target_dtype)
-        target_res_series = pd.Series(target_res, name=target)
+            target_res = np.rint(target_res)
+        # The Series does the conversion, because numpy does not know the pandas types, such as Int64.
+        target_res_series = pd.Series(target_res, name=target).astype(original_target_dtype)
     else:
         if target_mapping is not None:
             # Decode the target codes back to the original categorical values.
@@ -386,7 +385,7 @@ def sample_smote(
             else:
                 target_res_series = pd.Series(target_res_series.astype(df[target].dtype), name=target)
         else:
-            target_res_series = pd.Series(y_res.astype(original_target_dtype), name=target)
+            target_res_series = pd.Series(y_res, name=target).astype(original_target_dtype)
     
     # --- Combine features and target in the original column order ---
     # Determine the original full column order.
