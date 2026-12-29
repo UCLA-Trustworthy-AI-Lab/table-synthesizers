@@ -217,6 +217,45 @@ def test_cllm_reads_missing_values_flags_and_free_text(cllm_model):
     assert df["x"].isna().tolist() == [False, True] and df["city"].isna().tolist() == [False, True]
 
 
+def _table(texts):
+    return pd.DataFrame({"text": texts, "x": np.arange(len(texts)) + 0.5, "last": texts})
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+@pytest.mark.parametrize("texts", [
+    [" <=50K", " >50K"] * 15,                       # the Adult table has a space before each label
+    ["A", "B "] * 15,
+    ["a", " a"] * 15,                               # two labels that differ only in the space
+    [f" country {i}" for i in range(30)],           # more labels than the prompt shows
+    [f"a\nb{i}" for i in range(30)],
+    [f'say ""{i}"", then\n\n1,2.5,"x"' for i in range(30)],
+], ids=["space before", "space after", "space differs", "free text with a space", "line break", "quotes and lines"])
+def test_cllm_reads_its_own_table_back(texts, cllm_model):
+    table = _table(texts)
+    cllm_model.fit(table)
+    for answer in (table.to_csv(index=False, header=False), table.to_csv(index=False, lineterminator="\r\n")):
+        pd.testing.assert_frame_equal(cllm_model._parse_response(answer, 30), table)
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_adds_the_space_that_the_model_left_out(cllm_model):
+    cllm_model.fit(_table([" <=50K", " >50K"] * 15))
+    df = cllm_model._parse_response("<=50K,1,>50K\n>50K, 2,  <=50K", 5)
+    assert df.values.tolist() == [[" <=50K", 1.0, " >50K"], [" >50K", 2.0, " <=50K"]]
+    cllm_model.fit(_table([f" name {i}" for i in range(30)]))
+    assert cllm_model._parse_response("new,1,name 3", 5).values.tolist() == [[" new", 1.0, " name 3"]]
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+@pytest.mark.parametrize("texts", [[f"a\nb{i}" for i in range(30)], [f"name {i}" for i in range(30)]],
+                         ids=["with line breaks", "without line breaks"])
+def test_cllm_does_not_use_a_piece_of_a_text(texts, cllm_model):
+    cllm_model.fit(_table(texts))
+    good = "p,1,q\nr,2,s\nt,3,u\n"
+    df = cllm_model._parse_response(good + '"open,1,q\nb",2,z"\nv,4,"cut', 9)
+    assert df["text"].tolist() == ["p", "r", "t"]
+
+
 @pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
 def test_cllm_drops_a_line_that_the_token_limit_cut(trained_cllm, mock_openai_client):
     choice = mock_openai_client[1].chat.completions.create.return_value.choices[0]
@@ -596,3 +635,11 @@ def test_cllm_loads_a_state_without_extra_settings(trained_cllm):
 def test_cllm_refuses_extra_settings_that_are_not_a_dictionary():
     with pytest.raises(ValueError, match="extra_body"):
         CLLMSynthesizer(api_key="k", extra_body="enable_thinking=false")
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_reads_a_column_with_few_dates(cllm_model):
+    table = pd.DataFrame({"day": pd.to_datetime(["2020-01-01", "2020-02-01"] * 5), "x": np.arange(10) + 0.5})
+    cllm_model.fit(table)
+    df = cllm_model._parse_response(table.to_csv(index=False, header=False), 10)
+    assert pd.to_datetime(df["day"]).tolist() == table["day"].tolist()

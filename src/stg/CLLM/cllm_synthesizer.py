@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import csv
 import io
 import json
 import logging
@@ -36,6 +35,27 @@ _KEY_PATTERN = re.compile(r"sk-[A-Za-z0-9_*\-]+")
 def _hide_keys(text: str) -> str:
     """Replace each OpenAI-style key in text, so a log or an error never shows a key."""
     return _KEY_PATTERN.sub("sk-[hidden]", text)
+
+
+# One CSV field and the comma or the end after it: a text in quotes, or a text with no quotes.
+_CSV_FIELD = re.compile(r'\s*"((?:[^"]|"")*)"\s*(,|\Z)|([^",]*)(,|\Z)')
+
+
+def _split_record(record: str) -> list:
+    """The fields of one CSV record, with their spaces. No fields, if a quote is not in its place.
+
+    The csv module accepts such a quote, so it would read a piece of a text as a row.
+    """
+    fields, position = [], 0
+    while True:
+        match = _CSV_FIELD.match(record, position)
+        if match is None:
+            return []
+        quoted, end, plain, plain_end = match.groups()
+        fields.append(plain if quoted is None else quoted.replace('""', '"'))
+        if not (end or plain_end):
+            return fields
+        position = match.end()
 
 
 class CLLMSynthesizer(BaseSynthesizer):
@@ -131,6 +151,7 @@ class CLLMSynthesizer(BaseSynthesizer):
                 vc = train_data[col].value_counts()
                 stats["unique_values"] = vc.index.tolist()[:20]  # cap at 20
                 stats["n_unique"] = int(train_data[col].nunique())
+                stats["line_breaks"] = max((str(label).count("\n") for label in vc.index), default=0)
             stats["missing"] = bool(train_data[col].isna().any())
             self._column_stats[col] = stats
 
@@ -228,20 +249,31 @@ class CLLMSynthesizer(BaseSynthesizer):
     # ------------------------------------------------------------------
     # Response parsing
     # ------------------------------------------------------------------
+    def _read_label(self, stats: dict, text: str) -> str:
+        """The label for a text. A model can leave out or add spaces at the ends. KeyError: not a label."""
+        labels = [str(label) for label in stats["unique_values"]]
+        if text in labels:
+            return text
+        same = [label for label in labels if label.strip() == text.strip()]
+        if len(same) == 1:
+            return same[0]
+        # The prompt shows up to 20 labels. If it shows them all, a new label is an error.
+        # A date is different: the example rows can show it in a shorter form than the list of labels.
+        if stats["n_unique"] <= len(labels) and all(isinstance(x, (str, int)) for x in stats["unique_values"]):
+            raise KeyError(text)
+        space = " " if labels and all(label.startswith(" ") for label in labels) else ""
+        return space + text.strip()
+
     def _read_field(self, col: str, text: str):
         """The value of one field. ValueError: no number or flag. KeyError: not a label of the column."""
         stats = self._column_stats[col]
-        text = text.strip()
-        if text == "" or text.lower() in ("nan", "none", "null") and text not in stats.get("unique_values", ()):
+        if text.strip().lower() in ("", "nan", "none", "null") and text not in stats.get("unique_values", ()):
             if stats.get("missing", True):
                 return None
             raise ValueError(f"{col} has no missing values")
         if stats["type"] == "categorical":
-            # The prompt shows up to 20 labels. If it shows them all, a new label is an error.
-            labels = {str(label): label for label in stats["unique_values"]}
-            if text not in labels and stats["n_unique"] <= len(labels):
-                raise KeyError(text)
-            return text
+            return self._read_label(stats, text)
+        text = text.strip()
         if self._dtypes[col].startswith("bool"):
             if text.lower() not in ("true", "false", "1", "0"):
                 raise ValueError(f"{text} is not a flag")
@@ -251,14 +283,29 @@ class CLLMSynthesizer(BaseSynthesizer):
             raise ValueError(f"{text} is not a number")
         return value if "float" in self._dtypes[col].lower() else round(value)
 
+    def _records(self, text: str):
+        """The lines of the answer. Lines are together if a text in quotes has a line break, as in the table."""
+        line_breaks = sum(stats.get("line_breaks", 0) for stats in self._column_stats.values())
+        lines = text.replace("\r\n", "\n").split("\n")
+        i = 0
+        while i < len(lines):
+            n = 1
+            if lines[i].count('"') % 2:   # a quote is open
+                for k in range(2, line_breaks + 2):
+                    if "\n".join(lines[i:i + k]).count('"') % 2 == 0:
+                        n = min(k, len(lines) - i)
+                        break
+            record = "\n".join(lines[i:i + n])
+            i += n
+            if record.strip() and not record.strip().startswith("```"):
+                yield record
+
     def _parse_response(self, response_text: str, n_expected: int) -> pd.DataFrame:
         """The lines of the answer that fit the columns. No rows, if most of the answer is not a table."""
         text = response_text.rpartition("</think>")[2]   # a model can write drafts of rows in its thinking
         rows, other_lines = [], 0
-        for line in text.splitlines():
-            if not line.strip() or line.strip().startswith("```"):
-                continue
-            fields = next(csv.reader([line], skipinitialspace=True))
+        for record in self._records(text):
+            fields = _split_record(record)
             if [field.strip() for field in fields] == [str(col) for col in self._column_names]:
                 continue   # a header
             try:
