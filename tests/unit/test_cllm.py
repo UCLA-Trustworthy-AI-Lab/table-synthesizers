@@ -169,9 +169,100 @@ def test_cllm_parse_response_with_code_fences(trained_cllm):
 def test_cllm_parse_response_malformed(trained_cllm):
     garbage = "Sorry, I cannot generate data for you."
     df = trained_cllm._parse_response(garbage, 5)
-    assert isinstance(df, pd.DataFrame)
-    # Should return empty or partial DataFrame gracefully
-    assert len(df) <= 5
+    assert list(df.columns) == trained_cllm._column_names and len(df) == 0
+
+
+# The start of a real answer of Qwen3.5 with its thinking on.
+THINKING = """Thinking Process:
+
+1.  **Analyze the Request:**
+    *   Output Format: Exactly 10 CSV rows (no header, no markdown, no extra text).
+    *   `target`: Categorical, values=['A', 'B'].
+    *   I need to vary them slightly, or keep it random, but not too much
+    Draft:
+    9.9,9,A
+    9.8,9,B
+    One last check: no header, no explanation, no markdown fences.
+"""
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+@pytest.mark.parametrize("answer, expected", [
+    (THINKING + "</think>\n\n0.5,3,A\n-1.2,7,B", [[0.5, 3, "A"], [-1.2, 7, "B"]]),   # not the draft
+    (THINKING, []),                                               # the token limit cut the answer
+    ("Here are the rows:\n0.5,3,A\n-1.2,7,B", [[0.5, 3, "A"], [-1.2, 7, "B"]]),
+    ("feature1,feature2,target\n0.5,3,A", [[0.5, 3, "A"]]),
+    ("0.5, 3.0, 'B'\n0.5,3,\"A\"", [[0.5, 3, "A"]]),             # 'B' with its quotes is not a label
+], ids=["after thinking", "only thinking", "a sentence", "a header", "quotes"])
+def test_cllm_uses_only_lines_that_fit_the_columns(answer, expected, trained_cllm):
+    df = trained_cllm._parse_response(answer, 10)
+    assert df.values.tolist() == expected
+    assert not expected or df.dtypes.astype(str).tolist()[:2] == ["float64", "int64"]
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+@pytest.mark.parametrize("line", ["0.5,3", "0.5,3,A,1", "0.5,x,A", ",3,A", "inf,3,A", "0.5,3,C", "0.5,3,"])
+def test_cllm_leaves_out_a_line_that_does_not_fit(line, trained_cllm):
+    df = trained_cllm._parse_response(f"0.1,1,B\n{line}\n0.2,2,A", 10)
+    assert df.values.tolist() == [[0.1, 1, "B"], [0.2, 2, "A"]]
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_reads_missing_values_flags_and_free_text(cllm_model):
+    names = [f"name {i}" for i in range(30)]   # the prompt shows only 20 labels, so a new one is permitted
+    cllm_model.fit(pd.DataFrame({"x": [1.5, None] * 15, "flag": [True, False] * 15, "name": names,
+                                 "city": ["Rome", None] * 15}))
+    df = cllm_model._parse_response('2.5,True,"Smith, J.",Rome\n,false,name 3,', 5)
+    assert df["flag"].tolist() == [True, False] and df["name"].tolist() == ["Smith, J.", "name 3"]
+    assert df["x"].isna().tolist() == [False, True] and df["city"].isna().tolist() == [False, True]
+
+
+def _table(texts):
+    return pd.DataFrame({"text": texts, "x": np.arange(len(texts)) + 0.5, "last": texts})
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+@pytest.mark.parametrize("texts", [
+    [" <=50K", " >50K"] * 15,                       # the Adult table has a space before each label
+    ["A", "B "] * 15,
+    ["a", " a"] * 15,                               # two labels that differ only in the space
+    [f" country {i}" for i in range(30)],           # more labels than the prompt shows
+    [f"a\nb{i}" for i in range(30)],
+    [f'say ""{i}"", then\n\n1,2.5,"x"' for i in range(30)],
+], ids=["space before", "space after", "space differs", "free text with a space", "line break", "quotes and lines"])
+def test_cllm_reads_its_own_table_back(texts, cllm_model):
+    table = _table(texts)
+    cllm_model.fit(table)
+    for answer in (table.to_csv(index=False, header=False), table.to_csv(index=False, lineterminator="\r\n")):
+        pd.testing.assert_frame_equal(cllm_model._parse_response(answer, 30), table)
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_adds_the_space_that_the_model_left_out(cllm_model):
+    cllm_model.fit(_table([" <=50K", " >50K"] * 15))
+    df = cllm_model._parse_response("<=50K,1,>50K\n>50K, 2,  <=50K", 5)
+    assert df.values.tolist() == [[" <=50K", 1.0, " >50K"], [" >50K", 2.0, " <=50K"]]
+    cllm_model.fit(_table([f" name {i}" for i in range(30)]))
+    assert cllm_model._parse_response("new,1,name 3", 5).values.tolist() == [[" new", 1.0, " name 3"]]
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+@pytest.mark.parametrize("texts", [[f"a\nb{i}" for i in range(30)], [f"name {i}" for i in range(30)]],
+                         ids=["with line breaks", "without line breaks"])
+def test_cllm_does_not_use_a_piece_of_a_text(texts, cllm_model):
+    cllm_model.fit(_table(texts))
+    good = "p,1,q\nr,2,s\nt,3,u\n"
+    df = cllm_model._parse_response(good + '"open,1,q\nb",2,z"\nv,4,"cut', 9)
+    assert df["text"].tolist() == ["p", "r", "t"]
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_drops_a_line_that_the_token_limit_cut(trained_cllm, mock_openai_client):
+    choice = mock_openai_client[1].chat.completions.create.return_value.choices[0]
+    choice.message.content, choice.finish_reason = "0.5,3,A\n12.75,1", "length"
+    assert trained_cllm._call_api("system", "user") == "0.5,3,A"
+    choice.message.content = None   # a server can put the thinking in another field
+    assert trained_cllm._call_api("system", "user") == ""
 
 
 # ------------------------------------------------------------------
@@ -412,9 +503,8 @@ def test_cllm_raises_when_every_retry_fails(trained_cllm, mock_openai_client, no
 @pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
 def test_cllm_raises_when_no_response_has_rows(trained_cllm, mock_openai_client, no_sleep):
     _, mock_client = mock_openai_client
-    # An empty reply. Note: _parse_response accepts a prose sentence as a row, so do not use one here.
-    mock_client.chat.completions.create.return_value.choices[0].message.content = ""
-    with pytest.raises(RuntimeError, match="no rows"):
+    mock_client.chat.completions.create.return_value.choices[0].message.content = THINKING
+    with pytest.raises(RuntimeError, match="no rows.*thinking"):
         trained_cllm.sample(5, return_dataframe=True)
 
 
@@ -545,3 +635,34 @@ def test_cllm_loads_a_state_without_extra_settings(trained_cllm):
 def test_cllm_refuses_extra_settings_that_are_not_a_dictionary():
     with pytest.raises(ValueError, match="extra_body"):
         CLLMSynthesizer(api_key="k", extra_body="enable_thinking=false")
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+def test_cllm_reads_a_column_with_few_dates(cllm_model):
+    table = pd.DataFrame({"day": pd.to_datetime(["2020-01-01", "2020-02-01"] * 5), "x": np.arange(10) + 0.5})
+    cllm_model.fit(table)
+    df = cllm_model._parse_response(table.to_csv(index=False, header=False), 10)
+    assert pd.to_datetime(df["day"]).tolist() == table["day"].tolist()
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+@pytest.mark.parametrize("texts, expected", [
+    ([f"a\nb{i}" for i in range(30)], "new\ntext"),       # the prompt shows a line break as \n
+    ([f"C:\\new{i}" for i in range(30)], "new\\ntext"),   # a table that has a real backslash
+])
+def test_cllm_reads_a_line_break_that_the_model_wrote_as_two_characters(texts, expected, cllm_model):
+    cllm_model.fit(_table(texts))
+    assert cllm_model._parse_response('"new\\ntext",1,"new\\ntext"', 5)["text"].tolist() == [expected]
+
+
+@pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
+@pytest.mark.parametrize("labels, answer, expected", [
+    (["None", "Mild"], "1, None, 2", "None"),
+    ([" None", " Mild"], "1,None,2", " None"),
+    (["None", "Mild", None], "1, None, 2", "None"),
+    (["Severe", "Mild", None], "1, None, 2", None),
+])
+def test_cllm_keeps_a_label_that_looks_like_a_missing_value(labels, answer, expected, cllm_model):
+    n = 10 * len(labels)
+    cllm_model.fit(pd.DataFrame({"a": np.arange(n) + 0.5, "pain": labels * 10, "b": np.arange(n) + 0.5}))
+    assert cllm_model._parse_response(answer, 5)["pain"].tolist() == [expected]
