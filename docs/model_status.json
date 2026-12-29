@@ -1,43 +1,43 @@
 {
  "images": {
   "edge": {
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest",
    "python": "3.11.15",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515",
    "torch": "2.14.1+cu130"
   },
   "gpu": {
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest",
    "python": "3.11.15",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515",
    "torch": "2.14.1+cu130"
   },
   "integration": {
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest",
    "python": "3.11.18",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515",
    "torch": "2.14.1+cpu"
   },
   "synthcity": {
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-synthcity:latest",
    "python": "3.11.15",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515",
    "torch": "2.14.1+cu130"
   },
   "unit": {
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest",
    "python": "3.11.18",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515",
    "torch": "2.14.1+cpu"
   }
  },
  "last_run": {
-  "date": "2026-12-28",
+  "date": "2026-12-29",
   "models": [
    "AIM",
    "ARF",
@@ -61,9 +61,9 @@
    "TabPFNUnsupervised",
    "TabSyn"
   ],
-  "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
+  "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
   "scope": "full",
-  "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+  "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
  },
  "models": {
   "AIM": {
@@ -74,10 +74,10 @@
     "synthcity": "n/a",
     "unit": "pass 36"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "ARF": {
    "cells": {
@@ -87,10 +87,10 @@
     "synthcity": "pass 29",
     "unit": "pass 1"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "AutoDiff": {
    "cells": {
@@ -100,10 +100,10 @@
     "synthcity": "n/a",
     "unit": "pass 17"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "BayesianNetwork": {
    "cells": {
@@ -113,23 +113,23 @@
     "synthcity": "pass 30, 1 skipped",
     "unit": "pass 1"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "CART": {
    "cells": {
     "edge": "pass 35, 2 skipped",
-    "gpu": "pass 9",
+    "gpu": "pass 20",
     "integration": "pass 4",
     "synthcity": "n/a",
-    "unit": "pass 5"
+    "unit": "pass 16"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "CLLM": {
    "cells": {
@@ -139,10 +139,10 @@
     "synthcity": "n/a",
     "unit": "pass 37"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "CTGAN": {
    "cells": {
@@ -152,10 +152,10 @@
     "synthcity": "n/a",
     "unit": "pass 14"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "DPCART": {
    "cells": {
@@ -165,10 +165,10 @@
     "synthcity": "n/a",
     "unit": "pass 54"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "GREAT": {
    "cells": {
@@ -178,10 +178,10 @@
     "synthcity": "mostly skipped: pass 9, 18 skipped",
     "unit": "pass 1"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "GaussianCopula": {
    "cells": {
@@ -191,10 +191,10 @@
     "synthcity": "n/a",
     "unit": "pass 6"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "Identity": {
    "cells": {
@@ -204,10 +204,10 @@
     "synthcity": "n/a",
     "unit": "pass 2"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "LTM_VAE": {
    "cells": {
@@ -217,10 +217,10 @@
     "synthcity": "n/a",
     "unit": "skipped"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "NFlow": {
    "cells": {
@@ -230,10 +230,10 @@
     "synthcity": "pass 26, 1 skipped",
     "unit": "pass 1"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "PATECTGAN": {
    "cells": {
@@ -243,10 +243,10 @@
     "synthcity": "n/a",
     "unit": "pass 43"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "SMOTE": {
    "cells": {
@@ -256,10 +256,10 @@
     "synthcity": "n/a",
     "unit": "pass 13"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "TVAE": {
    "cells": {
@@ -269,10 +269,10 @@
     "synthcity": "n/a",
     "unit": "pass 14"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "TabDDPM": {
    "cells": {
@@ -282,10 +282,10 @@
     "synthcity": "n/a",
     "unit": "pass 24"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "TabDiff": {
    "cells": {
@@ -295,10 +295,10 @@
     "synthcity": "n/a",
     "unit": "pass 26"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "TabPFGen": {
    "cells": {
@@ -308,10 +308,10 @@
     "synthcity": "n/a",
     "unit": "pass 14"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "TabPFNUnsupervised": {
    "cells": {
@@ -321,10 +321,10 @@
     "synthcity": "n/a",
     "unit": "pass 17, 1 skipped"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   },
   "TabSyn": {
    "cells": {
@@ -334,21 +334,21 @@
     "synthcity": "n/a",
     "unit": "pass 14"
    },
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52330173910",
-   "sha": "8829c7a82a00b4c5a77d9b57d7a98687e2508e0a"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52440557476",
+   "sha": "ba39e267be9e0b5098fea108dbf3f9c145ae7515"
   }
  },
  "publish": {
   "conclusion": "success",
-  "head_sha": "0e711d918e33de4e83907b43c9efa66401c7a371",
+  "head_sha": "8397c83f5681f7e607a622a795061cfebb5ec4b1",
   "jobs": {
    "base": "success",
    "gpu": "success",
    "synthcity": "success"
   },
   "status": "completed",
-  "url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52212246474"
+  "url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52443334722"
  }
 }
