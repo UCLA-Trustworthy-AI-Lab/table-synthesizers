@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 from ..base import BaseSynthesizer
 from ..run_folder import RunFolderMixin
+from ..table_facts import TableFacts
 
 try:
     from .utils_gen_mia import create_dataset_with_metadata, infer_task_type
@@ -59,7 +60,8 @@ class TabSynSynthesizer(RunFolderMixin, BaseSynthesizer):
         # TabSyn parameters
         self.dataset_name = dataset_name or f"tabsyn_dataset_{id(self)}"
         self.epochs = epochs  # Add epochs parameter with reasonable default
-        self.stored_data = None
+        self._table = None   # the TableFacts
+        self.stored_data = None   # only if the samples are copies of rows
         self.trained = False
         self._bootstrap_sampling = False
 
@@ -77,16 +79,18 @@ class TabSynSynthesizer(RunFolderMixin, BaseSynthesizer):
         # Honor global seed if provided
         self.set_seed(self._seed)
         
-        self.stored_data = train_data.copy()
+        self._table = TableFacts(train_data)
+        self.stored_data = None
         self._bootstrap_sampling = False
         
-        print(f"TabSyn: training on {len(self.stored_data)} samples")
+        print(f"TabSyn: training on {self._table.n_rows} samples")
 
         # Fast path for tests or minimal runs: if epochs <= 1, skip heavy subprocess training
         # and mark as trained. This preserves interfaces for tests without incurring cost.
         if self.epochs <= 1:
             self.trained = True
             self._bootstrap_sampling = True
+            self.stored_data = train_data.copy()
             self._warn_copied_rows("epochs is 1 or less")
             self.stop_threading()
             return
@@ -94,6 +98,7 @@ class TabSynSynthesizer(RunFolderMixin, BaseSynthesizer):
         if train_data.shape[1] <= 1:
             self.trained = True
             self._bootstrap_sampling = True
+            self.stored_data = train_data.copy()
             self._warn_copied_rows("the table has one column")
             self.stop_threading()
             return
@@ -191,6 +196,15 @@ class TabSynSynthesizer(RunFolderMixin, BaseSynthesizer):
         """The seed for the training and sampling subprocesses. They do not see set_seed()."""
         return str(int(self._seed)) if self._seed is not None else "0"
 
+    def _rows_in_saved_model(self):
+        if self._bootstrap_sampling and self.stored_data is not None:
+            return "the full training table, because its samples are copies of the rows"
+
+    def _forget_table(self, table):
+        """For a file of an earlier version."""
+        self._table = TableFacts(table)
+        self.stored_data = table if self._bootstrap_sampling else None
+
     def _train(self, train_data):
         """Not used - we override train() directly."""
         pass
@@ -253,9 +267,9 @@ class TabSynSynthesizer(RunFolderMixin, BaseSynthesizer):
             synthetic_df = pd.read_csv(save_path)
             print(f"[TabSyn][sample] Loaded CSV in {time.time()-read_start:.2f}s with shape={synthetic_df.shape}", flush=True)
             
-            # Restore original column names if stored_data is available
-            if self.stored_data is not None and synthetic_df.shape[1] == len(self.stored_data.columns):
-                synthetic_df.columns = self.stored_data.columns
+            # Restore original column names
+            if self._table is not None and synthetic_df.shape[1] == len(self._table.columns):
+                synthetic_df.columns = self._table.columns
                 print(f"[TabSyn][sample] Restored original column names: {list(synthetic_df.columns)}", flush=True)
                 synthetic_df = self._tokens_to_categories(synthetic_df)
             
@@ -277,7 +291,7 @@ class TabSynSynthesizer(RunFolderMixin, BaseSynthesizer):
     def sample(self, n=None, return_dataframe=False):
         """Generate synthetic samples."""
         if n is None:
-            n = len(self.stored_data) if self.stored_data is not None else 100
+            n = self._table.n_rows if self._table is not None else 100
         
         synthetic_df = self._generate(n)
         
@@ -298,7 +312,7 @@ class TabSynSynthesizer(RunFolderMixin, BaseSynthesizer):
             if not pd.api.types.is_numeric_dtype(df[col]):
                 # Encode categorical column to integers
                 # Use the training categories, so a code does not depend on the sampled rows
-                known = pd.Categorical(self.stored_data[col]).categories
+                known = pd.Categorical(self._table.labels[col]).categories
                 encoded_df[col] = pd.Categorical(df[col], categories=known).codes
         
         return encoded_df
@@ -326,8 +340,8 @@ class TabSynSynthesizer(RunFolderMixin, BaseSynthesizer):
             return self._last_generated_df
         else:
             # Fallback: reconstruct DataFrame from tensor (loses original dtypes)
-            if self.stored_data is not None:
-                columns = self.stored_data.columns
+            if self._table is not None:
+                columns = self._table.columns
                 return pd.DataFrame(tensor_samples.numpy(), columns=columns)
             else:
                 return pd.DataFrame(tensor_samples.numpy())

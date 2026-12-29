@@ -774,11 +774,14 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
             with open(path, "wb") as f:
                 f.write(content)
 
+    def _rows_in_saved_model(self):
+        if self._bootstrap_sampling and self.stored_data is not None:
+            return "the full training table, because its samples are copies of the rows"
+
     def get_state(self):
         files = None
         if self._bootstrap_sampling:
-            logger.warning("The saved TabDiff model contains the full training table, because its samples "
-                           "are copies of the rows. Do not share the file.")
+            self._warn_saved_rows()
         elif self._column_order is not None:
             files = self._read_files()
         return {

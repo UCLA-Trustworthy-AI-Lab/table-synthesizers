@@ -266,75 +266,60 @@ class DataFrameParser(object):
     def column_name(self): return self._column_order
 
 
-def convert_to_table(org_df, gen_output, threshold):
-    import torch.nn.functional as F
+class TableDecoder:
+    """Changes the output of the model to a table. It keeps the labels and the quantiles, and no training rows."""
 
-    def sigmoid_threshold(logits):
-        sigmoid_output = torch.sigmoid(logits)
-        threshold_output = torch.where(sigmoid_output > 0.5, torch.tensor(1), torch.tensor(0))
-        return threshold_output
+    def __init__(self, org_df, threshold):
+        parser = DataFrameParser().fit(org_df, threshold)
+        self.columns = list(org_df.columns)
+        self.column_order = parser.column_name()
+        self.n_bins, self.n_cats, self.n_nums = parser.n_bins, parser.n_cats, parser.n_nums
+        self.scalers, self.labels, self.repeated = {}, {}, {}
+        for column in self.column_order:
+            values = parser.new_dataframe[column]
+            if column in parser.numerical_columns:
+                scaler = StandardScaler()
+                scaler.fit_transform(values)
+                self.scalers[column] = scaler.normalizer
+            elif column in parser.binary_columns and pd.api.types.is_integer_dtype(values):
+                pass   # the label is the value
+            else:
+                # The position of a label is its number in the training (see LabelEncoder)
+                self.labels[column] = list(set(values.astype(int if column in parser.need_int_encoding else str)))
 
-    def softmax_with_max(predictions):
-        # Applying softmax function
-        probabilities = F.softmax(predictions, dim=1)
+        # The parser adds a column 'Cate_X' or 'Binary_X' for the repeated values of a numeric column 'X'.
+        # Label 0 is "no repeated value", and label i is the i-th most frequent value.
+        for prefix in ('Cate_', 'Binary_'):
+            for helper in self.column_order:
+                if isinstance(helper, str) and helper.startswith(prefix) and helper not in self.columns:
+                    counts = org_df[helper[len(prefix):]].value_counts()
+                    # The same rule as in DataFrameParser.fit(), so that the labels match
+                    self.repeated[helper] = (helper[len(prefix):],
+                                             counts[counts > threshold * len(org_df)].index.to_numpy().copy())
 
-        # Getting the index of the maximum element
-        max_indices = torch.argmax(probabilities, dim=1)
+    def decode(self, gen_output):
+        parts = []
+        if self.n_bins:
+            parts.append((torch.sigmoid(gen_output['bins'][:, :self.n_bins].detach()) > 0.5).float())
+        if self.n_cats:
+            parts.append(torch.stack([scores.detach().argmax(dim=1) for scores in gen_output['cats']], dim=1).float())
+        if self.n_nums:
+            parts.append(gen_output['nums'].detach())
+        syn_df = pd.DataFrame(torch.cat(parts, dim=1).numpy(), columns=self.column_order)
 
-        return max_indices  
+        for column in self.column_order:
+            if column in self.scalers:
+                syn_df[column] = self.scalers[column].inverse_transform(syn_df[column].to_numpy().reshape(-1, 1))
+            elif column in self.labels:
+                syn_df[column] = np.array([self.labels[column][int(i)] for i in syn_df[column]])
+            else:
+                syn_df[column] = syn_df[column].astype(int)
 
-    parser_conv = DataFrameParser().fit(org_df, threshold)
-    datatype_info = parser_conv.datatype_info()
-
-    n_bins = datatype_info['n_bins']; n_cats = datatype_info['n_cats']
-    n_nums = datatype_info['n_nums']; cards = datatype_info['cards']
- 
-    # Determine number of generated samples from gen_output instead of using org_df shape
-    if n_nums != 0 and 'nums' in gen_output:
-        num_samples = gen_output['nums'].shape[0]
-    elif n_bins != 0 and 'bins' in gen_output:
-        num_samples = gen_output['bins'].shape[0]
-    elif len(cards) != 0 and 'cats' in gen_output and len(gen_output['cats']) > 0:
-        num_samples = gen_output['cats'][0].shape[0]
-    else:
-        num_samples = org_df.shape[0]
-
-    cat_tensor = torch.empty(num_samples, n_cats)
-    bin_tensor = torch.empty(num_samples, n_bins)
-    num_tensor = torch.empty(num_samples, n_nums)
-    
-    if n_nums != 0:
-        num_tensor = gen_output['nums'].detach()
-    
-    if len(cards) != 0:
-        for idx in range(len(cards)):
-            cat_tensor[:,idx] = softmax_with_max(gen_output['cats'][idx]).detach().to(torch.int64)
-    
-    if n_bins != 0:
-        for idx in range(n_bins):
-            bin_tensor[:,idx] = sigmoid_threshold(gen_output['bins'][:,idx]).detach().to(torch.int64)
-
-    syn_data = torch.cat((bin_tensor, cat_tensor, num_tensor), dim=1)
-    t_np = syn_data.numpy() #convert to Numpy array
-    syn_df = pd.DataFrame(t_np)
-    syn_df.columns = parser_conv.column_name()
-    syn_df = parser_conv.invert_fit(syn_df)
-    
-    # The parser adds a column 'Cate_X' or 'Binary_X' for the repeated values of a numeric column 'X'.
-    # Label 0 is "no repeated value", and label i is the i-th most frequent value.
-    for prefix in ('Cate_', 'Binary_'):
-        helpers = [col for col in syn_df.columns
-                   if isinstance(col, str) and col.startswith(prefix) and col not in org_df.columns]
-        for helper in helpers:
-            col = helper[len(prefix):]
-            counts = org_df[col].value_counts()
-            # The same rule as in DataFrameParser.fit(), so that the labels match
-            repeated_entries = counts[counts > threshold * len(org_df)].index.to_numpy()
+        for helper, (column, values) in self.repeated.items():
             labels = syn_df[helper].to_numpy().astype(int)
-            syn_df[col] = np.where(labels > 0, repeated_entries[np.maximum(labels, 1) - 1], syn_df[col].to_numpy())
-        syn_df = syn_df.drop(columns=helpers)
-    
-    orig_column = org_df.columns
-    syn_df = syn_df.reindex(columns=orig_column)
-    
-    return syn_df
+            syn_df[column] = np.where(labels > 0, values[np.maximum(labels, 1) - 1], syn_df[column].to_numpy())
+        return syn_df[self.columns]
+
+
+def convert_to_table(org_df, gen_output, threshold):
+    return TableDecoder(org_df, threshold).decode(gen_output)

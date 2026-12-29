@@ -13,7 +13,7 @@ import pandas as pd
 import torch
 
 from ..base import BaseSynthesizer
-from ..label_codes import label_codes
+from ..table_facts import TableFacts
 from ..storage import env_secret
 
 try:
@@ -79,7 +79,7 @@ class CLLMSynthesizer(BaseSynthesizer):
         self.max_retries = max_retries
         self.random_state = random_state
 
-        self.stored_data: Optional[pd.DataFrame] = None
+        self._table: Optional[TableFacts] = None
         self._column_names: List[str] = []
         self._dtypes: Dict[str, str] = {}
         self._column_stats: Dict[str, dict] = {}
@@ -99,7 +99,7 @@ class CLLMSynthesizer(BaseSynthesizer):
 
         self.start_threading()
 
-        self.stored_data = train_data.copy()
+        self._forget_table(train_data)
         self._column_names = list(train_data.columns)
         self._dtypes = {col: str(train_data[col].dtype) for col in train_data.columns}
 
@@ -127,6 +127,13 @@ class CLLMSynthesizer(BaseSynthesizer):
         self._example_rows = train_data.iloc[idx].reset_index(drop=True)
 
         self.stop_threading()
+
+    def _forget_table(self, table):
+        self._table = TableFacts(table)
+
+    def _rows_in_saved_model(self):
+        if self._example_rows is not None and len(self._example_rows):
+            return f"{len(self._example_rows)} real training rows, because the prompt shows them as examples"
 
     def _train(self, train_data):
         pass
@@ -270,7 +277,7 @@ class CLLMSynthesizer(BaseSynthesizer):
     # Generation
     # ------------------------------------------------------------------
     def _generate(self, n_samples: int, condition=None) -> pd.DataFrame:
-        if self.stored_data is None:
+        if self._table is None:
             raise RuntimeError("Model must be trained before generating samples")
 
         system_prompt = self._build_system_prompt()
@@ -329,12 +336,12 @@ class CLLMSynthesizer(BaseSynthesizer):
         encoded_df = df.copy()
         for col in encoded_df.columns:
             if not pd.api.types.is_numeric_dtype(encoded_df[col]):
-                encoded_df[col] = label_codes(encoded_df[col], self.stored_data[col])
+                encoded_df[col] = self._table.codes(encoded_df[col], col)
         return encoded_df
 
     def sample(self, n=None, return_dataframe=False):
         if n is None:
-            n = len(self.stored_data) if self.stored_data is not None else 100
+            n = self._table.n_rows if self._table is not None else 100
 
         synthetic_df = self._generate(int(n))
         if return_dataframe:
@@ -362,7 +369,7 @@ class CLLMSynthesizer(BaseSynthesizer):
         ):
             return self._last_generated_df
 
-        if self.stored_data is not None:
+        if self._table is not None:
             return pd.DataFrame(tensor_samples.numpy(), columns=self._column_names)
         return pd.DataFrame(tensor_samples.numpy())
 
@@ -394,8 +401,9 @@ class CLLMSynthesizer(BaseSynthesizer):
     # Checkpointing (never serialize api_key)
     # ------------------------------------------------------------------
     def get_state(self):
+        self._warn_saved_rows()
         return {
-            "stored_data": self.stored_data,
+            "table": self._table,
             "column_names": self._column_names,
             "dtypes": self._dtypes,
             "column_stats": self._column_stats,
@@ -409,7 +417,11 @@ class CLLMSynthesizer(BaseSynthesizer):
         }
 
     def load_state(self, checkpoint):
-        self.stored_data = checkpoint["stored_data"]
+        if checkpoint.get("stored_data") is not None:
+            self._warn_old_file()
+            self._forget_table(checkpoint["stored_data"])
+        else:
+            self._table = checkpoint.get("table")
         self._column_names = checkpoint["column_names"]
         self._dtypes = checkpoint["dtypes"]
         self._column_stats = checkpoint["column_stats"]

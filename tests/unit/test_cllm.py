@@ -77,7 +77,7 @@ def test_cllm_initialization():
     assert model.n_examples == 5
     assert model.batch_size_per_call == 10
     assert model.max_retries == 3
-    assert model.stored_data is None
+    assert model._table is None
 
 
 @pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
@@ -104,7 +104,7 @@ def test_cllm_custom_params():
 # ------------------------------------------------------------------
 @pytest.mark.skipif(not OPENAI_AVAILABLE, reason="openai not installed")
 def test_cllm_fit_stores_data(trained_cllm, sample_data):
-    assert trained_cllm.stored_data is not None
+    assert trained_cllm._table is not None
     assert list(trained_cllm._column_names) == list(sample_data.columns)
     assert len(trained_cllm._dtypes) == len(sample_data.columns)
     assert len(trained_cllm._column_stats) == len(sample_data.columns)
@@ -216,7 +216,7 @@ def test_cllm_get_state_excludes_api_key(trained_cllm):
     state = trained_cllm.get_state()
     assert "api_key" not in state
     # Verify useful data IS present
-    assert "stored_data" in state
+    assert "stored_data" not in state and "table" in state
     assert "column_names" in state
     assert "dtypes" in state
     assert "column_stats" in state

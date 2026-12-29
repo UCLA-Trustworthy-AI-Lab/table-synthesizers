@@ -116,6 +116,10 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
         self.model.fit(X_numpy)
         self.stop_threading()
 
+    def _rows_in_saved_model(self):
+        if self.stored_data is not None:
+            return "the full training table, because TabPFN reads the rows for each sample"
+
     def _train(self, train_data):
         pass
 
@@ -233,6 +237,7 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
     # Checkpointing
     # ------------------------------------------------------------------
     def get_state(self):
+        self._warn_saved_rows()
         return {
             "stored_data": self.stored_data,
             "column_names": self._column_names,

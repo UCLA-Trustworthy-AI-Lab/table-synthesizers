@@ -5,7 +5,7 @@ import time
 from typing import Optional
 
 from ..base import BaseSynthesizer
-from ..label_codes import label_codes
+from ..table_facts import TableFacts
 from ..training import TrainingProgress
 
 try:
@@ -62,7 +62,8 @@ class AutoDiffSynthesizer(BaseSynthesizer):
         # Training artifacts
         self.ds = None  # (decoder, latent_features, mu, logvar)
         self.score = None
-        self.stored_data = None
+        self._table = None   # the TableFacts
+        self._decoder = None   # the labels and the number ranges of the training table
 
     def fit(self, data):
         """Sklearn-style fit method."""
@@ -87,9 +88,7 @@ class AutoDiffSynthesizer(BaseSynthesizer):
         # Set seed across libraries if provided
         self.set_seed(self._seed)
         
-        self.stored_data = train_data.copy()
-        
-        print(f"AutoDiff: training on {len(self.stored_data)} samples")
+        print(f"AutoDiff: training on {len(train_data)} samples")
         
         # Set device using base class with fallback for CUDA issues
         try:
@@ -108,9 +107,6 @@ class AutoDiffSynthesizer(BaseSynthesizer):
         eps = 1e-5
         weight_decay = 1e-6
         maximum_learning_rate = 1e-2
-        
-        # Preprocess and parse the data
-        parser = pce.DataFrameParser().fit(train_data, self.threshold)
         
         # One progress for both phases, so that the step numbers stay unique.
         progress = TrainingProgress(self)
@@ -149,10 +145,26 @@ class AutoDiffSynthesizer(BaseSynthesizer):
             progress=progress,
         )
         
+        self._forget_table(train_data)
         print("AutoDiff training completed!")
         
         self.stop_threading()
     
+    def _forget_table(self, table):
+        self._table = TableFacts(table)
+        self._decoder = pce.TableDecoder(table, self.threshold)
+        # The decoder of the model can change the latent code of a row back to the row. Sampling needs only the width.
+        network, latent, low, high = self.ds
+        self.ds = (network, latent.new_empty((0, latent.shape[1])), low, high)
+
+    def __setstate__(self, state):
+        table = state.get("stored_data")
+        if table is not None and any(not pd.api.types.is_numeric_dtype(table[col]) for col in table.columns):
+            raise ValueError("This AutoDiff file is from an earlier version, and cannot be loaded: it does not have the "
+                             "numbers of the text labels. It contains the full training table, so do not share it. "
+                             "Train again, and delete the file.")
+        super().__setstate__(state)
+
     def _train(self, train_data):
         """Not used - we override train() directly."""
         pass
@@ -186,7 +198,7 @@ class AutoDiffSynthesizer(BaseSynthesizer):
             gen_output['cats'] = [x.detach().cpu() for x in gen_output['cats']]
         if 'bins' in gen_output:
             gen_output['bins'] = gen_output['bins'].detach().cpu()
-        syn_df = pce.convert_to_table(self.stored_data, gen_output, self.threshold)
+        syn_df = self._decoder.decode(gen_output)
         
         print(f"Sampling duration: {end_time - start_time} seconds")
         
@@ -195,7 +207,7 @@ class AutoDiffSynthesizer(BaseSynthesizer):
     def sample(self, n=None, return_dataframe=False):
         """Generate synthetic samples."""
         if n is None:
-            n = len(self.stored_data) if self.stored_data is not None else 100
+            n = self._table.n_rows if self._table is not None else 100
         
         synthetic_df = self._generate(n)
         
@@ -214,7 +226,7 @@ class AutoDiffSynthesizer(BaseSynthesizer):
         for col in df.columns:
             if not pd.api.types.is_numeric_dtype(df[col]):
                 # Encode categorical column to integers
-                encoded_df[col] = label_codes(df[col], self.stored_data[col])
+                encoded_df[col] = self._table.codes(df[col], col)
         
         return encoded_df
     
@@ -240,8 +252,8 @@ class AutoDiffSynthesizer(BaseSynthesizer):
             return self._last_generated_df
         else:
             # Fallback: reconstruct DataFrame from tensor (loses original dtypes)
-            if self.stored_data is not None:
-                columns = self.stored_data.columns
+            if self._table is not None:
+                columns = self._table.columns
                 return pd.DataFrame(tensor_samples.numpy(), columns=columns)
             else:
                 return pd.DataFrame(tensor_samples.numpy())

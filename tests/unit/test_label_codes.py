@@ -5,6 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from stg.table_facts import TableFacts
+
 WRAPPERS = {
     "SMOTE": "SMOTE.smote_synthesizer", "ARF": "ARF.arf_synthesizer", "NFlow": "NFlow.nflow_synthesizer",
     "GREAT": "GREAT.great_synthesizer", "BayesianNetwork": "BayesianNetwork.bayesian_network_synthesizer",
@@ -23,7 +25,8 @@ def _wrapper(name, training, synthetic):
         pytest.skip(f"{name}: {exc}")
     cls = getattr(module, f"{name}Synthesizer")
     wrapper = cls.__new__(cls)
-    wrapper.stored_data = training
+    wrapper.stored_data = training   # SMOTE, TabPFGen and TabPFNUnsupervised keep the table
+    wrapper._table = TableFacts(training)
     if name == "TabDiff":   # it does not keep the training table
         wrapper.stored_data = None
         wrapper._categories_to_tokens(training, ["text"])
@@ -38,6 +41,13 @@ def test_tensor_sample_has_the_label_codes_of_the_training(model, method):
     synthetic = pd.DataFrame({"x": [1.0, 2.0, 3.0], "text": ["c", "b", "c"]})   # no "a"
     out = getattr(_wrapper(model, training, synthetic), method)(3)
     assert out.tolist() == [[1.0, 2.0], [2.0, 1.0], [3.0, 2.0]]
+
+
+@pytest.mark.parametrize("model", ["ARF", "NFlow", "GREAT", "BayesianNetwork", "AutoDiff", "GaussianCopula", "CLLM"])
+def test_tensor_sample_accepts_numbers_and_flags_as_text(model):
+    training = pd.DataFrame({"flag": [True, False, True], "i": [7, 20, 7]})
+    synthetic = pd.DataFrame({"flag": ["True", "False"], "i": ["20", "7"]}, dtype=object)
+    assert _wrapper(model, training, synthetic).sample(2).tolist() == [[1.0, 20.0], [0.0, 7.0]]
 
 
 def test_tabdiff_that_copies_rows_uses_the_labels_of_its_table():

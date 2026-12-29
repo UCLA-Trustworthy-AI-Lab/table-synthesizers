@@ -9,6 +9,10 @@ class Identity(BaseSynthesizer):
         super().__init__(data_info, checkpoint_interval_seconds, epochs, messageSender, **kwargs)
         self.bootstrap = bootstrap
 
+    def _rows_in_saved_model(self):
+        if self.__dict__.get("train_data") is not None:
+            return "the full training table, because its samples are the rows"
+
     def _train(self, train_data):
         # train_data is already a DataLoader from base class
         self.train_data = train_data
@@ -43,6 +47,7 @@ class Identity(BaseSynthesizer):
 
     def get_state(self):
         """Get model state for checkpointing."""
+        self._warn_saved_rows()
         # Collect all training data
         all_data = []
         for batch in self.train_data:

@@ -637,6 +637,42 @@ class BaseSynthesizer:
 
     return decoded_df
         
+  # Not in a saved model: these are the encoded training table, and samples that can be copies of rows.
+  _NOT_SAVED = ("encoded_data", "_last_generated_df", "_last_generated_encoded_df")
+
+  def _rows_in_saved_model(self):
+    """What a saved model contains of the training rows, as text for a warning. None: no rows."""
+    return None
+
+  def _warn_saved_rows(self):
+    rows = self._rows_in_saved_model()
+    if rows:
+        logger.warning("The saved %s model contains %s. Do not share the file.",
+                       type(self).__name__.removesuffix("Synthesizer"), rows)
+
+  # A model that can sample without the rows has _forget_table(table). It keeps what sampling
+  # needs, and removes the rows. train() calls it, and also the load of an old file.
+
+  def __getstate__(self):
+    self._warn_saved_rows()
+    return {name: value for name, value in self.__dict__.items() if name not in self._NOT_SAVED}
+
+  def __setstate__(self, state):
+    self.__dict__.update({name: value for name, value in state.items() if name not in self._NOT_SAVED})
+    self.encoded_data = None
+    table = self.__dict__.get("stored_data")
+    old_table = table is not None and "_table" not in state and hasattr(self, "_forget_table")
+    if old_table or state.get("encoded_data") is not None:
+        self._warn_old_file()
+    if old_table:
+        del self.stored_data
+        self._forget_table(table)
+
+  def _warn_old_file(self):
+    logger.warning("This %s file is from an earlier version, and it contains the full training table. Do not share "
+                   "the file. Save the model again, and delete the old file.",
+                   type(self).__name__.removesuffix("Synthesizer"))
+
   def get_state(self):
     """Write necessary model states and parameters into one dictionary. """
     pass

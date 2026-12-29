@@ -4,7 +4,8 @@ import torch
 from typing import Optional
 
 from ..base import BaseSynthesizer
-from ..label_codes import label_codes
+from ..synthcity_rows import forget_rows
+from ..table_facts import TableFacts
 
 try:
     from synthcity.plugins import Plugins
@@ -12,6 +13,18 @@ try:
     SYNTHCITY_AVAILABLE = True
 except ImportError:
     SYNTHCITY_AVAILABLE = False
+
+
+def _density_is_ready(**kwargs):
+    """In place of forde(). synthcity calls it before each sample."""
+
+
+def _keep_only_the_density(model):
+    """Estimate the density one time, and drop the training rows. The density does not change between samples."""
+    forest = model.model
+    forest.forde(dist=model.dist, oob=model.oob, alpha=model.alpha)
+    forest.x_real = None
+    forest.forde = _density_is_ready
 
 
 class ARFSynthesizer(BaseSynthesizer):
@@ -52,7 +65,7 @@ class ARFSynthesizer(BaseSynthesizer):
 
         super().__init__(data_info=data_info, **kwargs)
         self.model = None
-        self.stored_data = None
+        self._table = None   # the TableFacts
 
     def fit(self, data):
         """Sklearn-style fit method."""
@@ -85,8 +98,6 @@ class ARFSynthesizer(BaseSynthesizer):
         # Skip base class conversion and handle DataFrame directly
         self.start_threading()
 
-        self.stored_data = train_data.copy()
-
         # Rename columns that conflict with arfpy internals (melt uses "value"/"variable")
         safe_data, self._arf_restore_map = self._safe_rename(train_data)
 
@@ -101,10 +112,16 @@ class ARFSynthesizer(BaseSynthesizer):
         self.model = Plugins().get("arf", **plugin_kwargs)
         self.model.fit(loader)
 
-        logger.info("ARF: trained on %d samples", len(self.stored_data))
+        self._forget_table(train_data)
+        logger.info("ARF: trained on %d samples", self._table.n_rows)
 
         self.stop_threading()
     
+    def _forget_table(self, table):
+        self._table = TableFacts(table)
+        forget_rows(self.model)
+        _keep_only_the_density(self.model.model)
+
     def _train(self, train_data):
         """Not used - we override train() directly."""
         pass
@@ -128,7 +145,7 @@ class ARFSynthesizer(BaseSynthesizer):
     def sample(self, n=None, return_dataframe=False):
         """Generate synthetic samples."""
         if n is None:
-            n = len(self.stored_data) if self.stored_data is not None else 100
+            n = self._table.n_rows if self._table is not None else 100
         
         synthetic_df = self._generate(n)
         
@@ -162,7 +179,7 @@ class ARFSynthesizer(BaseSynthesizer):
                 encoded_df[col] = series.astype(object)
                 series = encoded_df[col]
             if not pd.api.types.is_numeric_dtype(series):
-                encoded_df[col] = label_codes(series, self.stored_data[col]).astype(np.float64)
+                encoded_df[col] = self._table.codes(series, col).astype(np.float64)
             else:
                 # Homogenise all numeric dtypes (bool, int32, int64, etc.) to
                 # float64 so that df.values never returns an object array.
@@ -192,8 +209,8 @@ class ARFSynthesizer(BaseSynthesizer):
             return self._last_generated_df
         else:
             # Fallback: reconstruct DataFrame from tensor (loses original dtypes)
-            if self.stored_data is not None:
-                columns = self.stored_data.columns
+            if self._table is not None:
+                columns = self._table.columns
                 return pd.DataFrame(tensor_samples.numpy(), columns=columns)
             else:
                 return pd.DataFrame(tensor_samples.numpy())
