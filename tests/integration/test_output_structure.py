@@ -36,7 +36,8 @@ CONFIGS = {
     "CTGAN": {"epochs": 200, "batch_size": 100, "patience": 200},
     "TVAE": {"epochs": 200, "batch_size": 100, "patience": 200},
     # 400 rows are few. With a smaller epsilon, the noise puts more than 5% of a column in empty bins (#114).
-    "PATECTGAN": {"epochs": 100, "epsilon": 10.0,
+    # Without a seed, the privacy noise is different in each run, and the test failed by chance in CI.
+    "PATECTGAN": {"epochs": 100, "epsilon": 10.0, "seed": 0,
                   "domain": {f"{c}_zscore": (-4, 4)
                              for c in ("age", "bmi", "children", "charges")}},
     "CART": {"max_depth": 10},
