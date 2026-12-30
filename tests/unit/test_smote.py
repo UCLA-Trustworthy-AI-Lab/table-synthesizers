@@ -274,3 +274,64 @@ def test_a_model_from_an_earlier_version_uses_the_vote():
     model.fit(df)
     model.__dict__.pop("label_method", None)  # an old file does not have this value
     pd.testing.assert_frame_equal(model.sample(len(df), return_dataframe=True), _samples(df))
+
+
+# The format of main.py: the labels are code numbers, and data_info says which columns are labels.
+
+def _coded_table(target="yes_no", n=400):
+    """The codes of "city" have gaps, so a calculation between two codes gives a code that does not exist."""
+    rng = np.random.default_rng(0)
+    label = rng.integers(0, 2, n)
+    table = pd.DataFrame({
+        **{f"x{i}_zscore": rng.normal(size=n) for i in range(8)},   # so near rows have different cities
+        "city_classLabels": np.where(label == 1, rng.choice([0, 4, 40], n, p=[0.45, 0.45, 0.1]), rng.choice([8, 12], n)),
+        "label_classLabels": label})
+    if target == "number":
+        table = table.rename(columns={"label_classLabels": "label_zscore"}).assign(label_zscore=rng.normal(size=n))
+    info = {c.rsplit("_", 1)[0]: {
+        "original_dtype": kind, "start_idx": i, "end_idx": i + 1, "transformed_dtypes": {c: kind},
+        "empirical_dist": [] if kind == "continuous" else [float((table[c] == v).mean()) for v in range(table[c].max() + 1)]}
+        for i, c in enumerate(table) for kind in ["continuous" if c.endswith("_zscore") else "categorical"]}
+    return table, {"transform_info": info, "encoded_width": table.shape[1]}
+
+
+@pytest.mark.parametrize("target", ["yes_no", "number"])
+@pytest.mark.parametrize("method", ["vote", "two_rows"])
+def test_smote_does_not_calculate_between_label_codes(method, target):
+    table, info = _coded_table(target)
+    model = SMOTESynthesizer(data_info=info, random_state=0, label_method=method)
+    model.fit(table)
+    samples = model.sample(1000, return_dataframe=True)
+    assert set(samples["city_classLabels"]) <= {0, 4, 8, 12, 40}
+    assert samples.dtypes.to_dict() == table.dtypes.to_dict()
+    if target == "yes_no":
+        assert samples["city_classLabels"].isin([0, 4, 40]).equals(samples["label_classLabels"] == 1)
+
+
+@pytest.mark.parametrize("number", [int, float])
+def test_a_target_with_many_label_codes_is_a_class(number):
+    """With more than 20 labels, SMOTE took the codes as numbers and gave labels between them."""
+    rng = np.random.default_rng(0)
+    codes = (rng.integers(0, 40, 600) * 10).astype(number)
+    table = pd.DataFrame({"x_zscore": rng.normal(size=600), "y_classLabels": codes})
+    info = {"transform_info": {
+        "x": {"original_dtype": "continuous", "transformed_dtypes": {"x_zscore": "continuous"}},
+        "y": {"original_dtype": "categorical", "transformed_dtypes": {"y_classLabels": "categorical"}}}}
+    model = SMOTESynthesizer(data_info=info, random_state=0)
+    model.fit(table)
+    assert set(model.sample(500, return_dataframe=True)["y_classLabels"]) <= set(codes)
+
+
+def test_the_given_label_columns_win_over_data_info():
+    table, info = _coded_table()
+    model = SMOTESynthesizer(data_info=info, random_state=0, categorical_features=[])
+    model.fit(table)
+    assert model.categorical_features == []
+
+
+def test_the_factory_gives_data_info_to_smote():
+    from stg.tableSynthesizer import TableSynthesizer
+    table, info = _coded_table()
+    model = TableSynthesizer("SMOTE", {"random_state": 0}, info)
+    model.fit(table)
+    assert set(model.sample(1000)[:, 8].tolist()) <= {0, 4, 8, 12, 40}
