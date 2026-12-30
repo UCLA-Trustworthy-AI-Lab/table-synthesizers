@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import Dict, Optional
 
 import numpy as np
@@ -12,10 +13,13 @@ from ..label_codes import label_codes
 
 try:
     from tabpfn import TabPFNClassifier, TabPFNRegressor
+    from tabpfn.constants import ModelVersion
 
     TABPFN_AVAILABLE = True
 except ImportError:
     TABPFN_AVAILABLE = False
+
+logger = logging.getLogger(__name__)
 
 
 class TabPFGenSynthesizer(BaseSynthesizer):
@@ -25,7 +29,12 @@ class TabPFGenSynthesizer(BaseSynthesizer):
     This implementation ports the SGLD energy core from the upstream TabPFGen
     repository and adapts it to this project's DataFrame fit/sample/edit
     workflow. TabPFN refinement is optional and used when available.
+
+    Each sample starts at a real row and moves only a little, so the samples are
+    almost copies of real rows.
     """
+
+    model_version = "v2"   # also for a model that was saved without a version
 
     def __init__(
         self,
@@ -38,6 +47,7 @@ class TabPFGenSynthesizer(BaseSynthesizer):
         classification_max_unique: int = 20,
         use_tabpfn_refinement: bool = True,
         random_state: Optional[int] = None,
+        model_version: str = "v2",
         device: str | torch.device | None = "auto",
         **kwargs,
     ):
@@ -51,6 +61,10 @@ class TabPFGenSynthesizer(BaseSynthesizer):
         self.classification_max_unique = classification_max_unique
         self.use_tabpfn_refinement = use_tabpfn_refinement
         self.random_state = random_state if random_state is not None else self._seed
+        # Only the v2 weights download without a license token (#44).
+        self.model_version = model_version
+        if TABPFN_AVAILABLE:
+            ModelVersion(model_version)   # an unknown version is an error now, not at the sampling
         self.device = self._infer_device(device)
         self.scaler = StandardScaler()
 
@@ -83,6 +97,9 @@ class TabPFGenSynthesizer(BaseSynthesizer):
         if not isinstance(train_data, pd.DataFrame):
             raise ValueError("TabPFGenSynthesizer only supports DataFrame input, not DataLoader")
 
+        logger.warning("TabPFGen: the samples are almost copies of real training rows. "
+                       "Do not share them as synthetic data.")
+
         self.start_threading()
         self.set_seed(self._seed)
 
@@ -95,17 +112,16 @@ class TabPFGenSynthesizer(BaseSynthesizer):
             raise ValueError(f"target_column '{self.target_column}' not found in training data")
 
         self.feature_columns = [c for c in self.stored_data.columns if c != self.target_column]
-        self.feature_numeric_cols = [
-            col for col in self.feature_columns if pd.api.types.is_numeric_dtype(self.stored_data[col])
-        ]
+        labels = self._find_categorical_columns(self.stored_data)
+        self.feature_numeric_cols = [col for col in self.feature_columns if col not in labels]
         self.feature_categorical_cols = [
             col for col in self.feature_columns if col not in self.feature_numeric_cols
         ]
 
         x_df = pd.DataFrame(index=self.stored_data.index)
         for col in self.feature_numeric_cols:
-            values = pd.to_numeric(self.stored_data[col], errors="coerce")
-            x_df[col] = values.fillna(values.mean())
+            values = pd.to_numeric(self.stored_data[col], errors="coerce").astype(float)
+            x_df[col] = values.fillna(values.mean()).fillna(0)
 
         self.feature_categories = {}
         for col in self.feature_categorical_cols:
@@ -118,9 +134,8 @@ class TabPFGenSynthesizer(BaseSynthesizer):
         self._x_train_scaled = self.scaler.fit_transform(x_values)
 
         y_series = self.stored_data[self.target_column]
-        numeric_target = pd.api.types.is_numeric_dtype(y_series)
         unique_count = int(y_series.nunique(dropna=True))
-        self.is_classification_target = (not numeric_target) or (unique_count <= self.classification_max_unique)
+        self.is_classification_target = self.target_column in labels or (unique_count <= self.classification_max_unique)
 
         if self.is_classification_target:
             y_cat = pd.Categorical(y_series)
@@ -128,7 +143,7 @@ class TabPFGenSynthesizer(BaseSynthesizer):
             self._y_train = y_cat.codes.astype(int)
         else:
             self.target_categories = None
-            y_values = pd.to_numeric(y_series, errors="coerce")
+            y_values = pd.to_numeric(y_series, errors="coerce").astype(float)
             self._y_train = y_values.fillna(y_values.mean()).to_numpy(dtype=float)
 
         self._trained = True
@@ -185,40 +200,46 @@ class TabPFGenSynthesizer(BaseSynthesizer):
         noise = torch.randn_like(x_synth) * np.sqrt(2 * self.sgld_step_size)
         return x_synth - self.sgld_step_size * grad + self.sgld_noise_scale * noise
 
-    def _nearest_neighbor_target(self, x_synth_scaled: np.ndarray) -> np.ndarray:
-        assert self._x_train_scaled is not None
-        assert self._y_train is not None
-
-        x_train_t = torch.tensor(self._x_train_scaled, dtype=torch.float32, device=self.device)
+    def _nearest_neighbor_target(self, x_synth_scaled: np.ndarray, x_train: np.ndarray, y_train: np.ndarray) -> np.ndarray:
+        x_train_t = torch.tensor(x_train, dtype=torch.float32, device=self.device)
         x_synth_t = torch.tensor(x_synth_scaled, dtype=torch.float32, device=self.device)
         distances = torch.cdist(x_synth_t, x_train_t)
-        nearest_idx = distances.argmin(dim=1).cpu().numpy()
-        return self._y_train[nearest_idx]
+        return y_train[distances.argmin(dim=1).cpu().numpy()]
 
-    def _generate_target(self, x_synth_scaled: np.ndarray) -> np.ndarray:
+    def _tabpfn_target(self, x_synth_scaled: np.ndarray, x_train: np.ndarray, y_train: np.ndarray,
+                       rng: np.random.Generator) -> np.ndarray:
+        """Draw each value by its probability. The most probable value would remove the rare labels."""
+        kind = TabPFNClassifier if self.is_classification_target else TabPFNRegressor
+        model = kind.create_default_for_version(ModelVersion(self.model_version), device=self.device)
+        model.fit(x_train, y_train)
+        if self.is_classification_target:
+            # One column for each label that TabPFN saw, which is not always the code of the label.
+            chances = np.asarray(model.predict_proba(x_synth_scaled)).cumsum(axis=1)
+            draw = rng.random((len(chances), 1)) * chances[:, -1:]
+            return np.asarray(model.classes_)[(chances > draw).argmax(axis=1)]
+        levels = np.arange(1, 100) / 100
+        values = np.stack(model.predict(x_synth_scaled, output_type="quantiles", quantiles=levels.tolist()), axis=1)
+        return np.array([np.interp(u, levels, row) for u, row in zip(rng.random(len(values)), values)])
+
+    def _generate_target(self, x_synth_scaled: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         assert self._x_train_scaled is not None
         assert self._y_train is not None
+        assert self.stored_data is not None
 
-        if self.is_classification_target:
-            if self.use_tabpfn_refinement and TABPFN_AVAILABLE:
-                try:
-                    clf = TabPFNClassifier(device=self.device)
-                    clf.fit(self._x_train_scaled, self._y_train.astype(int))
-                    probs = clf.predict_proba(x_synth_scaled)
-                    return np.argmax(probs, axis=1).astype(int)
-                except Exception:
-                    pass
-            return self._nearest_neighbor_target(x_synth_scaled).astype(int)
+        known = self.stored_data[self.target_column].notna().to_numpy()
+        if not known.any():
+            return np.zeros(len(x_synth_scaled))
+        x_train, y_train = self._x_train_scaled[known], self._y_train[known]
 
-        if self.use_tabpfn_refinement and TABPFN_AVAILABLE:
+        if self.use_tabpfn_refinement:
             try:
-                reg = TabPFNRegressor(device=self.device)
-                reg.fit(self._x_train_scaled, self._y_train.astype(float))
-                pred = reg.predict(x_synth_scaled)
-                return np.asarray(pred, dtype=float)
-            except Exception:
-                pass
-        return self._nearest_neighbor_target(x_synth_scaled).astype(float)
+                if not TABPFN_AVAILABLE:
+                    raise ImportError("the library tabpfn is not installed")
+                return self._tabpfn_target(x_synth_scaled, x_train, y_train, rng)
+            except Exception as error:
+                logger.warning("TabPFGen: TabPFN did not predict the column %r, so its values come from the nearest "
+                               "real row. The reason: %s: %s", self.target_column, type(error).__name__, error)
+        return self._nearest_neighbor_target(x_synth_scaled, x_train, y_train)
 
     def _decode_feature_column(self, col: str, values: np.ndarray) -> pd.Series:
         assert self.original_dtypes is not None
@@ -226,6 +247,8 @@ class TabPFGenSynthesizer(BaseSynthesizer):
 
         if col in self.feature_categorical_cols:
             categories = self.feature_categories[col]
+            if len(categories) == 0:   # each value is missing
+                return pd.Series(np.nan, index=range(len(values)), name=col).astype(dtype, copy=False)
             idx = np.clip(np.rint(values).astype(int), 0, max(len(categories) - 1, 0))
             decoded = pd.Series(categories[idx], name=col)
             return decoded.astype(dtype, copy=False) if not isinstance(dtype, pd.CategoricalDtype) else pd.Series(
@@ -248,6 +271,8 @@ class TabPFGenSynthesizer(BaseSynthesizer):
         dtype = self.original_dtypes[self.target_column]
         if self.is_classification_target:
             assert self.target_categories is not None
+            if len(self.target_categories) == 0:
+                return pd.Series(np.nan, index=range(len(y_values)), name=self.target_column).astype(dtype, copy=False)
             idx = np.clip(np.rint(y_values).astype(int), 0, max(len(self.target_categories) - 1, 0))
             decoded = pd.Series(self.target_categories[idx], name=self.target_column)
             if isinstance(dtype, pd.CategoricalDtype):
@@ -289,9 +314,14 @@ class TabPFGenSynthesizer(BaseSynthesizer):
         for _ in range(self.n_sgld_steps):
             x_synth = self._sgld_step(x_synth, y_init, train_x_t, train_y_t)
 
-        x_synth_scaled = x_synth.detach().cpu().numpy()
-        y_synth = self._generate_target(x_synth_scaled)
-        x_synth_unscaled = self.scaler.inverse_transform(x_synth_scaled)
+        x_synth_unscaled = self.scaler.inverse_transform(x_synth.detach().cpu().numpy().astype(float))
+        # The steps change the label 1 to 1.003, and TabPFN does not know such a label.
+        for idx, col in enumerate(self.feature_columns):
+            if col in self.feature_categorical_cols:
+                x_synth_unscaled[:, idx] = np.rint(x_synth_unscaled[:, idx]).clip(-1, len(self.feature_categories[col]) - 1)
+            elif not pd.api.types.is_float_dtype(self.original_dtypes[col]):
+                x_synth_unscaled[:, idx] = np.rint(x_synth_unscaled[:, idx])
+        y_synth = self._generate_target(self.scaler.transform(x_synth_unscaled), rng)
 
         syn_df = pd.DataFrame(index=np.arange(n_samples))
         for idx, col in enumerate(self.feature_columns):
@@ -299,6 +329,11 @@ class TabPFGenSynthesizer(BaseSynthesizer):
 
         syn_df[self.target_column] = self._decode_target_column(y_synth)
         syn_df = syn_df[self.stored_data.columns]
+
+        # A cell is missing if it is missing in the real row where the sample starts.
+        missing = self.stored_data.isna()
+        for col in missing.columns[missing.any()]:
+            syn_df[col] = syn_df[col].mask(missing[col].to_numpy()[init_idx])
 
         if condition:
             for col, val in condition.items():

@@ -339,7 +339,7 @@ The default is `vote`, which is standard SMOTE. Read these limits before you use
 | Model | Type | Device | Description |
 |-------|------|--------|-------------|
 | **GaussianCopula** | Statistical | CPU | SDV GaussianCopula wrapper (sdv 1.x and 2.x) |
-| **TabPFGen** | TabPFN-based | CPU/GPU | TabPFGen-style synthesizer |
+| **TabPFGen** | TabPFN-based | CPU/GPU | TabPFGen-style synthesizer. The samples are almost copies of real rows |
 | **TabPFNUnsupervised** | TabPFN-based | GPU | Unsupervised generator from TabPFN-extensions |
 | **CLLM** | LLM | API | LLM-based synthesizer that uses the OpenAI API (needs an API key) |
 
