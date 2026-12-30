@@ -53,7 +53,8 @@ Each model has a configuration file named `src/stg/default_configs/default_{MODE
 
 ### default_SMOTE.json
 - **Oversampling Technique**
-- Hyperparameters: k_neighbors
+- Hyperparameters: k_neighbors, label_method (`vote` or `two_rows`), random_state
+- `label_method`: `vote` (default) is standard SMOTE. It takes the most frequent label of the nearest rows, so rare labels become rarer. `two_rows` takes each label from one of the two source rows, so rare labels keep most of their share. It is not standard SMOTE, and it does not make the samples more private. In a table with only text columns, both methods can copy many training rows, and `two_rows` can copy more of them.
 - Numeric columns must not have missing values: fill or remove them first. Categorical columns can have them.
 
 ### default_Identity.json

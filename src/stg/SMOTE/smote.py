@@ -5,6 +5,7 @@ import pandas as pd
 from pathlib import Path
 from typing import List, Optional, Union
 from imblearn.over_sampling import SMOTE, SMOTEN, SMOTENC
+from scipy import sparse
 from sklearn.preprocessing import MinMaxScaler
 from sklearn.utils import check_random_state
 
@@ -44,6 +45,25 @@ class MySMOTE(SMOTE):
         y_new = np.full(n_samples, fill_value=y_type, dtype=y_dtype)
         return X_new, y_new
 
+LABEL_METHODS = ("vote", "two_rows")
+
+
+def check_label_method(label_method):
+    """Raise a ValueError if the label method is not known."""
+    if label_method not in LABEL_METHODS:
+        raise ValueError(f"label_method must be 'vote' or 'two_rows', not {label_method!r}")
+
+
+def _labels_of_two_rows(labels, rows, neighbors, steps, random_state):
+    """Take each label from one of the two source rows of a sample.
+
+    The step is the position between the row (0) and its neighbor (1), so it is also
+    the chance of the label of the neighbor. Each column has its own draw.
+    """
+    use_neighbor = random_state.uniform(size=(len(rows), labels.shape[1])) < steps
+    return np.where(use_neighbor, labels[neighbors], labels[rows])
+
+
 class MySMOTENC(SMOTENC):
     def __init__(
         self,
@@ -55,6 +75,7 @@ class MySMOTENC(SMOTENC):
         random_state=None,
         k_neighbors: int = 3,
         n_jobs=None,
+        label_method: str = "vote",
     ):
         # Filter out n_jobs parameter for compatibility with newer imbalanced-learn versions
         super().__init__(
@@ -67,6 +88,7 @@ class MySMOTENC(SMOTENC):
         self.lam2 = lam2
         # Set n_jobs manually for backward compatibility (even though it's not used in newer versions)
         self.n_jobs = n_jobs
+        self.label_method = label_method
 
     def _make_samples(
         self, X, y_dtype, y_type, nn_data, nn_num, n_samples, step_size=1.0
@@ -79,8 +101,41 @@ class MySMOTENC(SMOTENC):
         cols = np.mod(samples_indices, nn_num.shape[1])
         # Pass y_type parameter for compatibility with newer imbalanced-learn versions
         X_new = self._generate_samples(X, nn_data, nn_num, rows, cols, steps, y_type)
+        if self.label_method == "two_rows":
+            X_new = self._replace_labels(X_new, X, rows, nn_num[rows, cols], steps, y_type, random_state)
         y_new = np.full(n_samples, fill_value=y_type, dtype=y_dtype)
         return X_new, y_new
+
+    def _replace_labels(self, X_new, X, rows, neighbors, steps, y_type, random_state):
+        """Replace the labels of the vote. The numbers of the samples do not change."""
+        n_numbers = self.continuous_features_.size
+        if self.median_std_[y_type] == 0:
+            # imbalanced-learn multiplies the labels in X by this value, so they are all zero here
+            one_hot = self._X_categorical_minority_encoded
+        else:
+            one_hot = X[:, n_numbers:].toarray()
+        ends = np.cumsum([len(categories) for categories in self.categorical_encoder_.categories_])
+        starts = np.concatenate([[0], ends[:-1]])
+        labels = np.column_stack([one_hot[:, a:b].argmax(axis=1) for a, b in zip(starts, ends)])
+        new = _labels_of_two_rows(labels, rows, neighbors, steps, random_state) + starts
+        encoded = sparse.csr_matrix(
+            (np.ones(new.size), (np.repeat(np.arange(len(new)), new.shape[1]), new.ravel())),
+            shape=(len(new), ends[-1]))
+        return sparse.hstack([sparse.csr_matrix(X_new)[:, :n_numbers], encoded], format="csr")
+
+
+class TwoRowsSMOTEN(SMOTEN):
+    """SMOTEN that takes each label from one of two source rows, and not from a vote."""
+
+    def _make_samples(self, X_class, klass, y_dtype, nn_indices, n_samples):
+        random_state = check_random_state(self.random_state)
+        rows = random_state.randint(len(X_class), size=n_samples)
+        # The first neighbor is the row itself
+        cols = random_state.randint(1, nn_indices.shape[1], size=n_samples)
+        steps = random_state.uniform(size=(n_samples, 1))
+        X_new = _labels_of_two_rows(X_class, rows, nn_indices[rows, cols], steps, random_state)
+        return X_new, np.full(n_samples, fill_value=klass, dtype=y_dtype)
+
 
 def check_missing_numbers(df, target, categorical_features):
     """Raise a ValueError if a column that SMOTE uses as a number has missing values.
@@ -115,7 +170,8 @@ def sample_smote(
     seed: int = 0,
     save: bool = False,
     save_path: Optional[Union[str, Path]] = None,
-    n_samples: int = -1
+    n_samples: int = -1,
+    label_method: str = "vote"
 ) -> pd.DataFrame:
     """
     Perform SMOTE sampling on a pandas DataFrame and return a new DataFrame that
@@ -136,10 +192,14 @@ def sample_smote(
       - save: If True, save the final resampled DataFrame to CSV.
       - save_path: Directory path where to save the CSV if save is True.
       - n_samples: Total number of data points to resample. If -1, uses the same size as input df.
+      - label_method: How a sample gets its labels in the categorical features. 'vote' is standard SMOTE:
+        the most frequent label of the nearest rows. It makes rare labels rarer. 'two_rows' takes each label
+        from one of the two source rows of the sample, so rare labels keep most of their share.
     
     Returns:
       - A DataFrame with the resampled data, having the same column order, names and dtypes as the input.
     """
+    check_label_method(label_method)
     # Determine the order of feature columns (all columns except target) as in the original df.
     features_order = [col for col in df.columns if col != target]
     
@@ -276,7 +336,7 @@ def sample_smote(
             # categorical features"). Use SMOTEN (nominal-only variant) which
             # is designed for this case. SMOTEN doesn't support the lam
             # interpolation params, so they're ignored here.
-            sm = SMOTEN(
+            sm = (TwoRowsSMOTEN if label_method == "two_rows" else SMOTEN)(
                 random_state=seed,
                 k_neighbors=k_neighbors,
                 sampling_strategy=strat,
@@ -288,7 +348,8 @@ def sample_smote(
                 random_state=seed,
                 k_neighbors=k_neighbors,
                 categorical_features=cat_indices,
-                sampling_strategy=strat
+                sampling_strategy=strat,
+                label_method=label_method
             )
         else:
             sm = MySMOTE(
@@ -428,6 +489,8 @@ def main():
     parser.add_argument('--eval_type', type=str, default="synthetic",
                         help="Either 'synthetic' (only new synthetic samples) or 'real' (entire resampled dataset).")
     parser.add_argument('--k_neighbors', type=int, default=5, help="Number of neighbors for SMOTE.")
+    parser.add_argument('--label_method', choices=LABEL_METHODS, default="vote",
+                        help="How a sample gets its labels: 'vote' is standard SMOTE, 'two_rows' keeps rare labels.")
     parser.add_argument('--frac_samples', type=float, default=1.0, help="Scaling factor for resampling class counts.")
     parser.add_argument('--frac_lam_del', type=float, default=0.0, help="Fraction to narrow the [lam1, lam2] interval.")
     parser.add_argument('--is_regression', action='store_true',
@@ -556,7 +619,8 @@ def main():
         seed=args.seed,
         save=args.save,
         save_path=args.save_path,
-        n_samples=args.n_samples
+        n_samples=args.n_samples,
+        label_method=args.label_method
     )
     
     print("Resampled data shape:", resampled_df.shape)

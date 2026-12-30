@@ -150,3 +150,127 @@ def test_the_target_keeps_its_type(target):
     samples = model.sample(100, return_dataframe=True)["label"]
     assert samples.dtype == df["label"].dtype
     assert samples.astype(float).between(df["label"].astype(float).min(), df["label"].astype(float).max()).all()
+
+
+# The label step. The standard step takes the most frequent label of the nearest rows, so a rare
+# label becomes rarer (#45). With "two_rows", each label comes from one of the two source rows.
+
+def _rare_table(kind="classes", n=1500):
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({
+        "age": rng.normal(40, 10, n), "fare": rng.normal(30, 5, n),
+        "port": rng.choice(["C", "Q", "S"], n, p=[0.3, 0.04, 0.66]),
+        "deck": rng.choice(["a", "b", "c"], n, p=[0.5, 0.46, 0.04]),
+        "sex": rng.choice(["f", "m"], n), "plan": rng.choice(["x", "y", "z"], n),
+        "label": rng.choice(["yes", "no"], n),
+    })
+    if kind == "regression":
+        return df.assign(label=rng.normal(size=n))
+    if kind == "text only":
+        return df.drop(columns=["age", "fare"])
+    if kind == "constant numbers":
+        return df.assign(age=1.0, fare=2.0)
+    return df
+
+
+def _samples(df, **options):
+    model = SMOTESynthesizer(random_state=0, **options)
+    model.fit(df)
+    return model.sample(len(df), return_dataframe=True)
+
+
+KINDS = ["classes", "regression", "text only", "constant numbers"]
+
+
+@pytest.mark.parametrize("kind", ["classes", "regression", "text only"])
+def test_two_rows_keeps_the_share_of_each_label(kind):
+    df = _rare_table(kind)
+    samples = _samples(df, label_method="two_rows")
+    for column in ("port", "deck", "sex", "plan"):
+        real, new = (t[column].value_counts(normalize=True) for t in (df, samples))
+        assert set(new.index) == set(real.index)
+        assert (new - real).abs().max() < 0.05
+        assert (new / real).min() > 0.6
+
+
+def test_two_rows_is_nearer_to_the_real_shares_if_the_numbers_are_constant():
+    """All rows have the same distance here, so all of them get the same few neighbors."""
+    df = _rare_table("constant numbers")
+
+    def distance(method):
+        samples = _samples(df, label_method=method)
+        return sum((samples[c].value_counts(normalize=True).reindex(df[c].unique()).fillna(0)
+                    - df[c].value_counts(normalize=True)).abs().sum() for c in ("port", "deck", "sex", "plan"))
+
+    assert distance("two_rows") < 0.6 * distance("vote")
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_vote_is_the_default(kind):
+    df = _rare_table(kind)
+    default = _samples(df)
+    pd.testing.assert_frame_equal(default, _samples(df, label_method="vote"))
+    if kind != "text only":  # there, the nearest rows are often identical, so the vote loses less
+        assert (default["deck"] == "c").mean() < 0.5 * (df["deck"] == "c").mean()
+
+
+@pytest.mark.parametrize("kind", ["classes", "regression"])
+def test_the_label_method_does_not_change_the_numbers(kind):
+    df = _rare_table(kind)
+    numbers = df.select_dtypes("number").columns
+    pd.testing.assert_frame_equal(_samples(df)[numbers], _samples(df, label_method="two_rows")[numbers])
+
+
+@pytest.mark.parametrize("kind", ["classes", "text only", "constant numbers"])
+def test_two_rows_takes_the_labels_from_rows_of_the_same_class(kind):
+    df = _rare_table(kind)
+    df["port"] = np.where(df["label"] == "yes", "S", "C")
+    samples = _samples(df, label_method="two_rows")
+    assert ((samples["port"] == "S") == (samples["label"] == "yes")).all()
+
+
+def test_two_rows_works_if_the_numbers_of_a_class_are_almost_constant():
+    df = _rare_table()
+    small = np.random.default_rng(1).uniform(0, 1e-9, size=(len(df), 2))
+    df[["age", "fare"]] = np.where((df["label"] == "yes").to_numpy()[:, None], small, df[["age", "fare"]])
+    df["port"] = np.where(df["label"] == "yes", "S", "C")
+    samples = _samples(df, label_method="two_rows")
+    assert ((samples["port"] == "S") == (samples["label"] == "yes")).all()
+
+
+@pytest.mark.parametrize("kind", ["classes", "text only"])
+def test_two_rows_keeps_missing_labels_and_the_category_type(kind):
+    df = _rare_table(kind)
+    df["port"] = df["port"].where(df["port"] != "Q", None).astype("category")
+    samples = _samples(df, label_method="two_rows")
+    assert samples["port"].dtype == df["port"].dtype
+    assert samples["port"].isna().mean() == pytest.approx(0.04, abs=0.02)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_two_rows_gives_the_same_samples_for_the_same_seed(kind):
+    df = _rare_table(kind)
+    pd.testing.assert_frame_equal(_samples(df, label_method="two_rows"), _samples(df, label_method="two_rows"))
+
+
+def test_an_unknown_label_method_is_an_error():
+    with pytest.raises(ValueError, match="label_method.*'vote'.*'two_rows'.*'two_row'"):
+        SMOTESynthesizer(label_method="two_row")
+    with pytest.raises(ValueError, match="label_method"):
+        sample_smote(_table(), target="label", label_method="two_row")
+
+
+def test_the_factory_passes_the_label_method():
+    from stg.tableSynthesizer import TableSynthesizer
+    df = _rare_table()
+    model = TableSynthesizer("SMOTE", config={"random_state": 0, "label_method": "two_rows"})
+    model.fit(df)
+    pd.testing.assert_frame_equal(model.sample(len(df), return_dataframe=True), _samples(df, label_method="two_rows"))
+
+
+def test_a_model_from_an_earlier_version_uses_the_vote():
+    df = _rare_table()
+    model = SMOTESynthesizer(random_state=0)
+    model.fit(df)
+    model.__dict__.pop("label_method", None)  # an old file does not have this value
+    pd.testing.assert_frame_equal(model.sample(len(df), return_dataframe=True), _samples(df))
