@@ -303,6 +303,22 @@ See [config/README.md](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesi
 | **DPCART** | Tree | CPU | Decision trees with differential privacy |
 | **AIM** | DP | CPU | Adaptive and Iterative Mechanism |
 
+#### SMOTE and rare labels
+
+SMOTE makes each sample from a real row and one of its nearest neighbors. For a text column, standard SMOTE takes the most frequent label of the nearest rows. A rare label almost never wins this vote, so it becomes rarer, or it disappears. On six real tables, labels with a share of 0.5% to 5% kept only 46% of their share.
+
+If rare labels are important, set `label_method` to `two_rows`. Each label then comes from one of the two rows that make the sample. On the same tables, the rare labels kept 87% of their share, and none disappeared.
+
+```python
+synthesizer = TableSynthesizer("SMOTE", config={"label_method": "two_rows"})
+```
+
+The default is `vote`, which is standard SMOTE. Read these limits before you use `two_rows`:
+
+- It is not standard SMOTE. Do not compare its results with papers that use standard SMOTE.
+- It does not make the samples more private. On three of the six tables, the samples were a little nearer to the training rows than with `vote`.
+- In a table with only text columns, both methods can copy many training rows, and `two_rows` can copy more. In one such table, the copies increased from 27% to 47%.
+
 ### Advanced Deep Learning Models
 
 | Model | Type | Device | Description |
