@@ -138,3 +138,13 @@ def test_a_table_with_numbers_as_column_names_trains():
     df = pd.DataFrame({0: np.arange(60) / 7, 1: ["a", "b", "c"] * 20})
     samples = _fit(df).sample(30, return_dataframe=True)
     assert list(samples.columns) == [0, 1] and set(samples[1]) <= {"a", "b", "c"}
+
+
+@needs_sdv
+def test_a_label_in_data_info_with_such_a_name_gives_the_warning_too(caplog):
+    df = pd.DataFrame({"email_classLabels": np.arange(100), "y_zscore": np.arange(100) / 7})
+    info = {"transform_info": {"email": {"transformed_dtypes": {"email_classLabels": "categorical"}}}}
+    with caplog.at_level("WARNING"):
+        samples = _fit(df, info).sample(50, return_dataframe=True)
+    assert set(samples["email_classLabels"]) <= set(range(100))
+    assert any("real values" in r.getMessage() and "'email_classLabels'" in r.getMessage() for r in caplog.records)

@@ -97,6 +97,8 @@ class GaussianCopulaSynthesizer(BaseSynthesizer):
             values = columns[name].dropna()
             if declared.get(name) in ("categorical", "binary"):
                 types[name] = "categorical"
+                if column.get("pii"):
+                    by_name.append(name)
             elif column.get("pii"):   # SDV sets this only from the name
                 number = pd.api.types.is_numeric_dtype(values)
                 if declared.get(name) == "continuous" or number and (values % 1 != 0).any():
