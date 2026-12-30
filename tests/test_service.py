@@ -13,11 +13,14 @@ import pytest
 import torch
 
 from stg import service
+from stg.AIM.AIM import AIM_AVAILABLE
 from stg.tableSynthesizer import DEFAULT_MODELS
 
 CONFIG = {"CTGAN": {"epochs": 2, "batch_size": 50}, "TVAE": {"epochs": 2, "batch_size": 50},
           "TabDDPM": {"steps": 20, "num_timesteps": 10}, "AIM": {}}
-MODELS = [pytest.param(m, marks=pytest.mark.skipif(m not in DEFAULT_MODELS, reason=f"{m} is not in this image"))
+# AIM is always in DEFAULT_MODELS, also when its library is not installed.
+INSTALLED = {m for m in DEFAULT_MODELS if m != "AIM" or AIM_AVAILABLE}
+MODELS = [pytest.param(m, marks=pytest.mark.skipif(m not in INSTALLED, reason=f"{m} is not installed"))
           for m in CONFIG]
 
 
@@ -149,7 +152,7 @@ def test_a_seed_in_the_config_is_the_seed_of_the_training(run):
     assert json.loads((run.model / "run_meta.json").read_text())["seed"] == 5
 
 
-@pytest.mark.skipif("AIM" not in DEFAULT_MODELS, reason="AIM is not in this image")
+@pytest.mark.skipif("AIM" not in INSTALLED, reason="AIM is not installed")
 def test_the_seed_does_not_reach_the_training_of_aim(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "_new_seed", lambda: 77)
     seen = []
