@@ -58,7 +58,6 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
         self.model: Optional[TabPFNUnsupervisedModel] = None
         self.stored_data: Optional[pd.DataFrame] = None
         self._column_names: List[str] = []
-        self._dtypes: Dict[str, np.dtype] = {}
         self._categorical_columns: List[str] = []
 
     # ------------------------------------------------------------------
@@ -77,7 +76,6 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
 
         self.stored_data = train_data.copy()
         self._column_names = list(train_data.columns)
-        self._dtypes = {col: train_data[col].dtype for col in train_data.columns}
 
         # Build the unsupervised model
         device = self._resolve_device()
@@ -261,7 +259,6 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
         return {
             "stored_data": self.stored_data,
             "column_names": self._column_names,
-            "dtypes": {k: str(v) for k, v in self._dtypes.items()},
             "categorical_columns": self._categorical_columns,
             "t": self.t,
             "n_permutations": self.n_permutations,
@@ -271,7 +268,6 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
     def load_state(self, checkpoint):
         self.stored_data = checkpoint["stored_data"]
         self._column_names = checkpoint["column_names"]
-        self._dtypes = {k: np.dtype(v) for k, v in checkpoint["dtypes"].items()}
         self._categorical_columns = checkpoint["categorical_columns"]
         self.t = checkpoint["t"]
         self.n_permutations = checkpoint["n_permutations"]

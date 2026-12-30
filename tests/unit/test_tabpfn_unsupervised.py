@@ -295,10 +295,13 @@ def test_a_table_with_only_one_value_in_each_column(new_model):
 
 
 def test_a_saved_model_gives_real_labels(new_model):
-    df = pd.DataFrame({"x": np.arange(120) / 7, "rooms": [5, 10] * 60})
+    df = pd.DataFrame({"x": np.arange(120) / 7, "rooms": [5, 10] * 60, "kind": pd.Categorical(["a", "b"] * 60),
+                       "whole": pd.array([1, 2, None] * 40, dtype="Int64")})
     model = new_model()
     _sample(model, df)
-    for state in (model.get_state(), {**model.get_state(), "label_encoders": {}}):   # the second one is an older file
+    for state in (model.get_state(), {**model.get_state(), "label_encoders": {}, "dtypes": {"kind": "category"}}):   # the second one is an older file
         other = new_model()
         other.load_state(state)
-        assert set(other.sample(50, return_dataframe=True)["rooms"]) == {5, 10}
+        samples = other.sample(50, return_dataframe=True)
+        assert set(samples["rooms"]) == {5, 10}
+        assert (samples.dtypes == df.dtypes).all()
