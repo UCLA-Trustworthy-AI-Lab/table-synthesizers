@@ -4,7 +4,7 @@
 
 CI tests only the models that a change touches. A change to shared code, and a weekly scheduled run, test every model. Each row shows the latest CI run that tested that model (the "Last tested" column).
 
-Latest run: commit `ca5c4d6` on 2026-12-29, tested CLLM ([run 52631819047](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52631819047)).
+Latest run: commit `a919b4b` on 2026-12-30, tested SMOTE ([run 52643057154](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52643057154)).
 
 Each test cell shows the tests for that model in one CI stage: `pass N`, `FAIL F of N`, `skipped` (all tests skipped, usually because an optional dependency is missing), `mostly skipped` (no failures, but more tests skipped than passed), `N known bug(s)` (expected failures: tests marked xfail that name an open issue), `no tests`, `see synthcity image` (the model has its results in the Synthcity image column), `n/a` (the model does not use this image), or `not run` (the stage did not run). LTM_VAE has no code on main.
 
@@ -16,7 +16,7 @@ A `pass` cell shows that the tests of the model ran with no failure. Most tests 
 |---|---|---|---|---|---|---|---|---|---|
 | Identity | yes | base | pass 3 | pass 7 | pass 36 | pass 10 | n/a | base: success | [`4080ab9`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52623436949) 2026-12-29 |
 | TVAE | yes | base, gpu | pass 15 | pass 10 | pass 34, 2 skipped | pass 28 | n/a | base: success, gpu: success | [`4080ab9`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52623436949) 2026-12-29 |
-| SMOTE | yes | base | pass 16 | pass 9 | no tests | pass 25 | n/a | base: success | [`4080ab9`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52623436949) 2026-12-29 |
+| SMOTE | yes | base | pass 25 | pass 9 | no tests | pass 34 | n/a | base: success | [`a919b4b`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52643057154) 2026-12-30 |
 | CART | yes | base | pass 20 | pass 4 | pass 35, 2 skipped | pass 24 | n/a | base: success | [`4080ab9`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52623436949) 2026-12-29 |
 | DPCART | yes | base | pass 54 | pass 4 | pass 37 | pass 58 | n/a | base: success | [`4080ab9`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52623436949) 2026-12-29 |
 | AIM | yes | base, gpu | pass 36 | pass 1 | no tests | pass 41 | n/a | base: success, gpu: success | [`4080ab9`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52623436949) 2026-12-29 |
@@ -40,15 +40,15 @@ A `pass` cell shows that the tests of the model ran with no failure. Most tests 
 
 | CI stage | Image | Python | torch | As of |
 |---|---|---|---|---|
-| Unit | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.14.1+cpu | `ca5c4d6` 2026-12-29 |
-| Integration | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.14.1+cpu | `ca5c4d6` 2026-12-29 |
-| Edge cases | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.15 | 2.14.1+cu130 | `ca5c4d6` 2026-12-29 |
-| GPU image (CPU) | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.15 | 2.14.1+cu130 | `ca5c4d6` 2026-12-29 |
+| Unit | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.14.1+cpu | `a919b4b` 2026-12-30 |
+| Integration | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.14.1+cpu | `a919b4b` 2026-12-30 |
+| Edge cases | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.15 | 2.14.1+cu130 | `a919b4b` 2026-12-30 |
+| GPU image (CPU) | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.15 | 2.14.1+cu130 | `a919b4b` 2026-12-30 |
 | Synthcity image | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-synthcity:latest` | 3.11.15 | 2.14.1+cu130 | `4080ab9` 2026-12-29 |
 
 ## GHCR deployment
 
-Latest "Publish Images to GHCR" run on main: **success** for commit `4080ab9` ([run](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52623436866)).
+Latest "Publish Images to GHCR" run on main: **success** for commit `ca5c4d6` ([run](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52631819008)).
 
 | Image | Result |
 |---|---|
