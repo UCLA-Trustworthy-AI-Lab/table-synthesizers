@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import Dict, Optional
 
 import pandas as pd
@@ -22,6 +23,7 @@ except ImportError:
     _SDV_TABLE_DICT_IO = False
 
 _TABLE_NAME = "table"
+logger = logging.getLogger(__name__)
 
 
 def _to_sdv(df: pd.DataFrame):
@@ -73,12 +75,49 @@ class GaussianCopulaSynthesizer(BaseSynthesizer):
         # detect_from_dataframes exists in sdv 1.34 (our minimum) and 2.x; the singular
         # detect_from_dataframe and SingleTableMetadata are gone in sdv 2.x.
         self.metadata = Metadata.detect_from_dataframes(data={_TABLE_NAME: train_data})
+        self._correct_the_column_types(train_data)
 
         self.model = SDVGaussianCopulaSynthesizer(self.metadata, **self._sdv_kwargs)
         self.model.fit(_to_sdv(train_data))
         self._forget_table(train_data)
 
         self.stop_threading()
+
+    def _correct_the_column_types(self, table):
+        """SDV takes the name of a column as its type, and gives invented values for "city" or "zipcode".
+
+        Learn the real values, but not if almost each row has a different one: they can identify a person.
+        """
+        info = (self.data_info or {}).get("transform_info", {})
+        declared = {name: kind for column in info.values() for name, kind in column.get("transformed_dtypes", {}).items()}
+        found = self.metadata.to_dict()["tables"][_TABLE_NAME]
+        types, by_name = {}, []
+        columns = {str(c): table[c] for c in table.columns}   # SDV changes the names to text
+        for name, column in found["columns"].items():
+            values = columns[name].dropna()
+            if declared.get(name) in ("categorical", "binary"):
+                types[name] = "categorical"
+            elif column.get("pii"):   # SDV sets this only from the name
+                number = pd.api.types.is_numeric_dtype(values)
+                if declared.get(name) == "continuous" or number and (values % 1 != 0).any():
+                    types[name] = "numerical"
+                else:
+                    by_name.append(name)
+                    if values.nunique() < 0.95 * len(values):
+                        types[name] = "categorical"
+        if found.get("primary_key") in types:   # a key can only have invented values
+            self.metadata.remove_primary_key(_TABLE_NAME)
+        for name, sdtype in types.items():
+            self.metadata.update_column(name, _TABLE_NAME, sdtype=sdtype)
+
+        invented, real = ([repr(c) for c in by_name if (c in types) == learned] for learned in (False, True))
+        if invented:
+            logger.warning("GaussianCopula: the samples have invented values in these columns, because the name looks "
+                           "like personal data and almost each row has a different value: %s", ", ".join(invented))
+        if real:
+            logger.warning("GaussianCopula: the names of these columns look like personal data: %s. The samples contain "
+                           "real values of them. If a column identifies a person, remove it before the training.",
+                           ", ".join(real))
 
     def _forget_table(self, table):
         self._table = TableFacts(table)
