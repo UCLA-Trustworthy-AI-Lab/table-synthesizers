@@ -200,3 +200,36 @@ def test_cart_model_of_an_earlier_version_loads_without_the_table(caplog):
     assert not any(isinstance(v, pd.DataFrame) for v in _objects(model).values())
     assert _copy_rate(model, table) < 0.02
     assert [r.levelname for r in caplog.records if "full training table" in r.message] == ["WARNING"]
+
+
+def _id_warnings(caplog, **columns):
+    table = _table(200).assign(**columns)
+    caplog.clear()
+    CARTSynthesizer(random_state=0).fit(table)
+    return [r.getMessage() for r in caplog.records if "ID" in r.getMessage()]
+
+
+NAMES = [f"visitor {i}" for i in range(200)]
+
+
+@pytest.mark.parametrize("values", [
+    np.arange(200) + 5550000, (np.arange(200) + 5550000).astype(float), pd.array(range(200), dtype="Int64"),
+    NAMES, pd.Categorical(NAMES), NAMES[:195] + ["visitor 0"] * 5, NAMES[:60] + [None] * 140,
+], ids=["whole numbers", "whole numbers as float", "Int64", "names", "category", "some repeated", "some missing"])
+def test_cart_warns_about_a_column_that_looks_like_an_id(values, caplog):
+    messages = _id_warnings(caplog, contact=values)
+    assert len(messages) == 1 and "'contact'" in messages[0]
+    assert "555" not in messages[0] and "visitor" not in messages[0]   # a log must not show the values
+
+
+def test_cart_names_all_id_columns_in_one_warning(caplog):
+    messages = _id_warnings(caplog, contact=NAMES, number=np.arange(200))
+    assert len(messages) == 1 and "'contact', 'number'" in messages[0]
+
+
+@pytest.mark.parametrize("values", [
+    np.linspace(0, 1, 200), np.arange(200) % 80, NAMES[:100] * 2, [None] * 190 + NAMES[:10], [None] * 200,
+    np.arange(200) % 2 == 0,
+], ids=["decimals", "ages", "each name twice", "few values", "only missing", "flags"])
+def test_cart_does_not_warn_about_other_columns(values, caplog):
+    assert _id_warnings(caplog, contact=values) == []
