@@ -18,6 +18,18 @@ def default_leaf(n_rows: int) -> int:
     return min(max(n_rows // 20, MIN_SAMPLES_LEAF), 30)
 
 
+def id_columns(table: pd.DataFrame) -> List[str]:
+    """The columns that can identify a row: text or whole numbers, with 95% or more different values."""
+    found = []
+    for col in table.columns:
+        values = table[col].dropna()
+        if len(values) < 20 or values.nunique() < 0.95 * len(values):
+            continue
+        if not pd.api.types.is_numeric_dtype(values) or (values % 1 == 0).all():
+            found.append(col)
+    return found
+
+
 def copy_rate(model: dict, table: pd.DataFrame, random_state: Optional[int] = None) -> float:
     """The share of up to 1,000 samples that are equal to a training row that occurs only once."""
     states = random.getstate(), np.random.get_state()

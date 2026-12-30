@@ -7,7 +7,7 @@ import torch
 from typing import List, Dict, Optional
 
 from ..base import BaseSynthesizer
-from .cart import MIN_SAMPLES_LEAF, copy_rate, default_leaf, fit_cart, sample_cart
+from .cart import MIN_SAMPLES_LEAF, copy_rate, default_leaf, fit_cart, id_columns, sample_cart
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +54,12 @@ class CARTSynthesizer(BaseSynthesizer):
         """Override base train method to handle DataFrame input directly."""
         if not isinstance(train_data, pd.DataFrame):
             raise ValueError("CARTSynthesizer only supports DataFrame input, not DataLoader")
+
+        ids = id_columns(train_data)
+        if ids:
+            logger.warning("CART: these columns look like an ID, because almost each row has a different value: %s. The "
+                           "samples contain real values of these columns. If a column identifies a person, such as a "
+                           "name or a phone number, remove it before the training.", ", ".join(map(repr, ids)))
 
         if train_data.shape[1] == 1:
             logger.warning("CART: the table has one column. The samples are copies of real training rows. "
