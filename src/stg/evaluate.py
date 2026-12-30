@@ -31,6 +31,8 @@ SEED = 0
 MAX_FIT_ROWS = 20000       # rows to train each model of the utility
 MAX_DISTANCE_ROWS = 5000   # rows of each table for the nearest neighbors
 MAX_LABELS = 20            # a column with more labels is not in the correlation difference
+RARE_SHARE = (0.005, 0.05) # a label with a share from 0.5% to less than 5% of the training rows is rare
+MIN_LABEL_ROWS = 20        # a label with fewer training rows can be absent by chance
 EVAL_FILE = "metrics/eval.json"
 PRIVATE_MODELS = ("AIM", "PATECTGAN", "DPCART")
 NOTE = ("These numbers use the real data. They are not differentially private, also for a model with a "
@@ -108,6 +110,34 @@ def fidelity(real, syn, kinds):
     except Exception as error:   # a number less, not a failed evaluation
         out["sdmetrics_reason"] = type(error).__name__
     return out
+
+
+def rare_labels(train, holdout, syn, kinds):
+    """Does the synthetic table keep the rare labels? 1 is best for ``kept_share``, and 0 is the worst.
+
+    A label counts at most with its share in the training: too many of one label do not hide a lost one.
+
+    The other numbers do not show a lost rare label (#45). The result has only counts and shares,
+    because a rare label can identify a person.
+    """
+    rare = enough = lost = 0
+    real = {"syn": 0.0, "holdout": 0.0}
+    kept = dict(real)
+    for name in (c for c, k in kinds.items() if k == "categorical"):
+        rows = train[name].value_counts()
+        shares = train[name].value_counts(normalize=True)
+        found = {key: table[name].value_counts(normalize=True).reindex(shares.index).fillna(0)
+                 for key, table in (("syn", syn), ("holdout", holdout))}
+        is_rare = (shares >= RARE_SHARE[0]) & (shares < RARE_SHARE[1])
+        rare += int(is_rare.sum())
+        for key in kept:
+            real[key] += shares[is_rare].sum()
+            kept[key] += np.minimum(found[key], shares)[is_rare].sum()
+        enough += int((rows >= MIN_LABEL_ROWS).sum())
+        lost += int(((rows >= MIN_LABEL_ROWS) & (found["syn"] == 0)).sum())
+    return {"rare_labels": rare, "kept_share": _value(kept["syn"] / real["syn"]) if rare else None,
+            "kept_share_holdout": _value(kept["holdout"] / real["holdout"]) if rare else None,
+            "labels_with_enough_rows": enough, "lost_labels": lost}
 
 
 # ---- utility ---------------------------------------------------------------
@@ -250,6 +280,7 @@ def evaluate(train, holdout, synthetic, data_info, target=None):
             "fidelity": fidelity(holdout, synthetic, kinds),
             # The same distance between real rows and real rows: a synthetic table is not better than this.
             "fidelity_of_the_training_rows": fidelity(holdout, train, kinds),
+            "rare_labels": rare_labels(train, holdout, synthetic, kinds),
             "utility": utility(train, holdout, synthetic, kinds, column) if column else None,
             "privacy": privacy(train, holdout, synthetic, kinds)}
 

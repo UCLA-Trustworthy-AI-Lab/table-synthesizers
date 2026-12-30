@@ -231,7 +231,8 @@ def test_dpcart_gives_samples_not_averages(seed, epsilon_per_tree):
     _check_structure("DPCART", seed, {"max_depth": 10, "epsilon_per_tree": epsilon_per_tree, "random_state": seed})
 
 
-def _check_structure(model, seed, config=None):
+def fit_and_sample(model, seed, config, real, data_info, rows):
+    """Train on ``real`` as main.py does, and return the samples as a table."""
     from stg.tableSynthesizer import DEFAULT_MODELS, TableSynthesizer
 
     if model not in DEFAULT_MODELS:
@@ -239,18 +240,22 @@ def _check_structure(model, seed, config=None):
     torch.manual_seed(seed)
     np.random.seed(seed)
     random.seed(seed)  # AutoDiff selects its batches with it
-    real, data_info = _table()
     try:
-        synthesizer = TableSynthesizer(model, dict(config or CONFIGS[model]), data_info)
+        synthesizer = TableSynthesizer(model, dict(config), data_info)
     except ImportError as exc:
         pytest.skip(f"{model}: {exc}")
     if model.lower() in _dataframe_models():
         synthesizer.fit(real.copy())
     else:
         synthesizer.fit(DataLoader(torch.tensor(real.values, dtype=torch.float32), batch_size=32, shuffle=True))
-    out = synthesizer.sample(n=N_SAMPLES)
+    out = synthesizer.sample(n=rows)
     if isinstance(out, torch.Tensor):
         out = out.detach().cpu().numpy()
-    syn = pd.DataFrame(np.asarray(out) if not isinstance(out, pd.DataFrame) else out.values,
-                       columns=real.columns)
+    return pd.DataFrame(np.asarray(out) if not isinstance(out, pd.DataFrame) else out.values,
+                        columns=real.columns)
+
+
+def _check_structure(model, seed, config=None):
+    real, data_info = _table()
+    syn = fit_and_sample(model, seed, config or CONFIGS[model], real, data_info, N_SAMPLES)
     assert (_structure_problems(real, syn) or _fidelity_problems(real, syn)) == []
