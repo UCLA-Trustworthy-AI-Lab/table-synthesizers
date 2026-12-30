@@ -56,9 +56,9 @@ class SMOTESynthesizer(BaseSynthesizer):
         # Auto-detect categorical features if not specified
         categorical_features = self.categorical_features
         if categorical_features is None:
-            categorical_features = [col for col in train_data.columns
-                                    if col != target_column and
-                                    not pd.api.types.is_numeric_dtype(train_data[col])]
+            # main.py gives the labels as code numbers, and data_info says which columns are labels
+            categorical_features = [col for col in self._find_categorical_columns(train_data)
+                                    if col != target_column]
 
         # Check before the model changes, so that a failed fit has no effect
         check_missing_numbers(train_data, target_column, categorical_features)
@@ -91,6 +91,7 @@ class SMOTESynthesizer(BaseSynthesizer):
 
         # Detect if target is continuous (regression) or categorical (classification).
         # Rules:
+        #   - a label in data_info              -> classification, also with many label codes
         #   - float dtype                       -> regression (housing prices, etc.)
         #   - integer dtype with HIGH cardinality -> regression (e.g. california_housing
         #       stores prices as int64; needs to be detected as regression even though
@@ -105,7 +106,8 @@ class SMOTESynthesizer(BaseSynthesizer):
         target_values = self.stored_data[self.target_column]
         n = len(target_values)
         n_unique = target_values.nunique()
-        is_regression = (
+        is_label = self.target_column in self._find_categorical_columns(self.stored_data)
+        is_regression = not is_label and (
             pd.api.types.is_float_dtype(target_values)
             or (
                 pd.api.types.is_integer_dtype(target_values)
