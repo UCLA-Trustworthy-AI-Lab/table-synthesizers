@@ -167,3 +167,141 @@ def test_tabpfn_unsupervised_raises_without_deps():
 
     with pytest.raises(ImportError, match="tabpfn"):
         TabPFNUnsupervisedSynthesizer()
+
+
+# ------------------------------------------------------------------
+# Labels, whole numbers and missing values
+# ------------------------------------------------------------------
+class FakeUnsupervised:
+    """Stands for TabPFNUnsupervisedModel: it copies rows, with the same rules for the output as the library.
+
+    The library decides by itself that a column with few values has labels. For labels, it gives the
+    position of the label (0, 1, 2 for 1.5, 2.5, 9.5). For more than 10 labels, it gives decimals.
+    """
+
+    def __init__(self, *models):
+        self.categorical_features = []
+
+    def set_categorical_features(self, columns):
+        self.categorical_features = list(columns)
+
+    def fit(self, X):
+        assert not np.isnan(X).any() and X.shape[1] > 0
+        self.X = X
+        few = [i for i in range(X.shape[1]) if len(np.unique(X[:, i])) <= 10]
+        self.categorical_features = sorted({*self.categorical_features, *few})
+
+    def generate_synthetic_data(self, n_samples, **kwargs):
+        rng = np.random.default_rng(1)
+        out = self.X[rng.integers(0, len(self.X), n_samples)].copy()
+        for i in range(out.shape[1]):
+            values = np.unique(self.X[:, i])
+            if i in self.categorical_features and len(values) <= 10:
+                out[:, i] = np.searchsorted(values, out[:, i])
+            else:
+                out[:, i] += rng.uniform(-0.45, 0.45, n_samples)
+        return torch.tensor(out)
+
+
+class _FakeEstimator:
+    @staticmethod
+    def create_default_for_version(version, **kwargs):
+        return None
+
+
+@pytest.fixture(params=["stand-in", "library"])
+def new_model(request, monkeypatch):
+    """Make a model: with the stand-in on each computer, and with the real library where it is installed."""
+    from stg.TabPFNUnsupervised import tabpfn_unsupervised_synthesizer as module
+
+    if request.param == "library" and not TABPFN_EXTENSIONS_AVAILABLE:
+        pytest.skip("tabpfn / tabpfn-extensions not installed")
+    if request.param == "stand-in":
+        monkeypatch.setattr(module, "TABPFN_EXTENSIONS_AVAILABLE", True)
+        monkeypatch.setattr(module.TabPFNUnsupervisedSynthesizer, "_check_version", staticmethod(lambda v: v))
+        for name, fake in {"ModelVersion": str, "TabPFNClassifier": _FakeEstimator, "TabPFNRegressor": _FakeEstimator,
+                           "TabPFNUnsupervisedModel": FakeUnsupervised}.items():
+            monkeypatch.setattr(module, name, fake, raising=False)
+    return lambda **kwargs: module.TabPFNUnsupervisedSynthesizer(n_permutations=1, device="cpu", **kwargs)
+
+
+def _sample(model, df, n=200):
+    torch.manual_seed(0)
+    model.fit(df)
+    return model.sample(n, return_dataframe=True)
+
+
+def test_a_number_column_with_few_values_keeps_its_values(new_model):
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"x": rng.normal(size=150), "rooms": rng.choice([5, 10], 150),
+                       "rate": rng.choice([1.5, 2.5, 9.5], 150), "same": 7, "flag": rng.choice([True, False], 150)})
+    samples = _sample(new_model(), df)
+    for column in ("rooms", "rate", "same", "flag"):
+        assert set(samples[column]) == set(df[column]), column
+        assert samples[column].dtype == df[column].dtype
+
+
+def test_label_codes_from_data_info_are_real_codes(new_model):
+    rng = np.random.default_rng(0)
+    many = np.arange(15) * 10
+    df = pd.DataFrame({"x": rng.normal(size=150), "code": rng.choice([0, 4, 8, 40], 150), "many": rng.choice(many, 150)})
+    info = {"transform_info": {c: {"transformed_dtypes": {c: "categorical"}} for c in ("code", "many")}}
+    samples = _sample(new_model(data_info=info), df)
+    assert set(samples["code"]) == {0, 4, 8, 40}
+    assert set(samples["many"]) <= set(many)
+
+
+def test_whole_numbers_are_rounded(new_model, request):
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"x": rng.normal(size=200), "age": rng.integers(18, 80, 200)})
+    samples = _sample(new_model(), df, 2000 if "stand-in" in request.node.name else 300)
+    assert samples["age"].dtype == df["age"].dtype
+    if "stand-in" in request.node.name:   # the noise of the stand-in is less than 0.5, so rounding removes it
+        assert set(samples["age"]) <= set(df["age"])
+        assert samples["age"].mean() == pytest.approx(df["age"].mean(), abs=1.6)
+
+
+def test_missing_values_stay_missing(new_model):
+    n = 200
+    rng = np.random.default_rng(0)
+    gap = rng.random((n, 5)) < 0.3
+    df = pd.DataFrame({
+        "x": np.where(gap[:, 0], np.nan, rng.normal(size=n)),
+        "g": pd.Series(rng.choice(["a", "b"], n)).mask(gap[:, 1]),
+        "many": pd.Series(rng.choice(list("abcdefghijklmn"), n)).mask(gap[:, 2]),
+        "whole": pd.Series(rng.integers(0, 50, n)).astype("Int64").mask(gap[:, 3]),
+        "few": pd.Series(rng.choice([5.0, 10.0], n)).mask(gap[:, 4]),
+        "empty": np.nan, "full": rng.normal(size=n)})
+    samples = _sample(new_model(), df, 400)
+    for column in ("x", "g", "many", "whole", "few"):
+        assert samples[column].isna().mean() == pytest.approx(0.3, abs=0.12), column
+        assert samples[column].dtype == df[column].dtype
+    assert set(samples["g"].dropna()) == {"a", "b"} and set(samples["few"].dropna()) == {5.0, 10.0}
+    assert samples["empty"].isna().all() and not samples["full"].isna().any()
+    assert list(samples.columns) == list(df.columns)
+
+
+def test_text_labels_keep_their_type(new_model):
+    df = pd.DataFrame({"x": np.arange(120) / 7, "mixed": pd.Series([1, "1", 2] * 40, dtype=object),
+                       "kind": pd.Categorical(["b", "a"] * 60, categories=["b", "a", "unused"])})
+    samples = _sample(new_model(), df)
+    assert {type(v) for v in samples["mixed"]} <= {int, str} and set(samples["mixed"]) == {1, "1", 2}
+    assert samples["kind"].dtype == df["kind"].dtype
+
+
+def test_a_table_with_only_one_value_in_each_column(new_model):
+    df = pd.DataFrame({"a": [3] * 30, "b": ["z"] * 30})
+    assert _sample(new_model(), df, 5).equals(df.head(5))
+
+
+def test_a_saved_model_gives_real_labels(new_model):
+    df = pd.DataFrame({"x": np.arange(120) / 7, "rooms": [5, 10] * 60, "kind": pd.Categorical(["a", "b"] * 60),
+                       "whole": pd.array([1, 2, None] * 40, dtype="Int64")})
+    model = new_model()
+    _sample(model, df)
+    for state in (model.get_state(), {**model.get_state(), "label_encoders": {}, "dtypes": {"kind": "category"}}):   # the second one is an older file
+        other = new_model()
+        other.load_state(state)
+        samples = other.sample(50, return_dataframe=True)
+        assert set(samples["rooms"]) == {5, 10}
+        assert (samples.dtypes == df.dtypes).all()

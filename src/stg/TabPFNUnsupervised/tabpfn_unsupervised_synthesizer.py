@@ -5,7 +5,6 @@ from typing import Dict, List, Optional
 import numpy as np
 import pandas as pd
 import torch
-from sklearn.preprocessing import LabelEncoder
 
 from ..base import BaseSynthesizer
 from ..label_codes import label_codes
@@ -18,6 +17,9 @@ try:
     TABPFN_EXTENSIONS_AVAILABLE = True
 except ImportError:
     TABPFN_EXTENSIONS_AVAILABLE = False
+
+# TabPFN predicts a column as labels up to this number of labels. Above it, the column is a number.
+MAX_LABELS = 10
 
 
 class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
@@ -56,10 +58,7 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
         self.model: Optional[TabPFNUnsupervisedModel] = None
         self.stored_data: Optional[pd.DataFrame] = None
         self._column_names: List[str] = []
-        self._dtypes: Dict[str, np.dtype] = {}
         self._categorical_columns: List[str] = []
-        self._categorical_indices: List[int] = []
-        self._label_encoders: Dict[str, LabelEncoder] = {}
 
     # ------------------------------------------------------------------
     # Training
@@ -77,31 +76,6 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
 
         self.stored_data = train_data.copy()
         self._column_names = list(train_data.columns)
-        self._dtypes = {col: train_data[col].dtype for col in train_data.columns}
-
-        # Identify categorical columns
-        self._categorical_columns = [
-            col
-            for col in train_data.columns
-            if not pd.api.types.is_numeric_dtype(train_data[col])
-        ]
-        self._categorical_indices = [
-            train_data.columns.get_loc(col) for col in self._categorical_columns
-        ]
-
-        # Label-encode categoricals for the model
-        X = train_data.copy()
-        self._label_encoders = {}
-        for col in self._categorical_columns:
-            le = LabelEncoder()
-            X[col] = le.fit_transform(X[col].astype(str))
-            self._label_encoders[col] = le
-
-        # Fill NaN with column medians
-        X = X.fillna(X.median(numeric_only=True))
-        X = X.fillna(0)
-
-        X_numpy = X.to_numpy(dtype=np.float64)
 
         # Build the unsupervised model
         device = self._resolve_device()
@@ -110,11 +84,72 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
         reg = TabPFNRegressor.create_default_for_version(version, device=device)
         self.model = TabPFNUnsupervisedModel(clf, reg)
 
-        if self._categorical_indices:
-            self.model.set_categorical_features(self._categorical_indices)
-
-        self.model.fit(X_numpy)
+        self._categorical_columns = [
+            col for col in train_data.columns
+            if col in self._find_categorical_columns(train_data) or pd.api.types.is_bool_dtype(train_data[col])
+        ]
+        self._fit_columns(train_data)
+        # The library also takes a number column with few values as labels, and then gives the position
+        # of each value: 0 and 1 for 5 and 10. So give it positions, and change them back in the samples.
+        found = getattr(self.model, "categorical_features", None) or [] if self._plan else []
+        numbers = {self._plan[i][0] for i in found if self._plan[i][1] == "number"}
+        if numbers:
+            self._categorical_columns = [
+                col for col in train_data.columns if col in self._categorical_columns or col in numbers
+            ]
+            self._fit_columns(train_data)
         self.stop_threading()
+
+    def _fit_columns(self, table):
+        """Make the numbers for TabPFN. ``_plan`` says what each of its columns is: (name, kind, labels).
+
+        A missing value is one more label. For numbers, and for many labels, a column of the kind "gap"
+        says which values are missing. TabPFN does not get a column with only one value.
+        """
+        self._plan, columns = [], []
+        for name in self._column_names:
+            values, gaps = table[name], table[name].isna().to_numpy()
+            if values.nunique(dropna=False) < 2:
+                continue
+            if name in self._categorical_columns:
+                known = pd.Categorical(values).remove_unused_categories()
+                labels, numbers = known.categories, known.codes.astype(float)
+                gap_is_label = gaps.any() and len(labels) < MAX_LABELS
+                fill = len(labels) if gap_is_label else np.bincount(known.codes[~gaps]).argmax()
+            else:
+                labels, numbers = None, pd.to_numeric(values).astype(float).to_numpy(dtype=float, na_value=np.nan)
+                gap_is_label, fill = False, np.median(numbers[~gaps])
+            if gaps.any() and not gap_is_label:
+                self._plan.append((name, "gap", None))   # before its column, so that the column can use it
+                columns.append(gaps.astype(float))
+            self._plan.append((name, "number" if labels is None else "label", labels))
+            columns.append(np.where(gaps, fill, numbers))
+        if columns:
+            self.model.set_categorical_features([i for i, (_, kind, _) in enumerate(self._plan) if kind != "number"])
+            self.model.fit(np.column_stack(columns))
+
+    def _decode_columns(self, array: np.ndarray, n_samples: int) -> pd.DataFrame:
+        """Change the output of TabPFN to the columns of the table."""
+        assert self.stored_data is not None
+        done, gaps = {}, {}
+        for values, (name, kind, labels) in zip(array.T, self._plan):
+            dtype = self.stored_data[name].dtype
+            if kind == "gap":
+                gaps[name] = values > 0.5
+            elif kind == "label":
+                has_gap_label = name not in gaps and self.stored_data[name].isna().any()
+                codes = np.rint(values).astype(int).clip(0, len(labels) - 1 + has_gap_label)
+                codes[codes == len(labels)] = -1   # missing
+                done[name] = pd.Series(pd.Categorical.from_codes(codes, categories=labels)).astype(dtype)
+            else:
+                whole = pd.api.types.is_integer_dtype(dtype)
+                done[name] = pd.Series(np.rint(values) if whole else values).astype(dtype)
+        for name, missing in gaps.items():
+            done[name] = done[name].mask(missing)
+        for name in self._column_names:
+            if name not in done:   # only one value
+                done[name] = self.stored_data[name].iloc[[0] * n_samples].reset_index(drop=True)
+        return pd.DataFrame({name: done[name] for name in self._column_names})
 
     def _rows_in_saved_model(self):
         if self.stored_data is not None:
@@ -130,35 +165,18 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
         if self.model is None:
             raise RuntimeError("Model must be trained before generating samples")
 
-        synthetic_array = self.model.generate_synthetic_data(
-            n_samples,
-            t=self.t,
-            n_permutations=self.n_permutations,
-        )
-
+        synthetic_array = np.empty((n_samples, 0))
+        if self._plan:
+            synthetic_array = self.model.generate_synthetic_data(
+                n_samples,
+                t=self.t,
+                n_permutations=self.n_permutations,
+            )
         # Handle torch tensor or numpy array output
         if isinstance(synthetic_array, torch.Tensor):
             synthetic_array = synthetic_array.cpu().numpy()
 
-        synthetic_df = pd.DataFrame(synthetic_array, columns=self._column_names)
-
-        # Reverse label encoding for categoricals
-        for col in self._categorical_columns:
-            le = self._label_encoders[col]
-            rounded = np.clip(
-                np.round(synthetic_df[col].values).astype(int),
-                0,
-                len(le.classes_) - 1,
-            )
-            synthetic_df[col] = le.inverse_transform(rounded)
-
-        # Restore original dtypes for numeric columns
-        for col in self._column_names:
-            if col not in self._categorical_columns:
-                try:
-                    synthetic_df[col] = synthetic_df[col].astype(self._dtypes[col])
-                except (ValueError, TypeError):
-                    pass
+        synthetic_df = self._decode_columns(np.asarray(synthetic_array, dtype=float), n_samples)
 
         # Apply condition if provided
         if condition and isinstance(condition, dict):
@@ -241,9 +259,7 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
         return {
             "stored_data": self.stored_data,
             "column_names": self._column_names,
-            "dtypes": {k: str(v) for k, v in self._dtypes.items()},
             "categorical_columns": self._categorical_columns,
-            "label_encoders": self._label_encoders,
             "t": self.t,
             "n_permutations": self.n_permutations,
             "model_version": self.model_version,
@@ -252,9 +268,7 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
     def load_state(self, checkpoint):
         self.stored_data = checkpoint["stored_data"]
         self._column_names = checkpoint["column_names"]
-        self._dtypes = {k: np.dtype(v) for k, v in checkpoint["dtypes"].items()}
         self._categorical_columns = checkpoint["categorical_columns"]
-        self._label_encoders = checkpoint["label_encoders"]
         self.t = checkpoint["t"]
         self.n_permutations = checkpoint["n_permutations"]
         # Checkpoints from before #44 have no version. They get v2, because
