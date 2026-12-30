@@ -4,21 +4,21 @@
    "date": "2026-12-30",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest",
    "python": "3.11.15",
-   "sha": "8aad8233054f550894240236314fe29de6973201",
+   "sha": "617e3f7a096df7c0b8df4c6a43e3bffc379fabc6",
    "torch": "2.14.1+cu130"
   },
   "gpu": {
    "date": "2026-12-30",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest",
    "python": "3.11.15",
-   "sha": "8aad8233054f550894240236314fe29de6973201",
+   "sha": "617e3f7a096df7c0b8df4c6a43e3bffc379fabc6",
    "torch": "2.14.1+cu130"
   },
   "integration": {
    "date": "2026-12-30",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest",
    "python": "3.11.18",
-   "sha": "8aad8233054f550894240236314fe29de6973201",
+   "sha": "617e3f7a096df7c0b8df4c6a43e3bffc379fabc6",
    "torch": "2.14.1+cpu"
   },
   "synthcity": {
@@ -32,38 +32,18 @@
    "date": "2026-12-30",
    "image": "ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest",
    "python": "3.11.18",
-   "sha": "8aad8233054f550894240236314fe29de6973201",
+   "sha": "617e3f7a096df7c0b8df4c6a43e3bffc379fabc6",
    "torch": "2.14.1+cpu"
   }
  },
  "last_run": {
   "date": "2026-12-30",
   "models": [
-   "AIM",
-   "ARF",
-   "AutoDiff",
-   "BayesianNetwork",
-   "CART",
-   "CLLM",
-   "CTGAN",
-   "DPCART",
-   "GREAT",
-   "GaussianCopula",
-   "Identity",
-   "LTM_VAE",
-   "NFlow",
-   "PATECTGAN",
-   "SMOTE",
-   "TVAE",
-   "TabDDPM",
-   "TabDiff",
-   "TabPFGen",
-   "TabPFNUnsupervised",
-   "TabSyn"
+   "TabPFGen"
   ],
-  "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52705538514",
-  "scope": "full",
-  "sha": "8aad8233054f550894240236314fe29de6973201"
+  "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52717837777",
+  "scope": "models",
+  "sha": "617e3f7a096df7c0b8df4c6a43e3bffc379fabc6"
  },
  "models": {
   "AIM": {
@@ -303,15 +283,15 @@
   "TabPFGen": {
    "cells": {
     "edge": "pass 32, 4 skipped",
-    "gpu": "pass 21",
+    "gpu": "pass 38, 1 skipped",
     "integration": "pass 4",
     "synthcity": "n/a",
-    "unit": "pass 17"
+    "unit": "pass 33"
    },
    "date": "2026-12-30",
    "failures": {},
-   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52705538514",
-   "sha": "8aad8233054f550894240236314fe29de6973201"
+   "run_url": "https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/52717837777",
+   "sha": "617e3f7a096df7c0b8df4c6a43e3bffc379fabc6"
   },
   "TabPFNUnsupervised": {
    "cells": {
