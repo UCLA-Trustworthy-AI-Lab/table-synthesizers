@@ -80,7 +80,6 @@ def get_realistic_synthesizer_configs():
         'CART': {
             'max_depth': None,          # No depth limit for flexibility
             'min_samples_split': 2,
-            'min_samples_leaf': 10,     # Fewer rows give copies of training rows
             'max_features': 'sqrt',
             'random_state': 42
         },

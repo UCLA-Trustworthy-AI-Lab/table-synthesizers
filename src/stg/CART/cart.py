@@ -8,6 +8,28 @@ from sklearn.metrics import mutual_info_score
 # The generator samples real values from a leaf. A leaf with one row gives back that row.
 MIN_SAMPLES_LEAF = 10
 
+
+def default_leaf(n_rows: int) -> int:
+    """5% of the rows, from 10 to 30.
+
+    If only one column is free in a leaf of k rows, about 1 of k samples is a real row. So a larger
+    leaf gives fewer copies. In a small table, a large leaf removes the relations between the columns.
+    """
+    return min(max(n_rows // 20, MIN_SAMPLES_LEAF), 30)
+
+
+def copy_rate(model: dict, table: pd.DataFrame, random_state: Optional[int] = None) -> float:
+    """The share of up to 1,000 samples that are equal to a training row that occurs only once."""
+    states = random.getstate(), np.random.get_state()
+    try:
+        samples = sample_cart(model, min(len(table), 1000), random_state)
+    finally:
+        random.setstate(states[0])
+        np.random.set_state(states[1])
+    once = table.astype(float).drop_duplicates(keep=False)
+    rows = set(once.itertuples(index=False, name=None))
+    return float(np.mean([row in rows for row in samples.astype(float).itertuples(index=False, name=None)]))
+
 # ---------- helpers: ordering & stochastic leaf sampling ----------
 
 def _discretize_for_mi(s: pd.Series, n_bins: int = 10) -> pd.Series:

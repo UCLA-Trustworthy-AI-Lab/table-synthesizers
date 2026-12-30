@@ -7,7 +7,7 @@ import torch
 from typing import List, Dict, Optional
 
 from ..base import BaseSynthesizer
-from .cart import MIN_SAMPLES_LEAF, fit_cart, sample_cart
+from .cart import MIN_SAMPLES_LEAF, copy_rate, default_leaf, fit_cart, sample_cart
 
 logger = logging.getLogger(__name__)
 
@@ -21,24 +21,24 @@ class CARTSynthesizer(BaseSynthesizer):
     Only supports DataFrame input (not DataLoader).
 
     Each value of a sample is a real value from a leaf with at least
-    `min_samples_leaf` training rows. A small value gives samples that are
-    copies of training rows.
+    `min_samples_leaf` training rows. The default is 5% of the rows, from 10
+    to 30. A small value gives samples that are copies of training rows.
     """
 
     # Not in a saved model: they are, or can contain, complete training rows
     _NOT_SAVED = ("original_data", "trained_data", "_last_generated_df", "_last_generated_encoded_df")
 
     # Also for a model that was pickled before this option was available
-    min_samples_leaf = MIN_SAMPLES_LEAF
+    min_samples_leaf = None
     
     def __init__(self, data_info=None, max_depth=None, random_state=None,
-                 min_samples_leaf=MIN_SAMPLES_LEAF, **kwargs):
+                 min_samples_leaf=None, **kwargs):
         super().__init__(data_info=data_info, **kwargs)
-        if (not isinstance(min_samples_leaf, numbers.Integral) or isinstance(min_samples_leaf, bool)
-                or min_samples_leaf < 1):
+        if min_samples_leaf is not None and (not isinstance(min_samples_leaf, numbers.Integral)
+                                             or isinstance(min_samples_leaf, bool) or min_samples_leaf < 1):
             raise ValueError(f"min_samples_leaf must be a whole number of 1 or more, not {min_samples_leaf!r}")
         self.max_depth = max_depth
-        self.min_samples_leaf = int(min_samples_leaf)
+        self.min_samples_leaf = None if min_samples_leaf is None else int(min_samples_leaf)
         # Use provided random_state or fallback to global seed if available
         self.random_state = random_state if random_state is not None else getattr(self, "_seed", None)
         self._trees = None   # the result of fit_cart: no rows of the training table
@@ -58,7 +58,7 @@ class CARTSynthesizer(BaseSynthesizer):
         if train_data.shape[1] == 1:
             logger.warning("CART: the table has one column. The samples are copies of real training rows. "
                            "Do not share them as synthetic data.")
-        elif self.min_samples_leaf < MIN_SAMPLES_LEAF:
+        elif self.min_samples_leaf is not None and self.min_samples_leaf < MIN_SAMPLES_LEAF:
             logger.warning("CART: min_samples_leaf is %d. Many samples can be copies of real training rows. "
                            "Use %d or more before you share them.", self.min_samples_leaf, MIN_SAMPLES_LEAF)
 
@@ -67,7 +67,14 @@ class CARTSynthesizer(BaseSynthesizer):
 
         self.numeric_cols = [c for c in train_data.columns if pd.api.types.is_numeric_dtype(train_data[c])]
         self.categorical_cols = [c for c in train_data.columns if c not in self.numeric_cols]
-        self._fit_trees(self._encode_categorical_data(train_data))
+        encoded_df = self._encode_categorical_data(train_data)
+        self._fit_trees(encoded_df)
+        if train_data.shape[1] > 1 and (self.min_samples_leaf or MIN_SAMPLES_LEAF) >= MIN_SAMPLES_LEAF:
+            rate = copy_rate(self._trees, encoded_df, self.random_state)
+            if rate > 0.05:
+                logger.warning("CART: %.0f%% of the samples in a check are copies of real training rows. Some can be "
+                               "equal by chance, mainly in a table with few different values. A larger "
+                               "min_samples_leaf gives fewer copies.", 100 * rate)
 
         print(f"CART: trained on {self._n_rows} rows")
         print(f"Numeric columns: {self.numeric_cols}")
@@ -78,7 +85,8 @@ class CARTSynthesizer(BaseSynthesizer):
     def _fit_trees(self, encoded_df):
         self._n_rows = len(encoded_df)
         self._trees = fit_cart(encoded_df, self.numeric_cols, random_state=self.random_state,
-                               max_depth=self.max_depth, min_samples_leaf=self.min_samples_leaf)
+                               max_depth=self.max_depth,
+                               min_samples_leaf=self.min_samples_leaf or default_leaf(len(encoded_df)))
 
     def __getstate__(self):
         return {k: v for k, v in self.__dict__.items() if k not in self._NOT_SAVED}

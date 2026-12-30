@@ -707,8 +707,8 @@ synth = TableSynthesizer('DPCART', config={
 > **Warning: read the limits of CART before you share its samples or a saved model.**
 >
 > - CART has no privacy guarantee. Each value in a numeric column of a sample is a real training value.
-> - `min_samples_leaf` (default 10) is the minimum number of training rows in each leaf. With a smaller value, many samples can be copies of real training rows, and `fit()` prints a warning. In earlier versions the value was always 1. With no `max_depth`, all samples of our test tables were then copies.
-> - A table with few columns still gives some copies: about 8% for two numeric columns. With one column, all samples are copies.
+> - `min_samples_leaf` is the minimum number of training rows in each leaf. The default is 5% of the rows, from 10 to 30. With a value smaller than 10, many samples can be copies of real training rows, and `fit()` prints a warning. In earlier versions the value was always 1. With no `max_depth`, all samples of our test tables were then copies.
+> - A table with few free columns still gives some copies. In the Titanic table (half of it, 523 rows), 8% of the samples were equal to a training row that occurs only once, and 4% is expected by chance. `fit()` checks up to 1,000 samples and prints a warning if more than 5% are such copies. A larger `min_samples_leaf` gives fewer copies, but in a small table it removes the relations between the columns. With one column, all samples are copies.
 > - A saved model does not contain the training rows, but it is not private. It contains all the values of each numeric column, and each different value of each category or text column. Remove columns such as names and IDs before the training. A person can possibly build some training rows again from the file, mainly with a small `min_samples_leaf` or a table with many columns.
 > - A model that you saved with an earlier version contains the full training table. Load it, save it again, and delete the old file.
 
