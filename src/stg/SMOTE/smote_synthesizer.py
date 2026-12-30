@@ -5,7 +5,7 @@ from typing import List, Dict, Optional
 
 from ..base import BaseSynthesizer
 from ..label_codes import label_codes
-from .smote import check_missing_numbers, sample_smote
+from .smote import check_label_method, check_missing_numbers, sample_smote
 
 
 class SMOTESynthesizer(BaseSynthesizer):
@@ -16,16 +16,27 @@ class SMOTESynthesizer(BaseSynthesizer):
     synthetic data. It doesn't require traditional "fitting" - just stores dataset info.
     Only supports DataFrame input (not DataLoader).
     Numeric columns must not have missing values. Categorical columns can have them.
+
+    label_method sets how a sample gets its labels in the categorical columns:
+      - "vote" (default): standard SMOTE. The most frequent label of the nearest rows, so rare labels become rarer.
+      - "two_rows": each label comes from one of the two source rows of the sample, so rare labels keep most
+        of their share. This is not standard SMOTE, and it does not make the samples more private.
+        In a table with only text columns, it can copy more training rows than the vote.
     """
+
+    label_method = "vote"  # for a model that an earlier version saved
     
     def __init__(self, data_info=None, target_column=None, k_neighbors=5, 
-                 categorical_features=None, frac_samples=1.0, random_state=None, **kwargs):
+                 categorical_features=None, frac_samples=1.0, random_state=None,
+                 label_method="vote", **kwargs):
+        check_label_method(label_method)
         super().__init__(data_info=data_info, **kwargs)
         self.target_column = target_column
         self.k_neighbors = k_neighbors
         self.categorical_features = categorical_features
         self.frac_samples = frac_samples
         self.random_state = random_state
+        self.label_method = label_method
         self.stored_data = None
         
     def fit(self, data):
@@ -123,7 +134,8 @@ class SMOTESynthesizer(BaseSynthesizer):
             frac_samples=self.frac_samples,
             is_regression=is_regression,
             seed=self.random_state if self.random_state is not None else 0,
-            n_samples=n_samples
+            n_samples=n_samples,
+            label_method=self.label_method
         )
 
         # Some SMOTE paths can return fewer rows than requested (e.g., class
