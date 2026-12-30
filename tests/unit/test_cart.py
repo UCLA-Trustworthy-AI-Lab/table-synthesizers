@@ -67,6 +67,51 @@ def test_cart_uses_min_samples_leaf_and_warns_if_it_is_small(caplog):
     assert _copy_warnings(caplog) == ["WARNING"]
 
 
+def _easy_to_copy(rows, seed=0):
+    """As in the Titanic table: one number identifies the row, and only one other column is free.
+
+    CART gives a real row back if it takes the correct "age" from the leaf.
+    """
+    rng = np.random.default_rng(seed)
+    fare = rng.normal(size=rows)
+    return pd.DataFrame({"fare": fare, "pclass": np.digitize(fare, [-0.5, 0.5]), "age": rng.integers(1, 80, rows),
+                         "deck": np.where(fare > 0, "A", "B")})
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_cart_makes_few_copies_of_a_table_that_is_easy_to_copy(seed):
+    table = _easy_to_copy(900, seed)
+    model = CARTSynthesizer(random_state=seed)
+    model.fit(table)
+    assert _copy_rate(model, table) < 0.06   # it was about 0.1 with 10 rows in each leaf
+
+
+@pytest.mark.parametrize("rows, leaf", [(50, 10), (200, 10), (400, 20), (600, 30), (5000, 30)])
+def test_cart_default_leaf_grows_with_the_table(rows, leaf):
+    model = CARTSynthesizer(random_state=0)
+    model.fit(_table(rows))
+    sizes = [tree.tree_.n_node_samples[tree.tree_.children_left == -1].min() for tree in model._trees["trees"].values()]
+    assert min(sizes) >= leaf
+    assert rows < 100 or min(sizes) < 2 * leaf
+
+
+def test_cart_warns_if_many_samples_are_copies(caplog):
+    CARTSynthesizer(random_state=0).fit(_easy_to_copy(200))
+    messages = [r.getMessage() for r in caplog.records if "copies of real training rows" in r.message]
+    assert len(messages) == 1 and "%" in messages[0]
+
+
+def test_cart_check_for_copies_does_not_change_the_random_numbers():
+    import random
+    np.random.seed(5)
+    random.seed(5)
+    expected = np.random.rand(), random.random()
+    np.random.seed(5)
+    random.seed(5)
+    CARTSynthesizer(random_state=0).fit(_table())
+    assert (np.random.rand(), random.random()) == expected
+
+
 def test_cart_warns_that_a_table_of_one_column_gives_copies(caplog):
     CARTSynthesizer().fit(_table()[["a"]])
     assert _copy_warnings(caplog) == ["WARNING"]
@@ -84,7 +129,7 @@ def test_cart_tensor_sample_uses_the_labels_of_the_training():
     pd.testing.assert_frame_equal(model.sample(20, return_dataframe=True), before)
 
 
-@pytest.mark.parametrize("value", [0, -1, 0.5, "10", None, True])
+@pytest.mark.parametrize("value", [0, -1, 0.5, "10", True])
 def test_cart_refuses_a_min_samples_leaf_that_is_not_a_whole_number(value):
     with pytest.raises(ValueError, match="min_samples_leaf"):
         CARTSynthesizer(min_samples_leaf=value)

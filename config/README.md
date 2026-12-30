@@ -45,7 +45,7 @@ Each model has a configuration file named `src/stg/default_configs/default_{MODE
 
 ### default_CART.json
 - **Decision Tree Synthesizer**
-- Hyperparameters: max_depth, min_samples_leaf (default 10; a smaller value can give copies of training rows), random_state
+- Hyperparameters: max_depth, min_samples_leaf (default: 5% of the rows, from 10 to 30; a smaller value can give copies of training rows), random_state
 
 ### default_DPCART.json
 - **Decision trees with differential privacy** - the total epsilon is the number of columns * epsilon_per_tree
