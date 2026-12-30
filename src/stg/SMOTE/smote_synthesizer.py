@@ -148,15 +148,11 @@ class SMOTESynthesizer(BaseSynthesizer):
         return synthetic_df
     
     def _encode_for_tensor(self, df):
-        """Encode DataFrame for tensor conversion (similar to CART/DPCART approach)."""
-        encoded_df = df.copy()
-        
-        for col in df.columns:
-            if not pd.api.types.is_numeric_dtype(df[col]):
-                # Encode categorical column to integers
-                encoded_df[col] = label_codes(df[col], self.stored_data[col])
-        
-        return encoded_df
+        """The samples as numbers for a tensor. A column that is not numeric gets its label codes."""
+        encoded = {col: df[col] if pd.api.types.is_numeric_dtype(df[col]) else label_codes(df[col], self.stored_data[col])
+                   for col in df.columns}
+        # One type for all columns: a flag or an Int64 column next to a number makes a table of objects.
+        return pd.DataFrame(encoded, index=df.index).astype("float32")
     
     def sample(self, n=None, return_dataframe=False):
         """Generate synthetic samples."""
