@@ -96,6 +96,12 @@ class TabDDPM(BaseSynthesizer):
     # The training range of the numeric features: (smallest values, largest values)
     self.num_bounds = None
     
+  def set_seed(self, seed=None):
+    """Training and sampling start from self.seed, so a new seed must replace it."""
+    super().set_seed(seed)
+    if seed is not None:
+        self.seed = seed
+
   def _setup_column_info(self):
     """Setup column information from data_info"""
     if self.data_info is not None:

@@ -13,6 +13,9 @@ Optional: STG_RUN_ID, STG_SOURCE_RUN_ID, STG_REASON_FILE (gets the reason for a 
 STG_MODEL_SHA256 (the expected digest of the model file), STG_RECORD_EXTRA (a JSON object
 that goes to the record), STG_LOG_LEVEL and STG_LOG_FORMAT (stg.log_setup).
 
+Each run uses a new seed and records it, so two sample runs of one model give different rows.
+A "seed" in config.json sets the seed of the training.
+
 Exit codes: 0 success, 1 error, 2 invalid input, 3 the output check failed.
 
 A model file is a Python pickle, so a changed file can run code. ``sample`` compares the
@@ -22,6 +25,7 @@ digest before it opens the file.
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import socket
 import subprocess
@@ -37,7 +41,9 @@ from stg.log_setup import SECRET_KEY
 
 MODES = ("train", "sample", "probe")
 # The models that tests/test_service.py trains, saves, loads and samples.
-MODELS = ("CTGAN", "TVAE")
+MODELS = ("CTGAN", "TVAE", "TabDDPM", "AIM")
+# The noise of these models protects the training rows. A person who knows the seed can remove it.
+NO_TRAINING_SEED = ("AIM",)
 INPUT_FILES = ("transform_output.csv", "checkpoint.json", "data_info.json")
 CONFIG_DIR = Path(__file__).resolve().parent / "default_configs"
 NOT_SETTINGS = ("model", "N", "model_type", "description", "speedup", "quality", "backend")
@@ -84,6 +90,10 @@ def _extra(env):
     return extra
 
 
+def _new_seed():
+    return secrets.randbelow(2**32)   # NumPy takes no larger seed
+
+
 def _new_file(path):
     if path.exists():
         raise InvalidInput(f"{path.name} already exists. A run never overwrites a run.")
@@ -112,11 +122,13 @@ def train(env):
 
     from stg.output_check import reference
     from stg.run_metrics import Recorder, SystemMonitor
-    from stg.tableSynthesizer import TableSynthesizer
+    from stg.tableSynthesizer import DEFAULT_MODELS, TableSynthesizer
 
     model, source, target = env.get("STG_MODEL"), _folder(env, "STG_INPUT_DIR"), _folder(env, "STG_MODEL_DIR")
     if model not in MODELS:
         raise InvalidInput(f"The service does not support the model {model!r}. Use one of: {', '.join(MODELS)}.")
+    if model not in DEFAULT_MODELS:
+        raise InvalidInput(f"{model} is not installed in this image.")
     missing = [name for name in INPUT_FILES if not (source / name).is_file()]
     if missing:
         raise InvalidInput(f"The input folder has no {', '.join(missing)}.")
@@ -139,6 +151,10 @@ def train(env):
 
     synthesizer, recorder = TableSynthesizer(model, config, data_info), Recorder()
     synthesizer.model.set_recorder(recorder)
+    meta["seed"] = None
+    if model not in NO_TRAINING_SEED:
+        meta["seed"] = _new_seed() if config.get("seed") is None else config["seed"]
+        synthesizer.model.set_seed(meta["seed"])
     with SystemMonitor(recorder, path=os.getcwd()):
         synthesizer.fit(DataLoader(rows, batch_size=32, shuffle=True))
 
@@ -191,14 +207,16 @@ def _sample(env, count, source, target, extra):
     from stg.output_check import check
     from stg.tableSynthesizer import TableSynthesizer
 
-    meta = _trusted_meta(source, env.get("STG_MODEL_SHA256"))
+    meta, seed = _trusted_meta(source, env.get("STG_MODEL_SHA256")), _new_seed()
     record = {"run_id": env.get("STG_RUN_ID"), "source_run_id": env.get("STG_SOURCE_RUN_ID") or meta["run_id"],
               "model": meta["model"], "model_sha256": meta["model_sha256"], "samples": count,
-              "inputs": meta["inputs"], "config": meta["config"],
-              "training": {k: meta[k] for k in ("started_at", "finished_at", "rows", "extra")},
+              "inputs": meta["inputs"], "config": meta["config"], "seed": seed,
+              "training": {**{k: meta[k] for k in ("started_at", "finished_at", "rows", "extra")},
+                           "seed": meta.get("seed")},   # an earlier version did not record it
               "extra": extra, "started_at": _now()}
     synthesizer = TableSynthesizer(meta["model"], meta["config"], meta["data_info"])
     synthesizer.load_checkpoint(source / "model.pt")
+    synthesizer.model.set_seed(seed)   # after the load, because a model file can hold the seed of its training
     table = pd.DataFrame(synthesizer.sample(count).detach().cpu().numpy(), columns=meta["columns"])
 
     result = check(table, meta["reference"], count)

@@ -13,9 +13,12 @@ import pytest
 import torch
 
 from stg import service
+from stg.tableSynthesizer import DEFAULT_MODELS
 
-MODELS = ["CTGAN", "TVAE"]
-CONFIG = {"CTGAN": {"epochs": 2, "batch_size": 50}, "TVAE": {"epochs": 2, "batch_size": 50}}
+CONFIG = {"CTGAN": {"epochs": 2, "batch_size": 50}, "TVAE": {"epochs": 2, "batch_size": 50},
+          "TabDDPM": {"steps": 20, "num_timesteps": 10}, "AIM": {}}
+MODELS = [pytest.param(m, marks=pytest.mark.skipif(m not in DEFAULT_MODELS, reason=f"{m} is not in this image"))
+          for m in CONFIG]
 
 
 def _inputs(folder, model, rows=300):
@@ -73,7 +76,8 @@ def test_train_keeps_the_model_and_sample_uses_it_without_training(tmp_path, mod
     assert meta["model_sha256"] == _sha(run.model / "model.pt")
     assert meta["inputs"]["transform_output.csv"]["sha256"] == _sha(run.input / "transform_output.csv")
     assert set(meta["inputs"]) == {"transform_output.csv", "checkpoint.json", "data_info.json", "config.json"}
-    assert (run.model / "metrics" / "train.jsonl").read_text().strip()
+    if model != "AIM":  # AIM has no steps, so it reports no loss
+        assert (run.model / "metrics" / "train.jsonl").read_text().strip()
     assert (run.model / "metrics" / "system.jsonl").read_text().strip()
 
     def no_training(*args, **kwargs):
@@ -103,6 +107,67 @@ def test_the_saved_model_does_not_hold_the_training_rows(tmp_path, model):
     assert abs(sizes[1] - sizes[0]) < 5000, sizes
 
 
+@pytest.mark.parametrize("model", MODELS)
+def test_each_sample_run_gives_new_rows_and_records_its_seed(tmp_path, model):
+    run = Run(tmp_path, model)
+    assert run.train() == 0, run.reason.read_text()
+    tables, seeds = [], []
+    for name in ("a", "b"):
+        run.out = tmp_path / name
+        assert run.sample() == 0, run.reason.read_text()
+        tables.append((run.out / "synthetic_data.csv").read_bytes())
+        seeds.append(run.record()["seed"])
+    assert tables[0] != tables[1]
+    assert seeds[0] != seeds[1] and all(isinstance(s, int) and 0 <= s < 2**32 for s in seeds)
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_the_recorded_seed_gives_the_same_samples(tmp_path, model, monkeypatch):
+    run = Run(tmp_path, model)
+    assert run.train() == 0, run.reason.read_text()
+    monkeypatch.setattr(service, "_new_seed", lambda: 1234)
+    tables = []
+    for name in ("a", "b"):
+        run.out = tmp_path / name
+        assert run.sample() == 0, run.reason.read_text()
+        tables.append((run.out / "synthetic_data.csv").read_bytes())
+    assert tables[0] == tables[1] and run.record()["seed"] == 1234
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_the_record_has_the_seed_of_the_training(tmp_path, model, monkeypatch):
+    monkeypatch.setattr(service, "_new_seed", lambda: 77)
+    run = Run(tmp_path, model)
+    assert run.train() == 0 and run.sample() == 0, run.reason.read_text()
+    # A person who knows the seed of a private training can remove its noise. So AIM uses none.
+    assert run.record()["training"]["seed"] == (None if model == "AIM" else 77)
+
+
+def test_a_seed_in_the_config_is_the_seed_of_the_training(run):
+    (run.input / "config.json").write_text(json.dumps({**CONFIG["CTGAN"], "seed": 5}))
+    assert run.train() == 0, run.reason.read_text()
+    assert json.loads((run.model / "run_meta.json").read_text())["seed"] == 5
+
+
+@pytest.mark.skipif("AIM" not in DEFAULT_MODELS, reason="AIM is not in this image")
+def test_the_seed_does_not_reach_the_training_of_aim(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "_new_seed", lambda: 77)
+    seen = []
+    monkeypatch.setattr("stg.base.BaseSynthesizer.set_seed", lambda self, seed=None: seen.append(seed))
+    run = Run(tmp_path, "AIM")
+    (run.input / "config.json").write_text(json.dumps({"seed": 5}))
+    assert run.train() == 0, run.reason.read_text()
+    assert [s for s in seen if s is not None] == []
+    assert json.loads((run.model / "run_meta.json").read_text())["seed"] is None
+
+
+def test_a_model_that_is_not_in_the_image_is_refused(run, monkeypatch):
+    monkeypatch.delitem(DEFAULT_MODELS, "TVAE")
+    assert run.train(STG_MODEL="TVAE") == 2
+    assert "TVAE is not installed in this image" in run.reason.read_text()
+    assert not run.model.exists()
+
+
 def test_the_defaults_of_the_model_apply_without_their_descriptions(run):
     assert run.train() == 0
     config = json.loads((run.model / "run_meta.json").read_text())["config"]
@@ -120,8 +185,8 @@ def test_a_missing_input_file_is_named(run, name):
 
 
 def test_an_unsupported_model_is_refused(run):
-    assert run.train(STG_MODEL="TabDDPM") == 2
-    assert "CTGAN, TVAE" in run.reason.read_text()
+    assert run.train(STG_MODEL="Identity") == 2
+    assert "CTGAN, TVAE, TabDDPM, AIM" in run.reason.read_text()
 
 
 def test_a_secret_in_the_config_is_refused_and_not_printed(run):
@@ -236,7 +301,8 @@ def test_a_model_from_a_gpu_can_sample_on_a_cpu(tmp_path, model, monkeypatch):
     with monkeypatch.context() as gpu:  # the file says that each tensor was on a GPU
         gpu.setattr(torch.serialization, "location_tag", lambda storage: "cuda:0")
         assert run.train() == 0, run.reason.read_text()
-    assert b"cuda:0" in (run.model / "model.pt").read_bytes()
+    if model != "AIM":  # AIM uses only the CPU, and its file has no tensors
+        assert b"cuda:0" in (run.model / "model.pt").read_bytes()
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     assert run.sample() == 0, run.reason.read_text()
 

@@ -8,12 +8,17 @@ import stg
 from stg import service
 
 PACKAGE = Path(stg.__file__).resolve().parent
+LENGTH = {"CTGAN": "epochs", "TVAE": "epochs", "TabDDPM": "steps"}   # the setting for the length of the training
 
 
 @pytest.mark.parametrize("model", service.MODELS)
 def test_the_service_reads_its_defaults_from_the_package(model, tmp_path):
     assert PACKAGE in service.CONFIG_DIR.resolve().parents
-    assert service._config(model, tmp_path)["epochs"] > 0
+    config = service._config(model, tmp_path)
+    if model == "AIM":   # its file has descriptions only
+        assert config == {}
+    else:
+        assert config[LENGTH[model]] > 0
 
 
 def test_the_wheel_holds_each_default_file():
