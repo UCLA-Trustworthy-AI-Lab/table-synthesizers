@@ -6,6 +6,7 @@ test skip, and before -rs the CI log did not say why.
 """
 
 import importlib.util
+import io
 import re
 import shutil
 import zipfile
@@ -119,3 +120,23 @@ def test_a_failed_bean_download_leaves_no_file(tmp_path, monkeypatch):
     module.main(str(tmp_path))
     assert not (tmp_path / "Bean.csv").exists()
     assert [p.name for p in tmp_path.iterdir() if "Bean" in p.name] == []
+
+
+def test_the_quality_table_has_its_own_folder(tmp_path, monkeypatch):
+    """Some sandbox tests read each CSV of the sandbox folder, so credit-g is not there (#45)."""
+    module = _load_setup()
+    arff = b"@relation c\n@attribute 'purpose' {'new car', tv}\n@attribute 'age' real\n@data\n'new car',30\n"
+    monkeypatch.setattr(module.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(arff))
+    module.quality_data(str(tmp_path))
+    assert [p.name for p in tmp_path.iterdir()] == ["credit-g.csv"]
+    assert (tmp_path / "credit-g.csv").read_text().splitlines() == ["'purpose','age'", "'new car',30"]
+
+
+def test_a_failed_quality_download_leaves_no_file(tmp_path, monkeypatch):
+    module = _load_setup()
+
+    def fail(url, timeout):
+        raise OSError("no network")
+    monkeypatch.setattr(module.urllib.request, "urlopen", fail)
+    module.quality_data(str(tmp_path))
+    assert list(tmp_path.iterdir()) == []

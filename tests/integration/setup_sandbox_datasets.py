@@ -19,6 +19,11 @@ ARFF_IN_ZIP = {
 }
 
 
+# German credit data, OpenML dataset 31: 1,000 rows, a class target and rare labels. Only
+# test_quality_metrics.py uses it. It has its own folder, because some sandbox tests read each CSV there.
+CREDIT_URL = 'https://www.openml.org/data/download/31/dataset_31_credit-g.arff'
+
+
 def arff_to_csv(text):
     """Convert ARFF text with plain comma-separated data lines to CSV text."""
     columns, rows, in_data = [], [], False
@@ -74,5 +79,26 @@ def main(sandbox_dir=None):
             print(f"Failed to download {filename}: {e}")
             traceback.print_exc()
 
+def quality_data(folder=None):
+    folder = folder or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'test_data', 'quality_datasets')
+    path = os.path.join(folder, 'credit-g.csv')
+    if os.path.exists(path):
+        print("Skipping credit-g.csv, already exists")
+        return
+    os.makedirs(folder, exist_ok=True)
+    print(f"Downloading credit-g.csv from {CREDIT_URL}...")
+    try:
+        with urllib.request.urlopen(CREDIT_URL, timeout=60) as response:
+            text = arff_to_csv(response.read().decode('utf-8'))
+        with open(path + '.part', 'w') as f:
+            f.write(text)
+        # Rename last: a failed download leaves no CSV that a later setup skips.
+        os.replace(path + '.part', path)
+    except Exception as e:
+        print(f"Failed to download credit-g.csv: {e}")
+        traceback.print_exc()
+
+
 if __name__ == "__main__":
     main()
+    quality_data()

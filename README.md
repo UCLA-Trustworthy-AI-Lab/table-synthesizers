@@ -154,6 +154,7 @@ docker run --rm -v "$PWD/work":/work \
 - `EVAL_DATA_URI` is a CSV of real rows that the training did not use, with the columns of `transform_output.csv`. **Make it with the transformer of the training table**, or the numbers are wrong.
 - `STG_EVAL_TARGET` is optional. It is the original name of the column to predict. Without it, `utility` is `null`.
 - `fidelity`: the distance of each column, the mean correlation difference and the SDMetrics quality score. `fidelity_of_the_training_rows` has the same numbers for the real training rows, as a reference.
+- `rare_labels`: `kept_share` shows how much of the rare labels (0.5% to 5% of the training rows) is in the synthetic table. 1 is best, and 0 shows that they are all lost. Too many rows of one label do not hide a lost label. `lost_labels` counts the labels with 20 or more training rows that are not in the synthetic table. The file does not show the labels.
 - `utility`: a random forest trains on synthetic rows (`tstr`) or real rows (`trtr`), and the test is on the holdout. `baseline` ignores the features. RMSE and MAE are in the units of the transformed table.
 - `privacy`: the rate of exact copies, the share of rows that are closer to a training row than to a holdout row (about 0.5 is expected), and the nearest-neighbor distances.
 - The file has numbers only, and no pass or fail. The numbers use the real data, so they are **not differentially private**, also for AIM, PATECTGAN and DPCART. They do not prove that a table is private.
