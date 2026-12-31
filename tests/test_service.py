@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -57,6 +58,10 @@ class Run:
     def record(self):
         return json.loads((self.out / "run.json").read_text())
 
+    def samples(self):
+        """The file with the samples. run.json gives its name."""
+        return self.out / self.record()["synthetic_data"]
+
 
 @pytest.fixture
 def run(tmp_path):
@@ -87,12 +92,12 @@ def test_train_keeps_the_model_and_sample_uses_it_without_training(tmp_path, mod
         raise AssertionError("sampling must not train")
     monkeypatch.setattr("stg.tableSynthesizer.TableSynthesizer.fit", no_training)
     assert run.sample() == 0, run.reason.read_text()
-    samples = pd.read_csv(run.out / "synthetic_data.csv")
+    samples = pd.read_csv(run.samples())
     assert list(samples) == ["x_z", "g_l"] and len(samples) == 20
     record = run.record()
     assert record["samples"] == 20 and record["model"] == model
     assert record["model_sha256"] == meta["model_sha256"]
-    assert record["outputs"]["synthetic_data.csv"]["sha256"] == _sha(run.out / "synthetic_data.csv")
+    assert record["outputs"][run.samples().name]["sha256"] == _sha(run.samples())
     assert record["output_check"]["failures"] == []
     assert "do not measure quality or privacy" in record["output_check"]["note"]
     assert (run.out / "metrics" / "train.jsonl").exists()
@@ -118,7 +123,7 @@ def test_each_sample_run_gives_new_rows_and_records_its_seed(tmp_path, model):
     for name in ("a", "b"):
         run.out = tmp_path / name
         assert run.sample() == 0, run.reason.read_text()
-        tables.append((run.out / "synthetic_data.csv").read_bytes())
+        tables.append(run.samples().read_bytes())
         seeds.append(run.record()["seed"])
     assert tables[0] != tables[1]
     assert seeds[0] != seeds[1] and all(isinstance(s, int) and 0 <= s < 2**32 for s in seeds)
@@ -133,7 +138,7 @@ def test_the_recorded_seed_gives_the_same_samples(tmp_path, model, monkeypatch):
     for name in ("a", "b"):
         run.out = tmp_path / name
         assert run.sample() == 0, run.reason.read_text()
-        tables.append((run.out / "synthetic_data.csv").read_bytes())
+        tables.append(run.samples().read_bytes())
     assert tables[0] == tables[1] and run.record()["seed"] == 1234
 
 
@@ -254,7 +259,7 @@ def test_broken_output_fails_the_run_with_the_column_and_the_check(run, monkeypa
     assert run.sample(STG_SAMPLES="1000") == 3
     reason = run.reason.read_text()
     assert "g_l: invalid_label" in reason and "x_z: spread" in reason
-    assert not (run.out / "synthetic_data.csv").exists()
+    assert not list(run.out.glob("*.csv"))
     assert {f["check"] for f in run.record()["output_check"]["failures"]} == {"invalid_label", "spread", "one_class"}
 
 
@@ -335,7 +340,7 @@ def test_aim_makes_no_number_outside_a_known_range_in_original_units(tmp_path):
     _known_range(run, [90, 110])   # smaller than the data, so the limit has an effect
     assert run.train() == 0, run.reason.read_text()
     assert run.sample(STG_SAMPLES="500") == 0, run.reason.read_text()
-    x = pd.read_csv(run.out / "synthetic_data.csv")["x_zscore"] * 20 + 100
+    x = pd.read_csv(run.samples())["x_zscore"] * 20 + 100
     assert x.min() == pytest.approx(90, abs=1.5) and x.max() == pytest.approx(110, abs=1.5)
     assert x.between(90 - 1e-4, 110 + 1e-4).all()
     meta = json.loads((run.model / "run_meta.json").read_text())
@@ -348,3 +353,50 @@ def test_a_wrong_known_range_is_invalid_input(tmp_path):
     _known_range(run, [110, 90])
     assert run.train() == 2
     assert "low, high" in run.reason.read_text() and not (run.model / "model.pt").exists()
+
+
+def test_the_name_of_the_samples_shows_the_run_the_source_and_the_version_of_the_model(run, monkeypatch):
+    config = {**CONFIG["CTGAN"], "source_filename": "credit_g.csv", "output_format": "tsv"}
+    (run.input / "config.json").write_text(json.dumps(config))
+    monkeypatch.setattr("stg.sample_file.package_version", lambda: "0.0.9")
+    assert run.train() == 0, run.reason.read_text()
+    meta = json.loads((run.model / "run_meta.json").read_text())
+    assert meta["config"].keys().isdisjoint({"source_filename", "output_format"})   # they are not for the model
+    monkeypatch.setattr("stg.sample_file.package_version", lambda: "0.2.0")   # a newer image samples
+    assert run.sample(STG_RUN_ID="s7") == 0, run.reason.read_text()
+    assert re.fullmatch(r"s7_credit_g_CTGAN_20_0\.0\.9_\d{8}\.tsv", run.samples().name)
+    run.out = run.tmp / "again"
+    assert run.sample(STG_RUN_ID="s8", STG_OUTPUT_FORMAT="parquet") == 0, run.reason.read_text()
+    assert run.samples().suffix == ".parquet" and len(pd.read_parquet(run.samples())) == 20
+
+
+def test_a_sample_run_without_an_id_gets_a_unique_one(run):
+    assert run.train() == 0
+    ids = []
+    for folder in ("a", "b"):
+        run.out = run.tmp / folder
+        assert run.sample(STG_RUN_ID="") == 0, run.reason.read_text()
+        ids.append(run.record()["run_id"])
+        assert run.samples().name.startswith(ids[-1] + "_")
+    assert ids[0] and ids[0] != ids[1]
+
+
+def test_a_model_of_an_earlier_version_can_still_sample(run):
+    """Its run_meta.json has no source, format and version."""
+    assert run.train() == 0
+    path = run.model / "run_meta.json"
+    meta = {k: v for k, v in json.loads(path.read_text()).items()
+            if k not in ("source_filename", "output_format", "model_version")}
+    path.write_text(json.dumps(meta))
+    assert run.sample() == 0, run.reason.read_text()
+    assert re.fullmatch(r"r1_transform_output_CTGAN_20_unknown_\d{8}\.csv", run.samples().name)
+
+
+@pytest.mark.parametrize("step", ["train", "sample"])
+def test_a_wrong_format_is_invalid_input(run, step):
+    if step == "train":
+        (run.input / "config.json").write_text(json.dumps({**CONFIG["CTGAN"], "output_format": "xlsx"}))
+        assert run.train() == 2
+    else:
+        assert run.train() == 0 and run.sample(STG_OUTPUT_FORMAT="xlsx") == 2
+    assert "csv, tsv, parquet" in run.reason.read_text()

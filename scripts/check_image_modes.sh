@@ -70,8 +70,9 @@ PY
 docker run --rm "${layout[@]}" -v "$work:/w" -e STG_RUN_ID=check \
   -e SYNTHESIZER_CONFIG_PATH=/w/config.json -e TRANSFORMED_DATA_PATH=/w/in \
   -e SYNTHESIZER_OUTPUT_PATH=/w/out "$image" | tail -2
-rows=$(( $(wc -l < "$work/out/Identity/check/synthetic_data.csv") - 1 ))
-echo "synthetic_data.csv rows: $rows"
+samples=$(python3 -c "import json, sys; print(json.load(open(sys.argv[1]))['synthetic_data'])" "$work/out/Identity/check/manifest.json")
+rows=$(( $(wc -l < "$work/out/Identity/check/$samples") - 1 ))
+echo "$samples rows: $rows"
 [ "$rows" -eq 20 ] || { echo "FAIL: expected 20 rows"; exit 1; }
 [ -f "$work/out/Identity/check/manifest.json" ] || { echo "FAIL: no manifest.json"; exit 1; }
 python3 - "$work/out/Identity/check" <<'PY'
@@ -90,7 +91,8 @@ echo '{"epochs": 1, "batch_size": 50}' > "$work/in/config.json"
 service=(docker run --rm --network none "${layout[@]}" -v "$work:/w" -v "$root/docker/run_mode.py:/tmp/run_mode.py")
 "${service[@]}" -e STG_MODE=train -e STG_MODEL=CTGAN -e STG_INPUT_DIR=/w/in -e STG_MODEL_DIR=/w/out/model "$image" python /tmp/run_mode.py | tail -2
 "${service[@]}" -e STG_MODE=sample -e STG_SAMPLES=20 -e STG_MODEL_DIR=/w/out/model -e STG_OUTPUT_DIR=/w/out/samples "$image" python /tmp/run_mode.py | tail -2
-rows=$(( $(wc -l < "$work/out/samples/synthetic_data.csv") - 1 ))
+samples=$(python3 -c "import json, sys; print(json.load(open(sys.argv[1]))['synthetic_data'])" "$work/out/samples/run.json")
+rows=$(( $(wc -l < "$work/out/samples/$samples") - 1 ))
 [ "$rows" -eq 20 ] || { echo "FAIL: expected 20 rows from the kept model"; exit 1; }
 "${service[@]}" -e STG_MODE=probe "$image" python /tmp/run_mode.py | grep '"outbound_network": "blocked"' || { echo "FAIL: the probe must report a blocked network"; exit 1; }
 rm "$work/in/config.json"
@@ -129,9 +131,9 @@ docker run --rm "${layout[@]}" "${s3[@]}" "$image" python -c "
 import json
 from stg import storage
 run = 's3://stg-check/runs/Identity/check/'
-rows = len(storage.read_csv(run + 'synthetic_data.csv'))
 manifest = json.loads(storage.read_text(run + 'manifest.json'))
-print('s3 synthetic_data.csv rows:', rows, '| manifest storage:', manifest['storage'])
+rows = len(storage.read_csv(run + manifest['synthetic_data']))
+print('s3', manifest['synthetic_data'], 'rows:', rows, '| manifest storage:', manifest['storage'])
 assert rows == 20 and manifest['storage'] == 's3', 'FAIL: S3 run is not complete'
 system = storage.read_text(run + 'metrics/system.jsonl').splitlines()
 print('s3 metrics/system.jsonl rows:', len(system))
