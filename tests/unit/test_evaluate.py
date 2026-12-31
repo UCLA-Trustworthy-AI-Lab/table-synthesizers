@@ -44,6 +44,59 @@ def test_shuffled_columns_have_good_columns_but_no_relations():
     assert bad["utility"]["tstr"]["roc_auc_macro"] < 0.65 < 0.9 < bad["utility"]["trtr"]["roc_auc_macro"]
 
 
+def _one_value(table, column, value):
+    table = table.copy()
+    table.loc[0, column] = value
+    return table
+
+
+@pytest.mark.parametrize("value", [-60.0, 60.0])
+def test_one_extreme_row_does_not_change_the_score_of_a_label_and_a_number(value):
+    """The report of SDMetrics makes the groups of numbers for each table: one row moved them all."""
+    good, kinds = _table(800, 2), {"c_l": "categorical", "y_z": "continuous"}
+    normal, extreme, unrelated = (ev._sdmetrics_score(HOLDOUT[list(kinds)], t[list(kinds)], kinds)
+                                  for t in (good, _one_value(good, "y_z", value), _shuffled(good)))
+    assert extreme == pytest.approx(normal, abs=0.01)
+    assert unrelated < normal - 0.1   # the pair is in the score
+
+
+def test_the_sdmetrics_score_sees_a_lost_relation():
+    good, bad = (ev.evaluate(TRAIN, HOLDOUT, t, INFO)["fidelity"]["sdmetrics_quality_score"]
+                 for t in (_table(800, 2), _shuffled(TRAIN)))
+    assert good > 0.9 and bad < good - 0.1
+
+
+@pytest.mark.parametrize("columns", [["x_z", "y_z"], ["g_l", "c_l"], ["x_z"]])
+def test_without_groups_of_numbers_the_score_is_that_of_the_sdmetrics_report(columns):
+    from sdmetrics.reports.single_table import QualityReport
+
+    kinds = {c: "categorical" if c.endswith("_l") else "continuous" for c in columns}
+    metadata = {"columns": {c: {"sdtype": "categorical" if k == "categorical" else "numerical"} for c, k in kinds.items()}}
+    report = QualityReport()
+    report.generate(HOLDOUT[columns], _table(800, 2)[columns], metadata, verbose=False)
+    assert ev._sdmetrics_score(HOLDOUT[columns], _table(800, 2)[columns], kinds) == pytest.approx(report.get_score(), abs=1e-5)
+
+
+def test_values_outside_the_range_of_the_training_are_counted():
+    low, high = TRAIN.y_z.min(), TRAIN.y_z.max()
+    inside = _table(800, 2).assign(x_z=0.0, y_z=low)
+    syn = _one_value(inside, "y_z", high + 0.5 * (high - low))
+    syn.loc[1, "x_z"] = np.nan
+    good, bad = (ev.evaluate(TRAIN, HOLDOUT, t, INFO)["outside_range"] for t in (inside, syn))
+    assert good["rows_share"] == good["furthest"] == 0
+    assert bad["rows_share"] == pytest.approx(1 / 800, abs=1e-6)
+    assert bad["furthest"] == pytest.approx(0.5, abs=0.001)   # in units of the training range
+    assert bad["columns"] == {"x_z": 0, "y_z": 1}   # labels have no range
+    outside = ((HOLDOUT < TRAIN.min()) | (HOLDOUT > TRAIN.max()))[["x_z", "y_z"]].any(axis=1).mean()
+    assert bad["rows_share_holdout"] == pytest.approx(outside, abs=1e-6)
+
+
+def test_a_table_without_numbers_has_no_range():
+    kinds = {"g_l": "categorical"}
+    out = ev.outside_range(TRAIN, HOLDOUT, TRAIN, kinds)
+    assert out["rows_share"] is None and out["furthest"] is None and out["columns"] == {}
+
+
 def test_a_copy_of_the_training_rows_is_found():
     out = ev.evaluate(TRAIN, HOLDOUT, TRAIN.astype(np.float32), INFO)["privacy"]
     assert out["exact_copy_rate"] == 1 and out["exact_copy_rate_holdout"] == 0

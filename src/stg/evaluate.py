@@ -14,6 +14,7 @@ All numbers are in the units of the transformed table, for example z-scores.
 
 import hashlib
 import io
+import itertools
 import json
 import logging
 import os
@@ -33,6 +34,7 @@ MAX_DISTANCE_ROWS = 5000   # rows of each table for the nearest neighbors
 MAX_LABELS = 20            # a column with more labels is not in the correlation difference
 RARE_SHARE = (0.005, 0.05) # a label with a share from 0.5% to less than 5% of the training rows is rare
 MIN_LABEL_ROWS = 20        # a label with fewer training rows can be absent by chance
+MIN_CORRELATION, MIN_ASSOCIATION = 0.5, 0.3   # the SDMetrics report ignores pairs with a weaker relation
 EVAL_FILE = "metrics/eval.json"
 PRIVATE_MODELS = ("AIM", "PATECTGAN", "DPCART")
 NOTE = ("These numbers use the real data. They are not differentially private, also for a model with a "
@@ -82,15 +84,34 @@ def _correlation(table, labels, kinds):
 
 
 def _sdmetrics_score(real, syn, kinds):
-    from sdmetrics.reports.single_table import QualityReport
+    """The quality score of SDMetrics, but with the same groups of numbers for both tables.
 
-    metadata = {"columns": {c: {"sdtype": "categorical" if k == "categorical" else "numerical"}
-                            for c, k in kinds.items()}}
-    report = QualityReport()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        report.generate(real, syn, metadata, verbose=False)
-    return _value(report.get_score())
+    For a pair of a label and a number, the QualityReport of SDMetrics cuts the numbers of each table into
+    10 groups from its own minimum to its own maximum. One extreme row then moves all the groups: it
+    changed the score of a good table from 0.88 to 0.59. Here the real table gives the groups.
+    A pair of two numbers still uses the Pearson correlation, which one extreme row can also change.
+    """
+    from sdmetrics.column_pairs import ContingencySimilarity, CorrelationSimilarity
+    from sdmetrics.single_column import KSComplement, TVComplement
+
+    def score(metric, columns, **options):
+        try:
+            return metric.compute(real[columns], syn[columns], **options)
+        except Exception:   # for example a constant column: the report also leaves it out
+            return np.nan
+
+    labels = [c for c, k in kinds.items() if k == "categorical"]
+    shapes = [score(TVComplement if c in labels else KSComplement, c) for c in kinds]
+    pairs = []
+    for pair in map(list, itertools.combinations(kinds, 2)):
+        numbers = [c for c in pair if c not in labels]
+        if len(numbers) == 2:
+            pairs.append(score(CorrelationSimilarity, pair, real_correlation_threshold=MIN_CORRELATION))
+        else:
+            pairs.append(score(ContingencySimilarity, pair, continuous_column_names=numbers,
+                               real_association_threshold=MIN_ASSOCIATION))
+    # A pair with a weak relation in the real table is NaN, and does not count.
+    return _value(pd.Series([pd.Series(x, dtype=float).mean() for x in (shapes, pairs)]).mean())
 
 
 def fidelity(real, syn, kinds):
@@ -106,9 +127,32 @@ def fidelity(real, syn, kinds):
         if len(upper[0]):
             out["correlation_difference_mean"] = _value(np.abs(a - b)[upper].mean())
     try:
-        out["sdmetrics_quality_score"] = _sdmetrics_score(real, syn, kinds)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            out["sdmetrics_quality_score"] = _sdmetrics_score(real, syn, kinds)
     except Exception as error:   # a number less, not a failed evaluation
         out["sdmetrics_reason"] = type(error).__name__
+    return out
+
+
+def outside_range(train, holdout, syn, kinds):
+    """Numbers below the minimum or above the maximum of the training rows, for example a negative price.
+
+    ``furthest`` is the largest distance to the range, in units of the range: 0.5 is half of the range.
+    Other real rows can also be outside, so the holdout is the reference.
+    """
+    names = [c for c, k in kinds.items() if k != "categorical"]
+    low, high = train[names].min(), train[names].max()
+    width = (high - low).replace(0, 1.0)
+    out = {"columns": {}, "rows_share": None, "furthest": None, "rows_share_holdout": None, "furthest_holdout": None}
+    if not names:
+        return out
+    for table, end in ((syn, ""), (holdout, "_holdout")):
+        distance = np.maximum(low - table[names], table[names] - high).clip(lower=0).fillna(0) / width
+        out["rows_share" + end] = _value((distance > 0).any(axis=1).mean())
+        out["furthest" + end] = _value(distance.to_numpy().max())
+        if table is syn:
+            out["columns"] = {c: int((distance[c] > 0).sum()) for c in names}
     return out
 
 
@@ -280,6 +324,7 @@ def evaluate(train, holdout, synthetic, data_info, target=None):
             "fidelity": fidelity(holdout, synthetic, kinds),
             # The same distance between real rows and real rows: a synthetic table is not better than this.
             "fidelity_of_the_training_rows": fidelity(holdout, train, kinds),
+            "outside_range": outside_range(train, holdout, synthetic, kinds),
             "rare_labels": rare_labels(train, holdout, synthetic, kinds),
             "utility": utility(train, holdout, synthetic, kinds, column) if column else None,
             "privacy": privacy(train, holdout, synthetic, kinds)}
