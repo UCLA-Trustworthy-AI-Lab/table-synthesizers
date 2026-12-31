@@ -25,6 +25,8 @@ def _result(model="CTGAN", table="insurance", task="regression", **scores):
             "fidelity_of_the_training_rows": {**fidelity, "column_distance_mean": 0.031},
             "utility": {"task": task, "target": "charges", "trtr": real, "tstr": {**real, **scores}},
             "privacy": {"exact_copy_rate": 0.25, "exact_copy_rate_holdout": 0.0, "closer_to_train_share": 0.55},
+            "outside_range": {"columns": {"charges": 2}, "rows_share": 0.002, "furthest": 0.31,
+                              "rows_share_holdout": 0.005, "furthest_holdout": 0.02},
             "rare_labels": {"rare_labels": 3, "kept_share": 0.46, "kept_share_holdout": 0.97,
                             "labels_with_enough_rows": 9, "lost_labels": 2}}
 
@@ -52,8 +54,10 @@ def test_each_model_has_a_row_with_r2_and_the_other_numbers(tmp_path):
     assert row["SDMetrics score"] == "0.800"
     assert row["Exact copies"] == "25.0%" and row["Nearer to training"] == "0.550"
     assert row["Rare labels kept"] == "0.460" and row["Lost labels"] == "2 of 9"
+    assert row["Rows outside the range"] == "0.2%" and row["Furthest outside"] == "0.310"
     real = dict(zip(header, _row(text, "*Real training rows*")))
     assert real["R²"] == "0.810" and real["Column distance"] == "0.031" and real["Rare labels kept"] == "0.970"
+    assert real["Rows outside the range"] == "0.5%" and real["Furthest outside"] == "0.020"
 
 
 def test_a_class_target_has_auc_and_f1(tmp_path):
