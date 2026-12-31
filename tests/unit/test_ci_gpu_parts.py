@@ -17,8 +17,12 @@ yaml = pytest.importorskip("yaml")
 pytestmark = pytest.mark.repo
 
 ROOT = Path(__file__).resolve().parents[2]
-JOBS = yaml.safe_load((ROOT / ".github" / "workflows" / "ci-cd.yaml").read_text())["jobs"]
 SCRIPT = ROOT / "scripts" / "merge_junit.py"
+
+
+def _jobs():
+    """Not at import: pytest imports this module in the images too, before it leaves the tests out."""
+    return yaml.safe_load((ROOT / ".github" / "workflows" / "ci-cd.yaml").read_text())["jobs"]
 
 
 def _merge(*args):
@@ -57,21 +61,21 @@ def test_a_test_in_two_parts_is_an_error(tmp_path):
 
 
 def _parts():
-    return JOBS["gpu-test-parts"]["strategy"]["matrix"]["part"]
+    return _jobs()["gpu-test-parts"]["strategy"]["matrix"]["part"]
 
 
 def test_the_job_that_collects_the_results_always_runs_and_needs_each_part():
-    job = JOBS["gpu-tests"]
+    job = _jobs()["gpu-tests"]
     assert job["name"] == "GPU Tests (CPU Fallback)"
     assert "gpu-test-parts" in job["needs"] and "always()" in job["if"]
-    assert JOBS["gpu-test-parts"]["strategy"]["fail-fast"] is False
+    assert _jobs()["gpu-test-parts"]["strategy"]["fail-fast"] is False
     (merge,) = [s["run"] for s in job["steps"] if "merge_junit.py" in s.get("run", "")]
     assert all(f"gpu-part-{part}.xml" in merge for part in _parts())
 
 
 @pytest.mark.parametrize("result, code", [("success", 0), ("failure", 1), ("cancelled", 1), ("skipped", 1), ("", 1)])
 def test_only_success_of_all_parts_is_accepted(result, code):
-    (gate,) = [s for s in JOBS["gpu-tests"]["steps"] if "PARTS" in s.get("env", {})]
+    (gate,) = [s for s in _jobs()["gpu-tests"]["steps"] if "PARTS" in s.get("env", {})]
     assert gate["env"]["PARTS"] == "${{ needs.gpu-test-parts.result }}" and gate["if"] == "always()"
     run = subprocess.run(["bash", "-e", "-c", gate["run"]], env={"PARTS": result, "PATH": "/usr/bin:/bin"})
     assert run.returncode == code
@@ -79,7 +83,7 @@ def test_only_success_of_all_parts_is_accepted(result, code):
 
 def test_each_part_selects_different_test_files(tmp_path):
     """Run the script of the step with a docker that only shows its arguments."""
-    (step,) = [s for s in JOBS["gpu-test-parts"]["steps"] if "--junitxml" in s.get("run", "")]
+    (step,) = [s for s in _jobs()["gpu-test-parts"]["steps"] if "--junitxml" in s.get("run", "")]
     fake = tmp_path / "docker"
     fake.write_text('#!/bin/bash\nprintf "%s\\n" "${@: -1}"\n')
     fake.chmod(0o755)
@@ -101,5 +105,5 @@ def test_each_part_selects_different_test_files(tmp_path):
 
 
 def test_the_reports_of_the_parts_do_not_go_to_the_status_page():
-    names = [s["with"]["name"] for s in JOBS["gpu-test-parts"]["steps"] if "upload-artifact" in s.get("uses", "")]
+    names = [s["with"]["name"] for s in _jobs()["gpu-test-parts"]["steps"] if "upload-artifact" in s.get("uses", "")]
     assert names == ["gpu-part-${{ matrix.part }}"], json.dumps(names)
