@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -42,19 +43,26 @@ def _run(config, data, out, **extra):
     return subprocess.run([sys.executable, str(MAIN)], env=env, capture_output=True, text=True)
 
 
+def _samples(run):
+    """The file with the samples. The manifest gives its name."""
+    return run / json.loads((run / "manifest.json").read_text())["synthetic_data"]
+
+
 def test_writes_one_run_folder_with_a_manifest(run_inputs):
     tmp, config, data = run_inputs
     result = _run(config, data, tmp / "out", STG_RUN_ID="r1")
     assert result.returncode == 0, result.stderr
     run = tmp / "out" / "Identity" / "r1"
-    rows = (run / "synthetic_data.csv").read_text().strip().splitlines()
+    assert re.fullmatch(r"r1_transform_output_Identity_7_\d+\.\d+\.\d+_\d{8}\.csv", _samples(run).name)
+    assert not (run / "synthetic_data.csv").exists()
+    rows = _samples(run).read_text().strip().splitlines()
     assert len(rows) == 1 + 7
     assert json.loads((run / "config.json").read_text()) == {"model": "Identity", "N": 7}
     manifest = json.loads((run / "manifest.json").read_text())
     assert manifest["run_id"] == "r1"
     assert manifest["model"] == "Identity"
     assert manifest["storage"] == "local"
-    assert manifest["outputs"]["synthetic_data.csv"]["rows"] == 7
+    assert manifest["outputs"][manifest["synthetic_data"]]["rows"] == 7
     assert set(manifest["inputs"]) == {"config.json", "transform_output.csv", "checkpoint.json", "data_info.json"}
     assert all(len(i["sha256"]) == 64 for i in manifest["inputs"].values())
 
@@ -263,7 +271,7 @@ def test_a_run_with_fewer_rows_than_n_fails_and_writes_no_manifest(run_inputs, m
         module.main()
     run = tmp / "out" / "Identity" / "short"
     assert not (run / "manifest.json").exists()
-    assert not (run / "synthetic_data.csv").exists()
+    assert not list(run.glob("*.csv"))
     assert (run / "metrics" / "system.jsonl").exists()
 
 
@@ -310,3 +318,43 @@ def test_the_model_gets_a_known_range_in_z_scores_and_the_run_keeps_the_original
     # The range of the z-scores and the known range together give the exact mean and standard deviation.
     assert json.loads((tmp / "out" / "Identity" / "d1" / "config.json").read_text()) == own
     assert exported == [own]
+
+
+def test_the_config_gives_the_source_and_the_format_of_the_samples(run_inputs, monkeypatch):
+    import pandas as pd
+    tmp, config, data = run_inputs
+    own = {"model": "Identity", "N": 7, "source_filename": "raw/adult_2024.csv", "output_format": "parquet"}
+    config.write_text(json.dumps(own))
+    module = _main_in_process(monkeypatch, config, data, tmp / "out", "p1")
+    real, seen = module.TableSynthesizer, []
+
+    def spy(model, settings, data_info):
+        seen.append(settings)
+        return real(model, settings, data_info)
+    monkeypatch.setattr(module, "TableSynthesizer", spy)
+    module.main()
+    run = tmp / "out" / "Identity" / "p1"
+    assert re.fullmatch(r"p1_adult_2024_Identity_7_[\d.]+_\d{8}\.parquet", _samples(run).name)
+    assert len(pd.read_parquet(_samples(run))) == 7
+    assert seen == [{"model": "Identity", "N": 7}]   # some models refuse an unknown setting
+    assert json.loads((run / "config.json").read_text()) == own
+
+
+@pytest.mark.parametrize("change", [{"output_format": "xlsx"}, {"source_filename": "a" * 300}])
+def test_a_wrong_name_or_format_stops_before_the_training(run_inputs, change):
+    tmp, config, data = run_inputs
+    config.write_text(json.dumps({"model": "Identity", "N": 7, **change}))
+    result = _run(config, data, tmp / "out", STG_RUN_ID="w1")
+    assert result.returncode != 0 and next(iter(change)) in result.stderr
+    assert not (tmp / "out").exists()
+
+
+def test_the_name_has_the_number_of_rows_in_the_file(run_inputs, monkeypatch):
+    """A model can give more rows than N."""
+    tmp, config, data = run_inputs
+    module = _main_in_process(monkeypatch, config, data, tmp / "out", "n1")
+    sample = module.TableSynthesizer.sample
+    monkeypatch.setattr(module.TableSynthesizer, "sample", lambda self, n: sample(self, n=n + 2))
+    module.main()
+    file = _samples(tmp / "out" / "Identity" / "n1")
+    assert "_Identity_9_" in file.name and len(file.read_text().splitlines()) == 1 + 9

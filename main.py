@@ -13,7 +13,7 @@ import io
 # Use src/ next to this file when stg is not installed (the images install it).
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src'))
 
-from stg import log_setup, storage, wandb_export
+from stg import log_setup, sample_file, storage, wandb_export
 from stg.log_setup import SECRET_KEY
 from stg.private_table import domain_in_table_units
 from stg.run_metrics import Recorder, SystemMonitor
@@ -68,6 +68,7 @@ def _read_input(uri, label, inputs, name):
 
 MAX_MONITOR_INTERVAL = 86400
 # Every file that a run can write. If one exists, the run ID is used (also by a failed run).
+# The name of the samples has the date, so it is not here. The run writes the metrics files before it.
 RUN_FILES = ('manifest.json', 'synthetic_data.csv', 'config.json',
              'metrics/train.jsonl', 'metrics/system.jsonl')
 
@@ -96,7 +97,7 @@ def main():
     parser = argparse.ArgumentParser(
         description='Table Synthesizers - train one model and write one run folder',
         epilog='Each path can be a local path or an s3:// URI. The run writes '
-               '<output>/<model>/<run_id>/: synthetic_data.csv, config.json, metrics/train.jsonl, '
+               '<output>/<model>/<run_id>/: the samples, config.json, metrics/train.jsonl, '
                'metrics/system.jsonl and manifest.json. Set STG_SYSTEM_METRICS_INTERVAL to the '
                'seconds between system samples (default 10). '
                'Set STG_LOG_LEVEL (default INFO) and STG_LOG_FORMAT (text or json) for the log on stderr. '
@@ -175,6 +176,12 @@ def main():
     run_id = os.environ.get('STG_RUN_ID') or (
         f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{model}-{uuid.uuid4().hex[:8]}")
     run_dir = storage.join(output_path, model, run_id)
+    model_config, source, output_format = sample_file.settings(config)
+
+    def samples_name(rows):
+        return sample_file.name(run_id, source, model, rows, sample_file.package_version(),
+                                datetime.now(timezone.utc), output_format)
+    samples_name(N)   # a wrong name must stop the run before the training
     if storage.exists(storage.join(run_dir, 'manifest.json')):
         raise storage.StorageError(f"The run {run_dir} already exists. A run never overwrites a run.")
     if any(storage.exists(storage.join(run_dir, name)) for name in RUN_FILES):
@@ -218,7 +225,7 @@ def main():
 
     # `config` keeps the original units: the run folder and W&B get it.
     synthesizer = TableSynthesizer(
-        model, domain_in_table_units(config, checkpoint['transformers_parameters']), data_info)
+        model, domain_in_table_units(model_config, checkpoint['transformers_parameters']), data_info)
     recorder = Recorder()
     if hasattr(synthesizer.model, 'set_recorder'):
         synthesizer.model.set_recorder(recorder)
@@ -262,9 +269,10 @@ def main():
 
     print(f"Output shape: {df_out.shape}")
     _write_metrics(run_dir, recorder, outputs)
-    synthetic_data = df_out.to_csv(index=False).encode("utf-8")
+    samples_file = samples_name(len(df_out))
+    synthetic_data = sample_file.to_bytes(df_out, output_format)
     config_copy = json.dumps(config, indent=2).encode("utf-8")
-    for name, data, extra in (("synthetic_data.csv", synthetic_data, {"rows": len(df_out)}),
+    for name, data, extra in ((samples_file, synthetic_data, {"rows": len(df_out)}),
                               ("config.json", config_copy, {})):
         uri = storage.join(run_dir, name)
         storage.write_bytes(uri, data)
@@ -275,6 +283,9 @@ def main():
         "run_id": run_id,
         "model": model,
         "n_rows": N,
+        "synthetic_data": samples_file,
+        "source_filename": source,
+        "model_version": sample_file.package_version(),
         "started_at": started_at,
         "finished_at": _now(),
         "storage": "local" if storage.is_local(output_path) else storage.scheme(output_path),
@@ -286,7 +297,7 @@ def main():
     storage.write_text(storage.join(run_dir, "manifest.json"), json.dumps(manifest, indent=2))
     if use_wandb:   # after the manifest: the run is complete, also if W&B has a problem
         wandb_export.export(recorder, run_id, model, config, ok=True)
-    print(f"Synthetic data saved to {outputs['synthetic_data.csv']['uri']}")
+    print(f"Synthetic data saved to {outputs[samples_file]['uri']}")
     print(f"Run folder: {run_dir}")
 
 if __name__ == "__main__":

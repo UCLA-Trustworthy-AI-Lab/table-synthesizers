@@ -9,7 +9,7 @@ Set ``STG_MODE``:
     sample   read STG_MODEL_DIR, write STG_SAMPLES rows to STG_OUTPUT_DIR
     probe    print the GPU, the driver and the network state as one JSON line
 
-Optional: STG_RUN_ID, STG_SOURCE_RUN_ID, STG_REASON_FILE (gets the reason for a failure),
+Optional: STG_RUN_ID, STG_OUTPUT_FORMAT (csv, tsv or parquet), STG_SOURCE_RUN_ID, STG_REASON_FILE (gets the reason for a failure),
 STG_MODEL_SHA256 (the expected digest of the model file), STG_RECORD_EXTRA (a JSON object
 that goes to the record), STG_LOG_LEVEL and STG_LOG_FORMAT (stg.log_setup).
 
@@ -33,10 +33,11 @@ import sys
 import tarfile
 import tempfile
 import traceback
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from stg import log_setup
+from stg import log_setup, sample_file
 from stg.log_setup import SECRET_KEY
 
 MODES = ("train", "sample", "probe")
@@ -113,6 +114,23 @@ def _config(model, folder):
     return {k: v for k, v in config.items() if k not in NOT_SETTINGS}
 
 
+def _file_settings(config):
+    try:
+        return sample_file.settings(config)
+    except ValueError as error:
+        raise InvalidInput(str(error)) from error
+
+
+def _samples_name(meta, count, day, run_id=None, form=None):
+    """The file with the samples. An earlier version did not record the source, the format and the version."""
+    try:
+        return sample_file.name(run_id or meta["run_id"] or uuid.uuid4().hex, meta.get("source_filename"),
+                                meta["model"], count, meta.get("model_version", "unknown"), day,
+                                form or meta.get("output_format", "csv"))
+    except ValueError as error:
+        raise InvalidInput(str(error)) from error
+
+
 # ---- train -----------------------------------------------------------------
 
 def train(env):
@@ -134,7 +152,8 @@ def train(env):
     if missing:
         raise InvalidInput(f"The input folder has no {', '.join(missing)}.")
     _new_file(target / "model.pt")
-    config, extra = _config(model, source), _extra(env)
+    config, source_filename, output_format = _file_settings(_config(model, source))
+    extra = _extra(env)
     data_info = json.loads((source / "data_info.json").read_text())
     transformers = json.loads((source / "checkpoint.json").read_text())["transformers_parameters"]
     columns = [c + s for c, p in transformers.items() for s in p["transformed_surfixes"]]
@@ -152,7 +171,10 @@ def train(env):
     names = [*INPUT_FILES, *(["config.json"] if (source / "config.json").exists() else [])]
     meta = {"run_id": env.get("STG_RUN_ID"), "model": model, "config": config, "data_info": data_info,
             "columns": columns, "rows": len(table), "inputs": {n: _describe(source / n) for n in names},
-            "reference": reference(table, data_info), "extra": extra, "started_at": _now()}
+            "reference": reference(table, data_info), "extra": extra, "started_at": _now(),
+            "source_filename": source_filename, "output_format": output_format,
+            "model_version": sample_file.package_version()}
+    _samples_name(meta, 10**12, datetime.now(timezone.utc))   # a name that is too long must stop before the training
 
     synthesizer, recorder = TableSynthesizer(model, settings, data_info), Recorder()
     synthesizer.model.set_recorder(recorder)
@@ -213,7 +235,12 @@ def _sample(env, count, source, target, extra):
     from stg.tableSynthesizer import TableSynthesizer
 
     meta, seed = _trusted_meta(source, env.get("STG_MODEL_SHA256")), _new_seed()
-    record = {"run_id": env.get("STG_RUN_ID"), "source_run_id": env.get("STG_SOURCE_RUN_ID") or meta["run_id"],
+    run_id = env.get("STG_RUN_ID") or uuid.uuid4().hex   # a unique ID, because the file name has it
+    form = env.get("STG_OUTPUT_FORMAT") or meta.get("output_format", "csv")
+    form = _file_settings({"output_format": form})[2]
+    name = _samples_name(meta, count, datetime.now(timezone.utc), run_id, form)
+    record = {"run_id": run_id, "synthetic_data": None, "source_filename": meta.get("source_filename"),
+              "model_version": meta.get("model_version"), "source_run_id": env.get("STG_SOURCE_RUN_ID") or meta["run_id"],
               "model": meta["model"], "model_sha256": meta["model_sha256"], "samples": count,
               "inputs": meta["inputs"], "config": meta["config"], "seed": seed,
               "training": {**{k: meta[k] for k in ("started_at", "finished_at", "rows", "extra")},
@@ -228,8 +255,9 @@ def _sample(env, count, source, target, extra):
     target.mkdir(parents=True, exist_ok=True)
     record.update(output_check=result, outputs={})
     if not result["failures"]:
-        table.to_csv(target / "synthetic_data.csv", index=False)
-        record["outputs"]["synthetic_data.csv"] = {**_describe(target / "synthetic_data.csv"), "rows": len(table)}
+        (target / name).write_bytes(sample_file.to_bytes(table, form))
+        record["synthetic_data"] = name
+        record["outputs"][name] = {**_describe(target / name), "rows": len(table)}
     shutil.copytree(source / "metrics", target / "metrics", dirs_exist_ok=True)
     record["finished_at"] = _now()
     _write_json(target / "run.json", record)

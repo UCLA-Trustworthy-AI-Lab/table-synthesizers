@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
-from . import storage
+from . import sample_file, storage
 from .output_check import _kinds
 
 logger = logging.getLogger(__name__)
@@ -358,14 +358,14 @@ def run(env=None):
     # A run with no manifest is not complete.
     manifest = json.loads(_read(storage.join(run_dir, "manifest.json"), files, "manifest.json"))
     inputs, outputs = manifest["inputs"], manifest["outputs"]
-    syn = _read(storage.join(run_dir, "synthetic_data.csv"), files, "synthetic_data.csv",
-                outputs["synthetic_data.csv"]["sha256"])
+    samples = manifest.get("synthetic_data", "synthetic_data.csv")   # the name of an earlier version
+    syn = _read(storage.join(run_dir, samples), files, samples, outputs[samples]["sha256"])
     train, info = (_read(storage.join(data_dir, n), files, n, inputs[n]["sha256"])
                    for n in ("transform_output.csv", "data_info.json"))
     holdout = _read(holdout_uri, files, "holdout")
     if files["holdout"]["sha256"] == files["transform_output.csv"]["sha256"]:
         raise ValueError("EVAL_DATA_URI is the training table. Give real rows that the training did not use.")
-    tables = [pd.read_csv(io.BytesIO(data)) for data in (train, holdout, syn)]
+    tables = [*(pd.read_csv(io.BytesIO(data)) for data in (train, holdout)), sample_file.from_bytes(syn, samples)]
     result = {"run_id": manifest["run_id"], "model": manifest["model"], "note": NOTE,
               "model_has_privacy_guarantee": manifest["model"] in PRIVATE_MODELS, "seed": SEED,
               "evaluated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

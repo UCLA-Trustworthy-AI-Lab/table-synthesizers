@@ -66,7 +66,8 @@ def test_eval_writes_one_file_and_changes_nothing_else(run):
     assert out["privacy"]["exact_copy_rate"] == 1 and out["privacy"]["exact_copy_rate_holdout"] == 0
     assert out["utility"]["tstr"]["f1_macro"] > 0.9
     assert out["model_has_privacy_guarantee"] is False and "not differentially private" in out["note"]
-    assert set(out["files"]) == {"manifest.json", "synthetic_data.csv", "transform_output.csv",
+    samples = json.loads((folder / "manifest.json").read_text())["synthetic_data"]
+    assert set(out["files"]) == {"manifest.json", samples, "transform_output.csv",
                                  "data_info.json", "holdout"}
     assert {p: p.read_bytes() for p in before} == before
     again = _main(**env)
@@ -101,3 +102,37 @@ def test_files_of_another_run_are_refused(run, tmp_path):
 def test_a_run_with_no_manifest_is_refused(run, tmp_path):
     result = _main(**{**run[1], "STG_EVAL_RUN": tmp_path})
     assert result.returncode != 0 and "manifest.json not found" in result.stderr
+
+
+@pytest.mark.parametrize("form", ["old", "tsv", "parquet"])
+def test_eval_reads_each_format_and_a_run_of_an_earlier_version(run, tmp_path, form):
+    """An earlier version always wrote synthetic_data.csv, and its manifest does not give the name."""
+    import hashlib
+
+    from stg import sample_file
+    folder, env = run
+    manifest = json.loads((folder / "manifest.json").read_text())
+    old = manifest.pop("synthetic_data")
+    name = "synthetic_data.csv" if form == "old" else f"r1_x.{form}"
+    data = sample_file.to_bytes(pd.read_csv(folder / old), "csv" if form == "old" else form)
+    (tmp_path / name).write_bytes(data)
+    manifest["outputs"][name] = {"sha256": hashlib.sha256(data).hexdigest()}
+    if form != "old":
+        manifest["synthetic_data"] = name
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    result = _main(**{**env, "STG_EVAL_RUN": tmp_path})
+    assert result.returncode == 0, result.stderr
+    assert json.loads((tmp_path / "metrics" / "eval.json").read_text())["privacy"]["exact_copy_rate"] == 1
+
+
+def test_eval_finds_the_copies_in_a_parquet_file_of_main(run, tmp_path):
+    """The samples are float32 there, and the training table is float64."""
+    folder, env = run
+    (tmp_path / "config.json").write_text(json.dumps({"model": "Identity", "N": 200, "output_format": "parquet"}))
+    result = _main(SYNTHESIZER_CONFIG_PATH=tmp_path / "config.json", TRANSFORMED_DATA_PATH=env["TRANSFORMED_DATA_PATH"],
+                   SYNTHESIZER_OUTPUT_PATH=tmp_path / "out", STG_RUN_ID="pq")
+    assert result.returncode == 0, result.stderr
+    done = tmp_path / "out" / "Identity" / "pq"
+    result = _main(**{**env, "STG_EVAL_RUN": done})
+    assert result.returncode == 0, result.stderr
+    assert json.loads((done / "metrics" / "eval.json").read_text())["privacy"]["exact_copy_rate"] == 1
