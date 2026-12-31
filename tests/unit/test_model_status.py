@@ -279,3 +279,61 @@ def test_synthcity_models_skipped_in_a_base_stage_point_to_the_synthcity_column(
     section = model_status.render_state(state).split("## Mostly skipped", 1)[1].split("\n## ", 1)[0]
     assert "**ARF**" not in section
     assert "**CART** (integration): skipped" in section
+
+
+def _quality_case(model, table, sdmetrics=0.9, real=0.95, outcome="", **scores):
+    from xml.sax.saxutils import quoteattr
+    keep = {"r2": 0.8} if table == "insurance" else {"roc_auc_macro": 0.78, "f1_macro": 0.69}
+    result = {"model": model, "table": table, "fidelity": {"sdmetrics_quality_score": sdmetrics},
+              "fidelity_of_the_training_rows": {"sdmetrics_quality_score": real},
+              "utility": {"trtr": keep, "tstr": scores or {"reason": "the target has one class only"}}}
+    return (f'<testcase classname="tests.integration.test_quality_metrics" name="test_record_the_quality[{model}-{table}]">'
+            f'<properties><property name="quality" value={quoteattr(json.dumps(result))}/></properties>{outcome}</testcase>')
+
+
+def _quality(text, model):
+    """The row of a model in the quality table, as {column: cell}."""
+    rows = [[c.strip() for c in line.strip("|").split("|")]
+            for line in text.split("## Quality", 1)[1].split("\n## ", 1)[0].splitlines() if line.startswith("|")]
+    return next(dict(zip(rows[0], row)) for row in rows if row[0] == model)
+
+
+def test_the_quality_numbers_of_each_model_are_in_the_page(tmp_path):
+    _write_junit(tmp_path / "gpu.xml", [
+        _quality_case("CART", "credit", 0.942, 0.951, roc_auc_macro=0.7094, f1_macro=0.648),
+        _quality_case("CART", "insurance", 0.931, 0.933, r2=0.779)])
+    _write_junit(tmp_path / "synthcity.xml", [
+        _quality_case("ARF", "credit", 0.924, 0.951, roc_auc_macro=0.731, f1_macro=0.647)])
+    text, _ = model_status.render(str(tmp_path), sha="0123456789abcdef", run_url="https://example/ci/2", date="2026-12-30")
+    row = _quality(text, "CART")
+    assert (row["credit-g: AUC-ROC"], row["credit-g: F1 (macro)"], row["credit-g: Similarity"]) == ("0.709", "0.648", "0.942")
+    assert (row["insurance: R²"], row["insurance: Similarity"]) == ("0.779", "0.931")
+    assert "0123456" in row["Measured"] and "2026-12-30" in row["Measured"]
+    assert _quality(text, "ARF")["credit-g: AUC-ROC"] == "0.731" and _quality(text, "ARF")["insurance: R²"] == "–"
+    real = _quality(text, "*Real training rows*")
+    assert (real["credit-g: AUC-ROC"], real["credit-g: Similarity"], real["insurance: R²"]) == ("0.780", "0.951", "0.800")
+    assert _quality(text, "GREAT")["Measured"] == "not measured"
+    assert "not equal to the score of the SDMetrics report" in text
+
+
+def test_a_run_of_one_model_keeps_the_quality_numbers_of_the_others(tmp_path):
+    first, second = tmp_path / "1", tmp_path / "2"
+    first.mkdir()
+    second.mkdir()
+    _write_junit(first / "gpu.xml", [_quality_case(m, "credit", roc_auc_macro=0.6, f1_macro=0.5) for m in ("CART", "TVAE")])
+    _, state = model_status.render(str(first), sha="a" * 40, run_url="https://example/ci/1")
+    state = json.loads(json.dumps(state))
+    _write_junit(second / "gpu.xml", [_quality_case("TVAE", "credit", roc_auc_macro=0.7, f1_macro=0.5),
+                                      _quality_case("CART", "credit", roc_auc_macro=0.1, f1_macro=0.1)])
+    text, _ = model_status.render(str(second), sha="b" * 40, run_url="https://example/ci/2", scope="models",
+                                  selected=["TVAE"], previous=state)
+    assert _quality(text, "TVAE")["credit-g: AUC-ROC"] == "0.700" and "bbbbbbb" in _quality(text, "TVAE")["Measured"]
+    assert _quality(text, "CART")["credit-g: AUC-ROC"] == "0.600" and "aaaaaaa" in _quality(text, "CART")["Measured"]
+
+
+def test_missing_quality_numbers_do_not_stop_the_page(tmp_path):
+    _write_junit(tmp_path / "gpu.xml", [_quality_case("CART", "credit", None)])   # no score, and one class only
+    text, state = model_status.render(str(tmp_path), sha="a" * 40, run_url="https://example/ci/1")
+    assert _quality(text, "CART")["credit-g: AUC-ROC"] == _quality(text, "CART")["credit-g: Similarity"] == "–"
+    del state["quality"]   # the state file from before this table
+    assert "No quality numbers" in model_status.render_state(state)
