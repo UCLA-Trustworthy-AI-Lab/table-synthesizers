@@ -314,3 +314,37 @@ def test_a_wrong_log_level_is_invalid_input(run):
     assert run.train(STG_LOG_LEVEL="loud") == 2
     assert "STG_LOG_LEVEL" in run.reason.read_text()
     assert not run.model.exists()
+
+
+def _known_range(run, limits):
+    """x_z is (x - 100) / 20, and the config gives the range of x."""
+    path = run.input / "checkpoint.json"
+    checkpoint = json.loads(path.read_text())
+    checkpoint["transformers_parameters"]["x"]["transformer_parameters"] = {"mean_": 100.0, "std_": 20.0}
+    # The column has the suffix _zscore, as in the files of the transformer.
+    checkpoint["transformers_parameters"]["x"]["transformed_surfixes"] = ["_zscore"]
+    path.write_text(json.dumps(checkpoint))
+    for name in ("transform_output.csv", "data_info.json"):
+        (run.input / name).write_text((run.input / name).read_text().replace("x_z", "x_zscore"))
+    (run.input / "config.json").write_text(json.dumps({"epsilon": 5, "domain": {"x": limits}}))
+
+
+@pytest.mark.skipif(not AIM_AVAILABLE, reason="AIM is not installed")
+def test_aim_makes_no_number_outside_a_known_range_in_original_units(tmp_path):
+    run = Run(tmp_path, "AIM")
+    _known_range(run, [90, 110])   # smaller than the data, so the limit has an effect
+    assert run.train() == 0, run.reason.read_text()
+    assert run.sample(STG_SAMPLES="500") == 0, run.reason.read_text()
+    x = pd.read_csv(run.out / "synthetic_data.csv")["x_zscore"] * 20 + 100
+    assert x.min() == pytest.approx(90, abs=1.5) and x.max() == pytest.approx(110, abs=1.5)
+    assert x.between(90 - 1e-4, 110 + 1e-4).all()
+    meta = json.loads((run.model / "run_meta.json").read_text())
+    assert meta["config"]["domain"] == run.record()["config"]["domain"] == {"x": [90, 110]}
+
+
+@pytest.mark.skipif(not AIM_AVAILABLE, reason="AIM is not installed")
+def test_a_wrong_known_range_is_invalid_input(tmp_path):
+    run = Run(tmp_path, "AIM")
+    _known_range(run, [110, 90])
+    assert run.train() == 2
+    assert "low, high" in run.reason.read_text() and not (run.model / "model.pt").exists()
