@@ -261,6 +261,32 @@ def test_whole_numbers_are_rounded(new_model, request):
         assert samples["age"].mean() == pytest.approx(df["age"].mean(), abs=1.6)
 
 
+def test_a_number_is_never_outside_the_range_of_the_training(new_model, monkeypatch):
+    """TabPFN can give a number far outside, for example a negative price (1 row of 1000)."""
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"price": rng.uniform(1100, 60000, 200), "age": rng.integers(18, 65, 200),
+                       "bonus": rng.uniform(5, 9, 200)})
+    df.loc[:19, "bonus"] = np.nan
+    model = new_model()
+    torch.manual_seed(0)
+    model.fit(df)
+    generate = model.model.generate_synthetic_data
+
+    def with_extreme_rows(*args, **kwargs):
+        out = torch.as_tensor(generate(*args, **kwargs)).clone()
+        for i, (_, kind, _) in enumerate(model._plan):
+            out[:2, i] = torch.tensor([-16873.0, 113762.0] if kind == "number" else [0.0, 0.0])
+        return out
+
+    monkeypatch.setattr(model.model, "generate_synthetic_data", with_extreme_rows)
+    samples = model.sample(200, return_dataframe=True)
+    for name in ("price", "age", "bonus"):
+        assert samples[name].iloc[0] == df[name].min() and samples[name].iloc[1] == df[name].max(), name
+        assert samples[name].dropna().between(df[name].min(), df[name].max()).all(), name
+    assert samples["bonus"].isna().any()   # a missing value stays missing
+    assert samples["price"].nunique() > 100   # the other rows do not change
+
+
 def test_missing_values_stay_missing(new_model):
     n = 200
     rng = np.random.default_rng(0)

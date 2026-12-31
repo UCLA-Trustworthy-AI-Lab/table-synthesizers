@@ -29,6 +29,8 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
     Wraps ``tabpfn_extensions.unsupervised.TabPFNUnsupervisedModel`` which uses
     TabPFN for density estimation and sample generation without requiring a
     target column.
+
+    A number in the samples is never below the minimum or above the maximum of the training data.
     """
 
     def __init__(
@@ -142,6 +144,9 @@ class TabPFNUnsupervisedSynthesizer(BaseSynthesizer):
                 codes[codes == len(labels)] = -1   # missing
                 done[name] = pd.Series(pd.Categorical.from_codes(codes, categories=labels)).astype(dtype)
             else:
+                # TabPFN can give a number far outside, for example a negative price. Keep the training range.
+                known = pd.to_numeric(self.stored_data[name])
+                values = np.clip(values, float(known.min()), float(known.max()))
                 whole = pd.api.types.is_integer_dtype(dtype)
                 done[name] = pd.Series(np.rint(values) if whole else values).astype(dtype)
         for name, missing in gaps.items():
