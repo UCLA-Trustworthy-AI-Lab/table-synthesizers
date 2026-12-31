@@ -15,7 +15,7 @@ Complete documentation for the table-synthesizers project. For a quick overview,
 | Document | Description |
 |----------|-------------|
 | [Available Synthesizers](../README.md#available-synthesizers) | All models, with their parameters |
-| [Model Status](MODEL_STATUS.md) | Test status of each model. CI writes this file. |
+| [Model Status](MODEL_STATUS.md) | Test status and quality numbers of each model. CI writes this file. |
 | [Model Status (JSON)](model_status.json) | The same status as data |
 | [Testing](../README.md#testing) | Test stages, and the tests that CI runs |
 | [Privacy-Preserving Synthesis](../README.md#privacy-preserving-synthesis) | Models with differential privacy |

@@ -646,7 +646,7 @@ CI (`.github/workflows/ci-cd.yaml`) runs on each PR and on each push to main:
 - A PR tests only the models that it changes. A change to shared code (for example `base.py`, the Dockerfiles, or the requirements) tests all models.
 - The stages are Unit, Integration, Edge Case, GPU (CPU fallback), and Synthcity. The synthcity models run only in the synthcity image.
 - A weekly run (Mondays 06:00 UTC) tests every model.
-- After each run on main, a bot writes [docs/MODEL_STATUS.md](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/blob/main/docs/MODEL_STATUS.md): the test status of each model in each stage, the image versions, and the GHCR publish result.
+- After each run on main, a bot writes [docs/MODEL_STATUS.md](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/blob/main/docs/MODEL_STATUS.md): the test status of each model in each stage, quality numbers (AUC, F1, R², SDMetrics), the image versions, and the GHCR publish result.
 
 To run the tests locally:
 

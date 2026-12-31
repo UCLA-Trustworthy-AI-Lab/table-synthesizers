@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write docs/MODEL_STATUS.md: CI test status for each model.
+"""Write docs/MODEL_STATUS.md: CI test status and quality numbers for each model.
 
 CI calls this on main after the test stages finish. Input is
 a directory of pytest JUnit XML reports and small JSON files:
@@ -34,8 +34,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests"))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [_HERE, os.path.join(_HERE, "..", "tests")]
 import model_map  # noqa: E402  (tests/model_map.py: one map for CI selection and this doc)
+import quality_report  # noqa: E402  (reads the numbers of tests/integration/test_quality_metrics.py)
 
 # Models in README.md order, then registered models the README does not list.
 README_MODELS = [
@@ -70,6 +72,14 @@ STAGES = [
     ("synthcity", "Synthcity image"),
 ]
 TIERS = ["base", "gpu", "synthcity"]
+
+# Columns of the quality table: (title, table of the test, key). "sdmetrics" is not a utility score.
+QUALITY = [
+    ("credit-g: AUC", "credit", "roc_auc_macro"), ("credit-g: F1", "credit", "f1_macro"),
+    ("credit-g: SDMetrics", "credit", "sdmetrics"),
+    ("insurance: R²", "insurance", "r2"), ("insurance: SDMetrics", "insurance", "sdmetrics"),
+]
+REAL_ROWS = "*Real training rows*"
 
 assert set(MODELS) == set(model_map.MODELS), "keep MODELS in step with tests/model_map.py"
 
@@ -188,13 +198,34 @@ def _record(results, model, sha, run_url, date):
     return {"cells": cells, "failures": failures, "sha": sha, "run_url": run_url, "date": date}
 
 
+def _quality_numbers(result, real=False):
+    scores = (result.get("utility") or {}).get("trtr" if real else "tstr") or {}
+    fidelity = result["fidelity_of_the_training_rows" if real else "fidelity"]
+    numbers = {**scores, "sdmetrics": fidelity.get("sdmetrics_quality_score")}
+    return {key: numbers.get(key) for _, table, key in QUALITY if table == result["table"]}
+
+
+def collect_quality(reports_dir):
+    """{model: {table: numbers}} of the quality test, with one more row for the real training rows."""
+    results, _ = quality_report.read(os.path.join(reports_dir, f"{stage}.xml") for stage, _ in STAGES)
+    out: Dict[str, dict] = defaultdict(dict)
+    for result in results:
+        out[result["model"]][result["table"]] = _quality_numbers(result)
+        out[REAL_ROWS][result["table"]] = _quality_numbers(result, real=True)
+    return out
+
+
 def update_state(reports_dir, sha, run_url, scope="full", selected=None, previous=None, date=""):
     """New state: rows of the tested models from this run, other rows from `previous`."""
     results = collect(reports_dir)
     tested = set(MODELS) if scope == "full" else set(selected or []) & set(MODELS)
     old = previous or {}
     state = {"models": dict(old.get("models", {})), "images": dict(old.get("images", {})),
-             "publish": old.get("publish")}
+             "publish": old.get("publish"), "quality": dict(old.get("quality", {}))}
+    for name, tables in collect_quality(reports_dir).items():
+        if name in tested or name == REAL_ROWS:
+            before = state["quality"].get(name, {}).get("tables", {}) if name == REAL_ROWS else {}
+            state["quality"][name] = {"tables": {**before, **tables}, "sha": sha, "run_url": run_url, "date": date}
     for model in MODELS:
         if model in tested:
             state["models"][model] = _record(results, model, sha, run_url, date)
@@ -220,7 +251,34 @@ def _quality_note(run_url):
         quality, bugs = "#45", "the open issues with the label bug"
     return ("A `pass` cell shows that the tests of the model ran with no failure. Most tests "
             f"check only that `fit` and `sample` run. They do not check the quality of the "
-            f"synthetic data ({quality}). Before you use a model, read the {bugs}.")
+            f"synthetic data ({quality}). The section \"Quality\" has some numbers for it. Before you use a model, read the {bugs}.")
+
+
+def _quality_section(state):
+    lines = ["", "## Quality", ""]
+    rows = state.get("quality") or {}
+    if not rows:
+        return lines + ["No quality numbers yet."]
+    lines += [
+        "**Do not rank the models with this table.** CI trains each model one time, with short settings and "
+        "one seed. Chance can change a number by 0.05 or more. Use the table to find a defect.",
+        "",
+        "- **AUC, F1 and R²**: a random forest learns from the synthetic rows and predicts real rows that the model "
+        "did not see. 1 is best. An AUC of 0.5 is a random guess. An R² of 0 is no better than the mean.",
+        "- **SDMetrics**: how similar the columns and their relations are. 1 is best. A high score does not show "
+        "that the table is useful, and a model that copies real rows also gets a high score.",
+        "- The summary of each CI run has more numbers, for example exact copies and lost rare labels.",
+        "",
+        "| Model | " + " | ".join(title for title, _, _ in QUALITY) + " | Measured |",
+        "|" + "---|" * (len(QUALITY) + 2),
+    ]
+    for name in [REAL_ROWS] + MODELS:
+        rec = rows.get(name) or {}
+        numbers = [rec.get("tables", {}).get(table, {}).get(key) for _, table, key in QUALITY]
+        cells = ["–" if n is None else f"{n:.3f}" for n in numbers]
+        measured = f"[`{rec['sha'][:7]}`]({rec['run_url']}) {rec['date']}" if rec else "not measured"
+        lines.append(f"| {name} | " + " | ".join(cells) + f" | {measured} |")
+    return lines
 
 
 def render_state(state):
@@ -274,6 +332,8 @@ def render_state(state):
             last_tested = "never"
         lines.append(f"| {model} | {readme} | {', '.join(tiers)} | " + " | ".join(cells)
                      + f" | {ghcr} | {last_tested} |")
+
+    lines += _quality_section(state)
 
     lines += ["", "## Images", "", "| CI stage | Image | Python | torch | As of |",
               "|---|---|---|---|---|"]
