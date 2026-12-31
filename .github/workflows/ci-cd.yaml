@@ -244,7 +244,8 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   edge-case-tests:
     name: Edge Case Tests
-    needs: [detect-changes, integration-tests]
+    # Not after the integration tests: a chain of three stages would set the time of a full run (#184).
+    needs: [detect-changes, unit-tests]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -300,11 +301,16 @@ jobs:
 
   # ─────────────────────────────────────────────────────────────
   # 5. GPU tests (PR only, CPU fallback). The edge cases run in stage 4.
+  #    Three parts run at the same time (#184). The next job collects them.
   # ─────────────────────────────────────────────────────────────
-  gpu-tests:
-    name: GPU Tests (CPU Fallback)
+  gpu-test-parts:
+    name: GPU Test Part (${{ matrix.part }})
     needs: [detect-changes, unit-tests]
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false   # the status page needs the results of all parts
+      matrix:
+        part: [ quality, models, other ]
     permissions:
       contents: read
       packages: read
@@ -333,26 +339,35 @@ jobs:
             docker buildx build -f docker/Dockerfile.gpu -t "$IMAGE" --load .
           fi
       - name: Run GPU tests in Docker (CPU Fallback)
+        # The parts take about the same time. "other" runs each test file that no other part names,
+        # so a new test file always runs. A wrong file name stops pytest with an error.
+        env:
+          PART: ${{ matrix.part }}
         run: |
+          QUALITY="tests/integration/test_quality_metrics.py"
+          MODELS="tests/integration/test_output_structure.py tests/integration/test_categorical_labels.py"
+          MODELS="$MODELS tests/integration/test_tabsyn_seed.py tests/integration/test_tabsyn_integration.py"
+          case "$PART" in
+            quality) SELECT="$QUALITY" ;;
+            models)  SELECT="$MODELS" ;;
+            other)   SELECT="tests/"; for file in $QUALITY $MODELS; do SELECT="$SELECT --ignore=$file"; done ;;
+            *)       echo "Unknown part: $PART"; exit 1 ;;
+          esac
           docker run --rm -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
-            bash -c "pytest tests/ -m 'not synthcity' \
+            bash -c "pytest $SELECT -m 'not synthcity' \
               --ignore-glob='**/test_edge_cases.py' \
               --ignore-glob='**/test_arf.py' \
               --ignore-glob='**/test_bayesian_network.py' \
               --ignore-glob='**/test_great.py' \
               --ignore-glob='**/test_nflow.py' \
-              $PYTEST_SELECT --junitxml=reports/gpu.xml -v -rs --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
+              $PYTEST_SELECT --junitxml=reports/gpu-part-$PART.xml -v -rs --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
       - name: Check the run modes of the gpu image
         # Each TEST_<STAGE>_ON flag collects its tests, two flags stop the run, and
         # with no flag the image trains one model (scripts/check_image_modes.sh).
+        if: matrix.part == 'models'
         run: scripts/check_image_modes.sh "$IMAGE" GPU EDGE
-      - name: Show the quality metrics (gpu)
-        # Numbers only: no limit, so a bad number does not fail the run (#45).
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: python3 scripts/quality_report.py reports/gpu.xml | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Record image versions (GPU)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'models' }}
         run: |
           docker run --rm -e IMAGE="$IMAGE" -v ${{ github.workspace }}:/app -w /app "$IMAGE" python -c "
           import json, os, platform, torch
@@ -360,12 +375,59 @@ jobs:
           json.dump({'image': os.environ['IMAGE'], 'python': platform.python_version(), 'torch': torch.__version__},
                     open('reports/gpu-env.json', 'w'))
           " || true
-      - name: Upload test report (GPU)
+      - name: Upload the report of this part
+        # Not report-*: the status page reads the merged report only.
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: report-gpu
+          name: gpu-part-${{ matrix.part }}
           path: reports/gpu*
+          if-no-files-found: ignore
+
+  # The required check. GitHub accepts a required check that was skipped, so this job must always
+  # run (always()), and it must fail if a part did not succeed.
+  gpu-tests:
+    name: GPU Tests (CPU Fallback)
+    needs: [detect-changes, unit-tests, gpu-test-parts]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    if: always() && needs.detect-changes.outputs.heavy == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+    steps:
+      - name: All parts passed
+        if: always()
+        env:
+          PARTS: ${{ needs.gpu-test-parts.result }}
+        run: |
+          echo "Result of the parts: $PARTS"
+          [ "$PARTS" = "success" ]
+      # The next steps also run after a failure, so the status page shows the failed tests.
+      - uses: actions/checkout@v4
+        if: always()
+      - name: Download the reports of the parts
+        if: always()
+        uses: actions/download-artifact@v4
+        with:
+          pattern: gpu-part-*
+          path: reports
+          merge-multiple: true
+      - name: Merge the reports
+        id: merge
+        if: always()
+        run: python3 scripts/merge_junit.py reports/gpu.xml reports/gpu-part-quality.xml reports/gpu-part-models.xml reports/gpu-part-other.xml
+      - name: Show the quality metrics (gpu)
+        # Numbers only: no limit, so a bad number does not fail the run (#45).
+        if: always() && steps.merge.outcome == 'success'
+        continue-on-error: true
+        run: python3 scripts/quality_report.py reports/gpu.xml | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload test report (GPU)
+        if: always() && steps.merge.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-gpu
+          path: |
+            reports/gpu.xml
+            reports/gpu-env.json
           if-no-files-found: ignore
 
   # ─────────────────────────────────────────────────────────────

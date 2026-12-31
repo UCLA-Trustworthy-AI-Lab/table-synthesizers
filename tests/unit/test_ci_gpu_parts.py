@@ -1,0 +1,109 @@
+"""The GPU stage of CI runs in parallel parts, and one job collects the results (#184).
+
+GitHub accepts a required check that was skipped. So the job that collects the results must
+always run, and it must fail if a part failed.
+"""
+import importlib.util
+import json
+import subprocess
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+
+yaml = pytest.importorskip("yaml")
+
+# The images do not hold .github/ and scripts/, so leave this module out of a run in an image.
+pytestmark = pytest.mark.repo
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts" / "merge_junit.py"
+
+
+def _jobs():
+    """Not at import: pytest imports this module in the images too, before it leaves the tests out."""
+    return yaml.safe_load((ROOT / ".github" / "workflows" / "ci-cd.yaml").read_text())["jobs"]
+
+
+def _merge(*args):
+    spec = importlib.util.spec_from_file_location("merge_junit", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.merge(*args)
+
+
+def _report(path, *names, failed=()):
+    cases = "".join(f'<testcase classname="tests.unit.test_x" name="{n}" time="1">'
+                    + ('<failure message="no"/>' if n in failed else "") + "</testcase>" for n in names)
+    path.write_text(f'<testsuites><testsuite name="pytest" tests="{len(names)}">{cases}</testsuite></testsuites>')
+    return path
+
+
+def test_the_reports_of_the_parts_become_one_report(tmp_path):
+    parts = [_report(tmp_path / "a.xml", "a1", "a2", failed=["a2"]), _report(tmp_path / "b.xml", "b1"),
+             _report(tmp_path / "c.xml")]   # a part with no test for this change
+    _merge(tmp_path / "gpu.xml", parts)
+    root = ET.parse(tmp_path / "gpu.xml").getroot()
+    assert [c.get("name") for c in root.iter("testcase")] == ["a1", "a2", "b1"]
+    assert len(list(root.iter("failure"))) == 1
+
+
+def test_a_lost_part_is_an_error_and_gives_no_report(tmp_path):
+    """The status page shows "pass" for a report with fewer tests."""
+    with pytest.raises(SystemExit, match="b.xml"):
+        _merge(tmp_path / "gpu.xml", [_report(tmp_path / "a.xml", "a1"), tmp_path / "b.xml"])
+    assert not (tmp_path / "gpu.xml").exists()
+
+
+def test_a_test_in_two_parts_is_an_error(tmp_path):
+    with pytest.raises(SystemExit, match="a1"):
+        _merge(tmp_path / "gpu.xml", [_report(tmp_path / "a.xml", "a1"), _report(tmp_path / "b.xml", "a1")])
+
+
+def _parts():
+    return _jobs()["gpu-test-parts"]["strategy"]["matrix"]["part"]
+
+
+def test_the_job_that_collects_the_results_always_runs_and_needs_each_part():
+    job = _jobs()["gpu-tests"]
+    assert job["name"] == "GPU Tests (CPU Fallback)"
+    assert "gpu-test-parts" in job["needs"] and "always()" in job["if"]
+    assert _jobs()["gpu-test-parts"]["strategy"]["fail-fast"] is False
+    (merge,) = [s["run"] for s in job["steps"] if "merge_junit.py" in s.get("run", "")]
+    assert all(f"gpu-part-{part}.xml" in merge for part in _parts())
+
+
+@pytest.mark.parametrize("result, code", [("success", 0), ("failure", 1), ("cancelled", 1), ("skipped", 1), ("", 1)])
+def test_only_success_of_all_parts_is_accepted(result, code):
+    (gate,) = [s for s in _jobs()["gpu-tests"]["steps"] if "PARTS" in s.get("env", {})]
+    assert gate["env"]["PARTS"] == "${{ needs.gpu-test-parts.result }}" and gate["if"] == "always()"
+    run = subprocess.run(["bash", "-e", "-c", gate["run"]], env={"PARTS": result, "PATH": "/usr/bin:/bin"})
+    assert run.returncode == code
+
+
+def test_each_part_selects_different_test_files(tmp_path):
+    """Run the script of the step with a docker that only shows its arguments."""
+    (step,) = [s for s in _jobs()["gpu-test-parts"]["steps"] if "--junitxml" in s.get("run", "")]
+    fake = tmp_path / "docker"
+    fake.write_text('#!/bin/bash\nprintf "%s\\n" "${@: -1}"\n')
+    fake.chmod(0o755)
+    script = step["run"].replace("${{ github.workspace }}", "/repo")
+    assert "${{" not in script
+    named = {}
+    for part in _parts():
+        out = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, check=True,
+                             env={"PART": part, "IMAGE": "x", "PYTEST_SELECT": "", "PATH": f"{tmp_path}:/usr/bin:/bin"}).stdout
+        assert f"--junitxml=reports/gpu-part-{part}.xml" in out
+        words = out.split("--junitxml")[0].replace("'", "").split()
+        named[part] = {w for w in words if w.startswith("tests/")}, {w.split("=")[1] for w in words
+                                                                     if w.startswith("--ignore=")}
+    files, ignored = named.pop("other")
+    assert files == {"tests/"}   # so a new test file always runs
+    others = [f for paths, _ in named.values() for f in paths]
+    assert ignored == set(others) and len(others) == len(set(others))
+    assert all((ROOT / f).is_file() for f in others)
+
+
+def test_the_reports_of_the_parts_do_not_go_to_the_status_page():
+    names = [s["with"]["name"] for s in _jobs()["gpu-test-parts"]["steps"] if "upload-artifact" in s.get("uses", "")]
+    assert names == ["gpu-part-${{ matrix.part }}"], json.dumps(names)

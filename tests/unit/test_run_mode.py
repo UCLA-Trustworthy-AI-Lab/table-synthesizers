@@ -134,7 +134,7 @@ def test_ci_checks_the_run_modes_of_each_image():
 def test_each_pytest_command_in_ci_prints_the_skip_reasons():
     """-rs prints the reason of each skip, so a skip in the CI log needs no guess."""
     workflow = (_SCRIPT.parents[1] / ".github" / "workflows" / "ci-cd.yaml").read_text()
-    commands = re.findall(r"pytest tests.*?--tb=short", workflow, flags=re.S)
+    commands = re.findall(r"pytest (?:tests|\$SELECT).*?--tb=short", workflow, flags=re.S)
     assert len(commands) >= 6
     assert all("-rs" in c.split() for c in commands), [c for c in commands if "-rs" not in c.split()]
 
@@ -142,7 +142,7 @@ def test_each_pytest_command_in_ci_prints_the_skip_reasons():
 def test_no_pytest_command_ignores_the_smote_tests():
     """SMOTE needs only the base image, so CI and the image CMD run its tests (#54)."""
     workflow = (_SCRIPT.parents[1] / ".github" / "workflows" / "ci-cd.yaml").read_text()
-    commands = re.findall(r"pytest tests.*?--tb=short", workflow, flags=re.S)
+    commands = re.findall(r"pytest (?:tests|\$SELECT).*?--tb=short", workflow, flags=re.S)
     commands += [" ".join(step) for steps in run_mode.STAGES.values() for step in steps]
     assert [c for c in commands if "test_smote.py" in c] == []
 
