@@ -51,7 +51,7 @@ def test_each_model_has_a_row_with_r2_and_the_other_numbers(tmp_path):
     row = dict(zip(header, _row(text, "CTGAN")))
     assert row["R²"] == "-0.200" and row["RMSE"] == "0.440" and row["MAE"] == "0.220"
     assert row["Column distance"] == "0.120" and row["Correlation difference"] == "0.050"
-    assert row["SDMetrics score"] == "0.800"
+    assert row["Similarity score"] == "0.800"
     assert row["Exact copies"] == "25.0%" and row["Nearer to training"] == "0.550"
     assert row["Rare labels kept"] == "0.460" and row["Lost labels"] == "2 of 9"
     assert row["Rows outside the range"] == "0.2%" and row["Furthest outside"] == "0.310"
@@ -64,7 +64,7 @@ def test_a_class_target_has_auc_and_f1(tmp_path):
     result = _result(table="credit-g", task="classification", roc_auc_macro=None)
     text = quality_report.render([_report(tmp_path / "gpu.xml", [("CTGAN", "credit", result, "")])])
     row = dict(zip(_row(text, "Model"), _row(text, "CTGAN")))
-    assert row["AUC"] == "–" and row["F1"] == "0.660" and row["Accuracy"] == "0.750"
+    assert row["AUC-ROC"] == "–" and row["F1 (macro)"] == "0.660" and row["Accuracy"] == "0.750"
     assert "R²" not in row
 
 

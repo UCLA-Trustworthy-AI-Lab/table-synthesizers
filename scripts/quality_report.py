@@ -16,17 +16,18 @@ import xml.etree.ElementTree as ET
 
 MODULE = "test_quality_metrics"
 SCORES = {"regression": [("R²", "r2"), ("RMSE", "rmse"), ("MAE", "mae")],
-          "classification": [("AUC", "roc_auc_macro"), ("F1", "f1_macro"), ("Accuracy", "accuracy")]}
+          "classification": [("AUC-ROC", "roc_auc_macro"), ("F1 (macro)", "f1_macro"), ("Accuracy", "accuracy")]}
 FIDELITY = [("Column distance", "column_distance_mean"), ("Correlation difference", "correlation_difference_mean"),
-            ("SDMetrics score", "sdmetrics_quality_score")]
+            ("Similarity score", "sdmetrics_quality_score")]
 INTRO = """## Quality of the synthetic tables
 
 Each model trained one time with the short settings of the CI tests. **These numbers do not make the run fail.** \
 Use them to find a defect, not to rank the models. GREAT (too slow) and CLLM (needs an LLM server) are not measured.
 
-- **Column distance** and **correlation difference**: 0 is best. **SDMetrics score**: 1 is best. \
-It uses the same groups of numbers for both tables, so it is not equal to the score of the SDMetrics report.
-- **R², AUC, F1, accuracy** (1 is best), **RMSE and MAE** (0 is best): a random forest learns the target from the \
+- **Column distance** and **correlation difference**: 0 is best. **Similarity score**: 1 is best. \
+It has the parts of the SDMetrics quality score, but it uses the same groups of numbers for both tables, \
+so it is not equal to the score of the SDMetrics report.
+- **R², AUC-ROC, macro F1 (each class has the same weight), accuracy** (1 is best), **RMSE and MAE** (0 is best): a random forest learns the target from the \
 synthetic rows and predicts real rows that the model did not see.
 - **Exact copies** of training rows: a high value shows that the model repeats real rows. \
 **Nearer to training**: about 0.5 is expected.

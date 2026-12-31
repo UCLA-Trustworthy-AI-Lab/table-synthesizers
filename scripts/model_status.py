@@ -73,11 +73,11 @@ STAGES = [
 ]
 TIERS = ["base", "gpu", "synthcity"]
 
-# Columns of the quality table: (title, table of the test, key). "sdmetrics" is not a utility score.
+# Columns of the quality table: (title, table of the test, key). "similarity" is not a utility score.
 QUALITY = [
-    ("credit-g: AUC", "credit", "roc_auc_macro"), ("credit-g: F1", "credit", "f1_macro"),
-    ("credit-g: SDMetrics", "credit", "sdmetrics"),
-    ("insurance: R²", "insurance", "r2"), ("insurance: SDMetrics", "insurance", "sdmetrics"),
+    ("credit-g: AUC-ROC", "credit", "roc_auc_macro"), ("credit-g: F1 (macro)", "credit", "f1_macro"),
+    ("credit-g: Similarity", "credit", "similarity"),
+    ("insurance: R²", "insurance", "r2"), ("insurance: Similarity", "insurance", "similarity"),
 ]
 REAL_ROWS = "*Real training rows*"
 
@@ -201,7 +201,7 @@ def _record(results, model, sha, run_url, date):
 def _quality_numbers(result, real=False):
     scores = (result.get("utility") or {}).get("trtr" if real else "tstr") or {}
     fidelity = result["fidelity_of_the_training_rows" if real else "fidelity"]
-    numbers = {**scores, "sdmetrics": fidelity.get("sdmetrics_quality_score")}
+    numbers = {**scores, "similarity": fidelity.get("sdmetrics_quality_score")}
     return {key: numbers.get(key) for _, table, key in QUALITY if table == result["table"]}
 
 
@@ -263,9 +263,11 @@ def _quality_section(state):
         "**Do not rank the models with this table.** CI trains each model one time, with short settings and "
         "one seed. Chance can change a number by 0.05 or more. Use the table to find a defect.",
         "",
-        "- **AUC, F1 and R²**: a random forest learns from the synthetic rows and predicts real rows that the model "
-        "did not see. 1 is best. An AUC of 0.5 is a random guess. An R² of 0 is no better than the mean.",
-        "- **SDMetrics**: how similar the columns and their relations are. 1 is best. A high score does not show "
+        "- **AUC-ROC, F1 and R²**: a random forest learns from the synthetic rows and predicts real rows that the model "
+        "did not see. 1 is best. An AUC-ROC of 0.5 is a random guess. The macro F1 gives each class the same weight. An R² of 0 is no better than the mean.",
+        "- **Similarity**: how similar the columns and their relations are to real rows. 1 is best. It has the parts of "
+        "the SDMetrics quality score, but it uses the same groups of numbers for both tables, so it is not equal to "
+        "the score of the SDMetrics report. A high score does not show "
         "that the table is useful, and a model that copies real rows also gets a high score.",
         "- The summary of each CI run has more numbers, for example exact copies and lost rare labels.",
         "",

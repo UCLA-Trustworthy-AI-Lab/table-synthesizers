@@ -153,7 +153,7 @@ docker run --rm -v "$PWD/work":/work \
 
 - `EVAL_DATA_URI` is a CSV of real rows that the training did not use, with the columns of `transform_output.csv`. **Make it with the transformer of the training table**, or the numbers are wrong.
 - `STG_EVAL_TARGET` is optional. It is the original name of the column to predict. Without it, `utility` is `null`.
-- `fidelity`: the distance of each column, the mean correlation difference and the SDMetrics quality score. The score uses the same groups of numbers for both tables, so it is not equal to the score of the SDMetrics report. `fidelity_of_the_training_rows` has the same numbers for the real training rows, as a reference.
+- `fidelity`: the distance of each column, the mean correlation difference and the similarity score (`sdmetrics_quality_score`). It has the parts of the SDMetrics quality score, but it uses the same groups of numbers for both tables, so it is not equal to the score of the SDMetrics report. `fidelity_of_the_training_rows` has the same numbers for the real training rows, as a reference.
 - `outside_range`: `rows_share` is the share of rows with a number below the minimum or above the maximum of the training rows. `furthest` is the largest distance to that range, where 1 is the full range. A high value can show an impossible number, for example a negative price, but a low value does not exclude one. The `_holdout` numbers are the reference.
 - `rare_labels`: `kept_share` shows how much of the rare labels (0.5% to 5% of the training rows) is in the synthetic table. 1 is best, and 0 shows that they are all lost. Too many rows of one label do not hide a lost label. `lost_labels` counts the labels with 20 or more training rows that are not in the synthetic table. The file does not show the labels.
 - `utility`: a random forest trains on synthetic rows (`tstr`) or real rows (`trtr`), and the test is on the holdout. `baseline` ignores the features. RMSE and MAE are in the units of the transformed table.
@@ -646,7 +646,7 @@ CI (`.github/workflows/ci-cd.yaml`) runs on each PR and on each push to main:
 - A PR tests only the models that it changes. A change to shared code (for example `base.py`, the Dockerfiles, or the requirements) tests all models.
 - The stages are Unit, Integration, Edge Case, GPU (CPU fallback), and Synthcity. The synthcity models run only in the synthcity image.
 - A weekly run (Mondays 06:00 UTC) tests every model.
-- After each run on main, a bot writes [docs/MODEL_STATUS.md](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/blob/main/docs/MODEL_STATUS.md): the test status of each model in each stage, quality numbers (AUC, F1, R², SDMetrics), the image versions, and the GHCR publish result.
+- After each run on main, a bot writes [docs/MODEL_STATUS.md](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/blob/main/docs/MODEL_STATUS.md): the test status of each model in each stage, quality numbers (AUC-ROC, F1, R², similarity), the image versions, and the GHCR publish result.
 
 To run the tests locally:
 

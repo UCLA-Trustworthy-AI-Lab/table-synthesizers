@@ -306,13 +306,14 @@ def test_the_quality_numbers_of_each_model_are_in_the_page(tmp_path):
         _quality_case("ARF", "credit", 0.924, 0.951, roc_auc_macro=0.731, f1_macro=0.647)])
     text, _ = model_status.render(str(tmp_path), sha="0123456789abcdef", run_url="https://example/ci/2", date="2026-12-30")
     row = _quality(text, "CART")
-    assert (row["credit-g: AUC"], row["credit-g: F1"], row["credit-g: SDMetrics"]) == ("0.709", "0.648", "0.942")
-    assert (row["insurance: R²"], row["insurance: SDMetrics"]) == ("0.779", "0.931")
+    assert (row["credit-g: AUC-ROC"], row["credit-g: F1 (macro)"], row["credit-g: Similarity"]) == ("0.709", "0.648", "0.942")
+    assert (row["insurance: R²"], row["insurance: Similarity"]) == ("0.779", "0.931")
     assert "0123456" in row["Measured"] and "2026-12-30" in row["Measured"]
-    assert _quality(text, "ARF")["credit-g: AUC"] == "0.731" and _quality(text, "ARF")["insurance: R²"] == "–"
+    assert _quality(text, "ARF")["credit-g: AUC-ROC"] == "0.731" and _quality(text, "ARF")["insurance: R²"] == "–"
     real = _quality(text, "*Real training rows*")
-    assert (real["credit-g: AUC"], real["credit-g: SDMetrics"], real["insurance: R²"]) == ("0.780", "0.951", "0.800")
+    assert (real["credit-g: AUC-ROC"], real["credit-g: Similarity"], real["insurance: R²"]) == ("0.780", "0.951", "0.800")
     assert _quality(text, "GREAT")["Measured"] == "not measured"
+    assert "not equal to the score of the SDMetrics report" in text
 
 
 def test_a_run_of_one_model_keeps_the_quality_numbers_of_the_others(tmp_path):
@@ -326,13 +327,13 @@ def test_a_run_of_one_model_keeps_the_quality_numbers_of_the_others(tmp_path):
                                       _quality_case("CART", "credit", roc_auc_macro=0.1, f1_macro=0.1)])
     text, _ = model_status.render(str(second), sha="b" * 40, run_url="https://example/ci/2", scope="models",
                                   selected=["TVAE"], previous=state)
-    assert _quality(text, "TVAE")["credit-g: AUC"] == "0.700" and "bbbbbbb" in _quality(text, "TVAE")["Measured"]
-    assert _quality(text, "CART")["credit-g: AUC"] == "0.600" and "aaaaaaa" in _quality(text, "CART")["Measured"]
+    assert _quality(text, "TVAE")["credit-g: AUC-ROC"] == "0.700" and "bbbbbbb" in _quality(text, "TVAE")["Measured"]
+    assert _quality(text, "CART")["credit-g: AUC-ROC"] == "0.600" and "aaaaaaa" in _quality(text, "CART")["Measured"]
 
 
 def test_missing_quality_numbers_do_not_stop_the_page(tmp_path):
     _write_junit(tmp_path / "gpu.xml", [_quality_case("CART", "credit", None)])   # no score, and one class only
     text, state = model_status.render(str(tmp_path), sha="a" * 40, run_url="https://example/ci/1")
-    assert _quality(text, "CART")["credit-g: AUC"] == _quality(text, "CART")["credit-g: SDMetrics"] == "–"
+    assert _quality(text, "CART")["credit-g: AUC-ROC"] == _quality(text, "CART")["credit-g: Similarity"] == "–"
     del state["quality"]   # the state file from before this table
     assert "No quality numbers" in model_status.render_state(state)
