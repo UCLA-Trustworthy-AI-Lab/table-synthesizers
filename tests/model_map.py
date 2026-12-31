@@ -77,6 +77,7 @@ MODULE_MODEL = {
     "test_gaussian_copula_integration": "GaussianCopula",
     "test_tabpfn_unsupervised": "TabPFNUnsupervised",
     "test_cllm": "CLLM",
+    "test_ci_gpu_parts": TOOLING,
     "test_env_check": TOOLING,
     "test_model_map": TOOLING,
     "test_model_status": TOOLING,
