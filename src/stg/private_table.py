@@ -38,6 +38,44 @@ def public_dtype(dtype, domain):
     return dtype
 
 
+def domain_in_table_units(config, transformers):
+    """A copy of the config, where a range in `domain` with the original name of a column has z-scores.
+
+    ``{"age": (0, 120)}`` becomes ``{"age_zscore": (low, high)}``. A name of the table stays as it is.
+    Keep the config of the caller for the records: both ranges together give the exact mean and
+    standard deviation.
+
+    :param transformers: ``transformers_parameters`` of checkpoint.json.
+    """
+    domain = config.get("domain")
+    if not isinstance(domain, dict):
+        return dict(config)
+    table = {name + suffix for name, info in transformers.items() for suffix in info["transformed_surfixes"]}
+    converted = {}
+    for name, limits in domain.items():
+        if name in table or name not in transformers:   # the model refuses an unknown name
+            new = name
+        else:
+            new, limits = _z_scores(name, limits, transformers[name])
+        if new in converted:
+            raise ValueError(f"domain gives the range of {new!r} two times")
+        converted[new] = limits
+    return {**config, "domain": converted}
+
+
+def _z_scores(name, limits, info):
+    names = [name + suffix for suffix in info["transformed_surfixes"]]
+    scale = info.get("transformer_parameters", {})
+    mean, std = scale.get("mean_"), scale.get("std_")
+    if names != [f"{name}_zscore"] or mean is None or not (std and math.isfinite(std)):
+        raise ValueError(f"domain of {name!r} cannot use the original units, because checkpoint.json has no mean "
+                         f"and standard deviation for it. Use the names and the units of the table: {names}")
+    pair = isinstance(limits, (list, tuple)) and len(limits) == 2
+    if not (pair and all(isinstance(v, (int, float)) and math.isfinite(v) for v in limits) and limits[0] <= limits[1]):
+        raise ValueError(f"domain of {name!r} must be (low, high), got {limits}")
+    return names[0], tuple((v - mean) / std for v in limits)
+
+
 class PrivateColumnsMixin:
     """Needs self.domain (a dict) and self.missing_columns (a list or None)."""
 

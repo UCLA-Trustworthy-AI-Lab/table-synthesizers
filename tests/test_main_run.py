@@ -285,3 +285,28 @@ def test_wandb_without_the_package_or_the_key_stops_before_the_run(run_inputs):
     assert result.returncode != 0
     assert "table-synthesizers[wandb]" in result.stderr or "WANDB_API_KEY" in result.stderr
     assert not (tmp / "out").exists()
+
+
+def test_the_model_gets_a_known_range_in_z_scores_and_the_run_keeps_the_original_units(run_inputs, monkeypatch):
+    tmp, config, data = run_inputs
+    own = {"model": "Identity", "N": 7, "domain": {"age": [0, 120]}}
+    config.write_text(json.dumps(own))
+    module = _main_in_process(monkeypatch, config, data, tmp / "out", "d1")
+    real, seen, exported = module.TableSynthesizer, [], []
+
+    def spy(model, settings, data_info):
+        seen.append(settings["domain"])
+        return real(model, settings, data_info)
+    monkeypatch.setattr(module, "TableSynthesizer", spy)
+    monkeypatch.setattr(module.wandb_export, "enabled", lambda **k: True)
+    monkeypatch.setattr(module.wandb_export, "check", lambda: None)
+    monkeypatch.setattr(module.wandb_export, "export", lambda *a, **k: exported.append(a[3]))
+    module.main()
+    scale = json.loads((FIXTURE / "checkpoint.json").read_text())["transformers_parameters"]["age"][
+        "transformer_parameters"]
+    low, high = seen[0].pop("age_zscore")
+    assert seen == [{}]
+    assert [v * scale["std_"] + scale["mean_"] for v in (low, high)] == pytest.approx([0, 120])
+    # The range of the z-scores and the known range together give the exact mean and standard deviation.
+    assert json.loads((tmp / "out" / "Identity" / "d1" / "config.json").read_text()) == own
+    assert exported == [own]

@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src
 
 from stg import log_setup, storage, wandb_export
 from stg.log_setup import SECRET_KEY
+from stg.private_table import domain_in_table_units
 from stg.run_metrics import Recorder, SystemMonitor
 from stg.tableSynthesizer import DEFAULT_MODELS, TableSynthesizer
 
@@ -215,7 +216,9 @@ def main():
     data_info = json.loads(_read_input(data_info_file, "Data info file", inputs, "data_info.json"))
     print("data_info_file loaded successfully.")
 
-    synthesizer = TableSynthesizer(model, config, data_info)
+    # `config` keeps the original units: the run folder and W&B get it.
+    synthesizer = TableSynthesizer(
+        model, domain_in_table_units(config, checkpoint['transformers_parameters']), data_info)
     recorder = Recorder()
     if hasattr(synthesizer.model, 'set_recorder'):
         synthesizer.model.set_recorder(recorder)

@@ -121,6 +121,7 @@ def train(env):
     from torch.utils.data import DataLoader
 
     from stg.output_check import reference
+    from stg.private_table import domain_in_table_units
     from stg.run_metrics import Recorder, SystemMonitor
     from stg.tableSynthesizer import DEFAULT_MODELS, TableSynthesizer
 
@@ -144,12 +145,16 @@ def train(env):
         rows = torch.tensor(table.values.astype("float32"))
     except ValueError as error:
         raise InvalidInput("transform_output.csv has values that are not numbers.") from error
+    try:
+        settings = domain_in_table_units(config, transformers)
+    except ValueError as error:
+        raise InvalidInput(str(error)) from error
     names = [*INPUT_FILES, *(["config.json"] if (source / "config.json").exists() else [])]
     meta = {"run_id": env.get("STG_RUN_ID"), "model": model, "config": config, "data_info": data_info,
             "columns": columns, "rows": len(table), "inputs": {n: _describe(source / n) for n in names},
             "reference": reference(table, data_info), "extra": extra, "started_at": _now()}
 
-    synthesizer, recorder = TableSynthesizer(model, config, data_info), Recorder()
+    synthesizer, recorder = TableSynthesizer(model, settings, data_info), Recorder()
     synthesizer.model.set_recorder(recorder)
     meta["seed"] = None
     if model not in NO_TRAINING_SEED:

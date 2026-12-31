@@ -63,7 +63,7 @@ Each model has a configuration file named `src/stg/default_configs/default_{MODE
 
 ### default_AIM.json
 - **Adaptive and Iterative Mechanism**
-- Uses the defaults of the class: `epsilon` 1, `delta` 1e-9. Read the limits of AIM in the main README.
+- Uses the defaults of the class: `epsilon` 1, `delta` 1e-9. Give `domain` for each number that has known limits, for example `{"age": [0, 120]}`. Read the limits of AIM in the main README.
 
 ## Synthcity-Based Models
 
