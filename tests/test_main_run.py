@@ -347,3 +347,14 @@ def test_a_wrong_name_or_format_stops_before_the_training(run_inputs, change):
     result = _run(config, data, tmp / "out", STG_RUN_ID="w1")
     assert result.returncode != 0 and next(iter(change)) in result.stderr
     assert not (tmp / "out").exists()
+
+
+def test_the_name_has_the_number_of_rows_in_the_file(run_inputs, monkeypatch):
+    """A model can give more rows than N."""
+    tmp, config, data = run_inputs
+    module = _main_in_process(monkeypatch, config, data, tmp / "out", "n1")
+    sample = module.TableSynthesizer.sample
+    monkeypatch.setattr(module.TableSynthesizer, "sample", lambda self, n: sample(self, n=n + 2))
+    module.main()
+    file = _samples(tmp / "out" / "Identity" / "n1")
+    assert "_Identity_9_" in file.name and len(file.read_text().splitlines()) == 1 + 9

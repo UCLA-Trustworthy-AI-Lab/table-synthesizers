@@ -178,10 +178,10 @@ def main():
     run_dir = storage.join(output_path, model, run_id)
     model_config, source, output_format = sample_file.settings(config)
 
-    def samples_name():
-        return sample_file.name(run_id, source, model, N, sample_file.package_version(),
+    def samples_name(rows):
+        return sample_file.name(run_id, source, model, rows, sample_file.package_version(),
                                 datetime.now(timezone.utc), output_format)
-    samples_name()   # a wrong name must stop the run before the training
+    samples_name(N)   # a wrong name must stop the run before the training
     if storage.exists(storage.join(run_dir, 'manifest.json')):
         raise storage.StorageError(f"The run {run_dir} already exists. A run never overwrites a run.")
     if any(storage.exists(storage.join(run_dir, name)) for name in RUN_FILES):
@@ -269,7 +269,7 @@ def main():
 
     print(f"Output shape: {df_out.shape}")
     _write_metrics(run_dir, recorder, outputs)
-    samples_file = samples_name()
+    samples_file = samples_name(len(df_out))
     synthetic_data = sample_file.to_bytes(df_out, output_format)
     config_copy = json.dumps(config, indent=2).encode("utf-8")
     for name, data, extra in ((samples_file, synthetic_data, {"rows": len(df_out)}),

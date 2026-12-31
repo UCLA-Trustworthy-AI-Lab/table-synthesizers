@@ -259,6 +259,7 @@ def test_broken_output_fails_the_run_with_the_column_and_the_check(run, monkeypa
     assert run.sample(STG_SAMPLES="1000") == 3
     reason = run.reason.read_text()
     assert "g_l: invalid_label" in reason and "x_z: spread" in reason
+    assert run.record()["synthetic_data"] is None   # there is no file
     assert not list(run.out.glob("*.csv"))
     assert {f["check"] for f in run.record()["output_check"]["failures"]} == {"invalid_label", "spread", "one_class"}
 

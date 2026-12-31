@@ -239,7 +239,7 @@ def _sample(env, count, source, target, extra):
     form = env.get("STG_OUTPUT_FORMAT") or meta.get("output_format", "csv")
     form = _file_settings({"output_format": form})[2]
     name = _samples_name(meta, count, datetime.now(timezone.utc), run_id, form)
-    record = {"run_id": run_id, "synthetic_data": name, "source_filename": meta.get("source_filename"),
+    record = {"run_id": run_id, "synthetic_data": None, "source_filename": meta.get("source_filename"),
               "model_version": meta.get("model_version"), "source_run_id": env.get("STG_SOURCE_RUN_ID") or meta["run_id"],
               "model": meta["model"], "model_sha256": meta["model_sha256"], "samples": count,
               "inputs": meta["inputs"], "config": meta["config"], "seed": seed,
@@ -256,6 +256,7 @@ def _sample(env, count, source, target, extra):
     record.update(output_check=result, outputs={})
     if not result["failures"]:
         (target / name).write_bytes(sample_file.to_bytes(table, form))
+        record["synthetic_data"] = name
         record["outputs"][name] = {**_describe(target / name), "rows": len(table)}
     shutil.copytree(source / "metrics", target / "metrics", dirs_exist_ok=True)
     record["finished_at"] = _now()

@@ -123,3 +123,16 @@ def test_eval_reads_each_format_and_a_run_of_an_earlier_version(run, tmp_path, f
     result = _main(**{**env, "STG_EVAL_RUN": tmp_path})
     assert result.returncode == 0, result.stderr
     assert json.loads((tmp_path / "metrics" / "eval.json").read_text())["privacy"]["exact_copy_rate"] == 1
+
+
+def test_eval_finds_the_copies_in_a_parquet_file_of_main(run, tmp_path):
+    """The samples are float32 there, and the training table is float64."""
+    folder, env = run
+    (tmp_path / "config.json").write_text(json.dumps({"model": "Identity", "N": 200, "output_format": "parquet"}))
+    result = _main(SYNTHESIZER_CONFIG_PATH=tmp_path / "config.json", TRANSFORMED_DATA_PATH=env["TRANSFORMED_DATA_PATH"],
+                   SYNTHESIZER_OUTPUT_PATH=tmp_path / "out", STG_RUN_ID="pq")
+    assert result.returncode == 0, result.stderr
+    done = tmp_path / "out" / "Identity" / "pq"
+    result = _main(**{**env, "STG_EVAL_RUN": done})
+    assert result.returncode == 0, result.stderr
+    assert json.loads((done / "metrics" / "eval.json").read_text())["privacy"]["exact_copy_rate"] == 1
