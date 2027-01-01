@@ -1,4 +1,5 @@
 import importlib.util
+import pickle
 
 import numpy as np
 import pandas as pd
@@ -148,3 +149,48 @@ def test_a_label_in_data_info_with_such_a_name_gives_the_warning_too(caplog):
         samples = _fit(df, info).sample(50, return_dataframe=True)
     assert set(samples["email_classLabels"]) <= set(range(100))
     assert any("real values" in r.getMessage() and "'email_classLabels'" in r.getMessage() for r in caplog.records)
+
+
+def _numbers():
+    rng = np.random.default_rng(0)
+    return pd.DataFrame({"a_zscore": rng.normal(size=200), "b_zscore": rng.normal(size=200),
+                         "c_classLabels": rng.integers(0, 3, 200)})
+
+
+def _trained(**config):
+    model = GaussianCopulaSynthesizer(**config)
+    model.fit(_numbers())
+    return model
+
+
+@needs_sdv
+def test_each_training_gives_new_rows():
+    """SDV sets a fixed seed at the first sample, so each run of main.py gave the same rows."""
+    assert not torch.equal(_trained().sample(20), _trained().sample(20))
+
+
+@needs_sdv
+def test_a_saved_model_gives_new_rows_each_time_it_is_opened():
+    model = _trained()
+    for _ in range(2):   # also after the model made samples
+        saved = pickle.dumps(model)
+        assert not torch.equal(pickle.loads(saved).sample(20), pickle.loads(saved).sample(20))
+        model.sample(5)
+
+
+@needs_sdv
+def test_a_seed_repeats_the_rows():
+    first, second, other = (_trained(seed=seed) for seed in (7, 7, 8))   # the seed is set again by each training
+    rows = [_trained(seed=seed).sample(20) for seed in (7, 7, 8)]
+    assert torch.equal(rows[0], rows[1]) and not torch.equal(rows[0], rows[2])
+    np.random.seed(3)
+    again = first.sample(20)
+    np.random.seed(3)
+    assert torch.equal(again, second.sample(20))
+    assert not torch.equal(other.sample(20), other.sample(20))   # two calls continue, and do not repeat
+
+
+@needs_sdv
+def test_rows_with_a_condition_are_new_too():
+    rows = [_trained()._generate(20, {"c_classLabels": 1}) for _ in range(2)]
+    assert (rows[0]["c_classLabels"] == 1).all() and not rows[0].equals(rows[1])

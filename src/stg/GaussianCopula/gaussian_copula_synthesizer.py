@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Dict, Optional
 
+import numpy as np
 import pandas as pd
 import torch
 
@@ -71,6 +72,7 @@ class GaussianCopulaSynthesizer(BaseSynthesizer):
             raise ValueError("GaussianCopulaSynthesizer only supports DataFrame input, not DataLoader")
 
         self.start_threading()
+        self.set_seed(self._seed)
 
         # detect_from_dataframes exists in sdv 1.34 (our minimum) and 2.x; the singular
         # detect_from_dataframe and SingleTableMetadata are gone in sdv 2.x.
@@ -157,6 +159,9 @@ class GaussianCopulaSynthesizer(BaseSynthesizer):
         if self.model is None:
             raise RuntimeError("Model must be trained before generating samples")
 
+        # SDV sets a fixed seed at the first sample, so each new or opened model would give the same rows.
+        # SDV has no public function for this. The tests find it if the private one changes.
+        self.model._set_random_state(int(np.random.randint(2**31)))
         if condition:
             synthetic_df = self._sample_with_condition(n_samples, condition)
         else:

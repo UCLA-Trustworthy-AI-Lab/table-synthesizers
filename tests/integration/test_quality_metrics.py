@@ -16,7 +16,6 @@ import json
 import os
 import platform
 from pathlib import Path
-from unittest import mock
 
 import pandas as pd
 import pytest
@@ -79,13 +78,7 @@ def _config(model, name, train, seed):
 
 
 def train_and_sample(model, name, seed, train, data_info, rows):
-    config = _config(model, name, train, seed)
-    if model != "GaussianCopula":
-        return fit_and_sample(model, seed, config, train, data_info, rows)
-    # Its library sets a fixed seed at the first sample, so each new model gives the same rows.
-    base = pytest.importorskip("sdv.single_table.base")
-    with mock.patch.object(base, "FIXED_RNG_SEED", base.FIXED_RNG_SEED + seed):
-        return fit_and_sample(model, seed, config, train, data_info, rows)
+    return fit_and_sample(model, seed, _config(model, name, train, seed), train, data_info, rows)
 
 
 def _cpu():
