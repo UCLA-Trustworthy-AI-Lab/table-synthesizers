@@ -4,7 +4,7 @@
 
 CI tests only the models that a change touches. A change to shared code, and a weekly scheduled run, test every model. Each row shows the latest CI run that tested that model (the "Last tested" column).
 
-Latest run: commit `4ceef43` on 2026-12-31, tested all models ([run 53053748928](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928)).
+Latest run: commit `0980e5f` on 2027-01-01, tested all models ([run 53128580903](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903)).
 
 Each test cell shows the tests for that model in one CI stage: `pass N`, `FAIL F of N`, `skipped` (all tests skipped, usually because an optional dependency is missing), `mostly skipped` (no failures, but more tests skipped than passed), `N known bug(s)` (expected failures: tests marked xfail that name an open issue), `no tests`, `see synthcity image` (the model has its results in the Synthcity image column), `n/a` (the model does not use this image), or `not run` (the stage did not run). LTM_VAE has no code on main.
 
@@ -14,74 +14,77 @@ A `pass` cell shows that the tests of the model ran with no failure. Most tests 
 
 | Model | In README | Images | Unit | Integration | Edge cases | GPU image (CPU) | Synthcity image | GHCR | Last tested |
 |---|---|---|---|---|---|---|---|---|---|
-| Identity | yes | base | pass 3 | pass 7 | pass 36 | pass 12 | n/a | base: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| TVAE | yes | base, gpu | pass 15 | pass 10 | pass 34, 2 skipped | pass 33 | n/a | base: success, gpu: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| SMOTE | yes | base | pass 56 | pass 9 | no tests | pass 67 | n/a | base: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| CART | yes | base | pass 43 | pass 4 | pass 35, 2 skipped | pass 49 | n/a | base: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| DPCART | yes | base | pass 54 | pass 4 | pass 37 | pass 60 | n/a | base: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| AIM | yes | base, gpu | pass 37 | pass 1 | no tests | pass 50 | n/a | base: success, gpu: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| TabDDPM | yes | gpu | pass 27 | pass 5 | pass 16, 2 skipped | pass 40 | n/a | gpu: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| AutoDiff | yes | gpu | pass 22 | pass 7 | pass 17, 1 skipped | pass 31 | n/a | gpu: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| CTGAN | yes | base, gpu | pass 15 | pass 10, 1 known bug | pass 17, 1 skipped | pass 33, 1 known bug | n/a | base: success, gpu: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| PATECTGAN | yes | base, gpu | pass 42 | pass 8 | pass 17, 1 skipped | pass 52 | n/a | base: success, gpu: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| TabSyn | yes | gpu | pass 17 | pass 21 | pass 17, 1 skipped | pass 40 | n/a | gpu: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| LTM_VAE | yes | gpu | skipped | skipped | no tests | skipped | n/a | gpu: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| TabDiff | yes | base, gpu | pass 29 | pass 19 | pass 37 | pass 50 | n/a | base: success, gpu: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| GaussianCopula | yes | base, gpu | pass 23 | pass 4 | pass 36 | pass 29 | n/a | base: success, gpu: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| TabPFGen | yes | base, gpu | pass 33 | pass 4 | pass 32, 4 skipped | pass 39 | n/a | base: success, gpu: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| TabPFNUnsupervised | yes | gpu | pass 35, 1 skipped | pass 1 | no tests | pass 38, 1 skipped | n/a | gpu: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| CLLM | yes | gpu | pass 77 | no tests | no tests | pass 77 | n/a | gpu: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| ARF | yes | synthcity | mostly skipped: pass 1, 6 skipped | see synthcity image | see synthcity image | mostly skipped: pass 1, 9 skipped | pass 37 | synthcity: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| NFlow | yes | synthcity | mostly skipped: pass 1, 6 skipped | see synthcity image | see synthcity image | mostly skipped: pass 1, 9 skipped | pass 34, 1 skipped | synthcity: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| BayesianNetwork | yes | synthcity | mostly skipped: pass 1, 6 skipped | see synthcity image | see synthcity image | mostly skipped: pass 1, 9 skipped | pass 38, 1 skipped | synthcity: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| GREAT | yes | synthcity | mostly skipped: pass 1, 4 skipped | see synthcity image | see synthcity image | mostly skipped: pass 1, 4 skipped | mostly skipped: pass 13, 18 skipped | synthcity: success | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
+| Identity | yes | base | pass 3 | pass 7 | pass 36 | pass 20 | n/a | base: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| TVAE | yes | base, gpu | pass 15 | pass 10 | pass 34, 2 skipped | pass 41 | n/a | base: success, gpu: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| SMOTE | yes | base | pass 56 | pass 10 | no tests | pass 76 | n/a | base: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| CART | yes | base | pass 43 | pass 5 | pass 35, 2 skipped | pass 58 | n/a | base: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| DPCART | yes | base | pass 54 | pass 5 | pass 37 | pass 69 | n/a | base: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| AIM | yes | base, gpu | pass 37 | pass 1 | no tests | pass 58 | n/a | base: success, gpu: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| TabDDPM | yes | gpu | pass 27 | pass 6 | pass 16, 2 skipped | pass 49 | n/a | gpu: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| AutoDiff | yes | gpu | pass 22 | pass 7 | pass 17, 1 skipped | pass 39 | n/a | gpu: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| CTGAN | yes | base, gpu | pass 15 | pass 10, 1 known bug | pass 17, 1 skipped | pass 41, 1 known bug | n/a | base: success, gpu: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| PATECTGAN | yes | base, gpu | pass 42 | pass 8 | pass 17, 1 skipped | pass 60 | n/a | base: success, gpu: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| TabSyn | yes | gpu | pass 17 | pass 21 | pass 17, 1 skipped | pass 48 | n/a | gpu: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| LTM_VAE | yes | gpu | skipped | skipped | no tests | skipped | n/a | gpu: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| TabDiff | yes | base, gpu | pass 29 | pass 19 | pass 37 | pass 58 | n/a | base: success, gpu: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| GaussianCopula | yes | base, gpu | pass 23 | pass 5 | pass 36 | pass 38 | n/a | base: success, gpu: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| TabPFGen | yes | base, gpu | pass 33 | pass 4 | pass 32, 4 skipped | pass 47 | n/a | base: success, gpu: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| TabPFNUnsupervised | yes | gpu | pass 35, 1 skipped | pass 1 | no tests | pass 46, 1 skipped | n/a | gpu: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| CLLM | yes | gpu | pass 77 | no tests | no tests | pass 77 | n/a | gpu: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| ARF | yes | synthcity | mostly skipped: pass 1, 6 skipped | see synthcity image | see synthcity image | mostly skipped: pass 1, 18 skipped | pass 46 | synthcity: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| NFlow | yes | synthcity | mostly skipped: pass 1, 6 skipped | see synthcity image | see synthcity image | mostly skipped: pass 1, 17 skipped | pass 42, 1 skipped | synthcity: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| BayesianNetwork | yes | synthcity | mostly skipped: pass 1, 6 skipped | see synthcity image | see synthcity image | mostly skipped: pass 1, 18 skipped | pass 47, 1 skipped | synthcity: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| GREAT | yes | synthcity | mostly skipped: pass 1, 4 skipped | see synthcity image | see synthcity image | mostly skipped: pass 1, 4 skipped | mostly skipped: pass 13, 18 skipped | synthcity: success | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
 
 ## Quality
 
-**Do not rank the models with this table.** CI trains each model one time, with short settings and one seed. Chance can change a number by 0.05 or more. Use the table to find a defect.
+**Do not rank the models with this table.** CI trains each model with short settings. Use the table to find a defect.
 
+- A cell shows the mean of all seeds and, in parentheses, the lowest and the highest value. Each seed is one more training with other random numbers. **If the ranges of two models overlap, the table does not show which one is better.** With one seed there is no range, and chance can change a number by 0.5 or more.
+- **Baseline**: a model that ignores the features. It always predicts the mean or the most frequent class. A model with similar numbers does not keep the relations that predict the target.
 - **AUC-ROC, F1 and R²**: a random forest learns from the synthetic rows and predicts real rows that the model did not see. 1 is best. An AUC-ROC of 0.5 is a random guess. The macro F1 gives each class the same weight. An R² of 0 is no better than the mean.
 - **Similarity**: how similar the columns and their relations are to real rows. 1 is best. It has the parts of the SDMetrics quality score, but it uses the same groups of numbers for both tables, so it is not equal to the score of the SDMetrics report. A high score does not show that the table is useful, and a model that copies real rows also gets a high score.
 - The summary of each CI run has more numbers, for example exact copies and lost rare labels.
 
-| Model | credit-g: AUC-ROC | credit-g: F1 (macro) | credit-g: Similarity | insurance: R² | insurance: Similarity | Measured |
-|---|---|---|---|---|---|---|
-| *Real training rows* | 0.783 | 0.693 | 0.951 | 0.812 | 0.933 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| Identity | 0.782 | 0.670 | 0.951 | 0.813 | 0.931 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| TVAE | 0.766 | 0.649 | 0.837 | 0.744 | 0.856 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| SMOTE | 0.745 | 0.685 | 0.907 | 0.801 | 0.913 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| CART | 0.709 | 0.648 | 0.942 | 0.779 | 0.931 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| DPCART | 0.527 | 0.464 | 0.895 | -0.060 | 0.825 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| AIM | 0.665 | 0.592 | 0.920 | 0.370 | 0.913 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| TabDDPM | 0.641 | 0.555 | 0.901 | 0.458 | 0.827 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| AutoDiff | 0.626 | 0.434 | 0.809 | 0.377 | 0.842 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| CTGAN | 0.668 | 0.627 | 0.858 | 0.492 | 0.777 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| PATECTGAN | 0.469 | 0.451 | 0.867 | 0.049 | 0.774 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| TabSyn | 0.667 | 0.538 | 0.830 | 0.600 | 0.865 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| LTM_VAE | – | – | – | – | – | not measured |
-| TabDiff | 0.538 | 0.460 | 0.849 | -0.021 | 0.813 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| GaussianCopula | 0.546 | 0.529 | 0.903 | 0.314 | 0.780 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| TabPFGen | 0.739 | 0.668 | 0.939 | 0.802 | 0.929 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| TabPFNUnsupervised | 0.733 | 0.661 | 0.936 | 0.778 | 0.946 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| CLLM | – | – | – | – | – | not measured |
-| ARF | 0.705 | 0.645 | 0.921 | 0.740 | 0.934 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| NFlow | 0.598 | 0.459 | 0.845 | 0.141 | 0.851 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| BayesianNetwork | 0.763 | 0.682 | 0.924 | 0.792 | 0.934 | [`4ceef43`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748928) 2026-12-31 |
-| GREAT | – | – | – | – | – | not measured |
+| Model | credit-g: AUC-ROC | credit-g: F1 (macro) | credit-g: Similarity | insurance: R² | insurance: Similarity | Seeds | Measured |
+|---|---|---|---|---|---|---|---|
+| *Real training rows* | 0.783 | 0.693 | 0.951 | 0.812 | 0.933 | – | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| *Baseline* | 0.500 | 0.412 | – | -0.009 | – | – | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| Identity | 0.782 (0.775 to 0.791) | 0.704 (0.670 to 0.726) | 0.950 (0.949 to 0.952) | 0.811 (0.807 to 0.816) | 0.933 (0.931 to 0.935) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| TVAE | 0.743 (0.712 to 0.768) | 0.616 (0.587 to 0.659) | 0.838 (0.826 to 0.855) | 0.724 (0.697 to 0.762) | 0.869 (0.852 to 0.883) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| SMOTE | 0.758 (0.735 to 0.772) | 0.692 (0.679 to 0.701) | 0.909 (0.905 to 0.914) | 0.809 (0.797 to 0.821) | 0.923 (0.921 to 0.927) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| CART | 0.700 (0.679 to 0.738) | 0.611 (0.584 to 0.636) | 0.945 (0.940 to 0.950) | 0.782 (0.762 to 0.805) | 0.930 (0.927 to 0.934) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| DPCART | 0.557 (0.525 to 0.605) | 0.504 (0.462 to 0.553) | 0.899 (0.887 to 0.908) | -0.026 (-0.119 to 0.027) | 0.822 (0.819 to 0.825) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| AIM | 0.684 (0.653 to 0.713) | 0.621 (0.599 to 0.653) | 0.924 (0.915 to 0.933) | 0.302 (0.226 to 0.356) | 0.905 (0.896 to 0.913) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| TabDDPM | 0.697 (0.641 to 0.715) | 0.611 (0.555 to 0.639) | 0.901 (0.896 to 0.906) | 0.477 (0.446 to 0.521) | 0.833 (0.811 to 0.868) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| AutoDiff | 0.628 (0.614 to 0.642) | 0.513 (0.454 to 0.556) | 0.809 (0.789 to 0.822) | 0.166 (-0.377 to 0.496) | 0.837 (0.831 to 0.842) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| CTGAN | 0.704 (0.683 to 0.722) | 0.593 (0.537 to 0.643) | 0.867 (0.849 to 0.889) | 0.580 (0.517 to 0.643) | 0.812 (0.767 to 0.836) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| PATECTGAN | 0.505 (0.464 to 0.591) | 0.447 (0.415 to 0.482) | 0.852 (0.831 to 0.870) | -0.056 (-0.170 to 0.066) | 0.771 (0.760 to 0.780) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| TabSyn | 0.644 (0.599 to 0.671) | 0.548 (0.513 to 0.589) | 0.837 (0.781 to 0.878) | 0.537 (0.439 to 0.695) | 0.851 (0.820 to 0.884) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| LTM_VAE | – | – | – | – | – | – | not measured |
+| TabDiff | 0.484 (0.445 to 0.539) | 0.432 (0.410 to 0.477) | 0.844 (0.803 to 0.863) | -0.051 (-0.157 to 0.052) | 0.810 (0.796 to 0.827) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| GaussianCopula | 0.606 (0.546 to 0.676) | 0.549 (0.504 to 0.577) | 0.909 (0.903 to 0.915) | 0.252 (0.171 to 0.314) | 0.782 (0.774 to 0.788) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| TabPFGen | 0.736 (0.718 to 0.754) | 0.634 (0.583 to 0.677) | 0.935 (0.932 to 0.941) | 0.800 (0.778 to 0.826) | 0.926 (0.920 to 0.934) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| TabPFNUnsupervised | 0.726 (0.715 to 0.736) | 0.632 (0.595 to 0.670) | 0.936 (0.929 to 0.941) | 0.800 (0.782 to 0.812) | 0.936 (0.927 to 0.946) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| CLLM | – | – | – | – | – | – | not measured |
+| ARF | 0.729 (0.709 to 0.753) | 0.642 (0.627 to 0.647) | 0.922 (0.918 to 0.926) | 0.689 (0.663 to 0.725) | 0.943 (0.939 to 0.946) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| NFlow | 0.636 (0.537 to 0.713) | 0.548 (0.512 to 0.595) | 0.838 (0.824 to 0.846) | 0.094 (0.024 to 0.163) | 0.843 (0.833 to 0.849) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| BayesianNetwork | 0.763 (0.746 to 0.779) | 0.673 (0.636 to 0.698) | 0.932 (0.924 to 0.938) | 0.802 (0.792 to 0.811) | 0.933 (0.931 to 0.936) | 5 | [`0980e5f`](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128580903) 2027-01-01 |
+| GREAT | – | – | – | – | – | – | not measured |
 
 ## Images
 
 | CI stage | Image | Python | torch | As of |
 |---|---|---|---|---|
-| Unit | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.14.1+cpu | `4ceef43` 2026-12-31 |
-| Integration | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.14.1+cpu | `4ceef43` 2026-12-31 |
-| Edge cases | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.15 | 2.14.1+cu130 | `4ceef43` 2026-12-31 |
-| GPU image (CPU) | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.15 | 2.14.1+cu130 | `4ceef43` 2026-12-31 |
-| Synthcity image | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-synthcity:latest` | 3.11.15 | 2.14.1+cu130 | `4ceef43` 2026-12-31 |
+| Unit | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.14.1+cpu | `0980e5f` 2027-01-01 |
+| Integration | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-base:latest` | 3.11.18 | 2.14.1+cpu | `0980e5f` 2027-01-01 |
+| Edge cases | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.15 | 2.14.1+cu130 | `0980e5f` 2027-01-01 |
+| GPU image (CPU) | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest` | 3.11.15 | 2.14.1+cu130 | `0980e5f` 2027-01-01 |
+| Synthcity image | `ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-synthcity:latest` | 3.11.15 | 2.14.1+cu130 | `0980e5f` 2027-01-01 |
 
 ## GHCR deployment
 
-Latest "Publish Images to GHCR" run on main: **success** for commit `4ceef43` ([run](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53053748847)).
+Latest "Publish Images to GHCR" run on main: **success** for commit `0980e5f` ([run](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/actions/runs/53128581079)).
 
 | Image | Result |
 |---|---|
@@ -97,11 +100,11 @@ Stages where all or most tests of a model were skipped. These are not failures, 
 - **LTM_VAE** (integration): skipped
 - **LTM_VAE** (gpu): skipped
 - **ARF** (unit): mostly skipped: pass 1, 6 skipped
-- **ARF** (gpu): mostly skipped: pass 1, 9 skipped
+- **ARF** (gpu): mostly skipped: pass 1, 18 skipped
 - **NFlow** (unit): mostly skipped: pass 1, 6 skipped
-- **NFlow** (gpu): mostly skipped: pass 1, 9 skipped
+- **NFlow** (gpu): mostly skipped: pass 1, 17 skipped
 - **BayesianNetwork** (unit): mostly skipped: pass 1, 6 skipped
-- **BayesianNetwork** (gpu): mostly skipped: pass 1, 9 skipped
+- **BayesianNetwork** (gpu): mostly skipped: pass 1, 18 skipped
 - **GREAT** (unit): mostly skipped: pass 1, 4 skipped
 - **GREAT** (gpu): mostly skipped: pass 1, 4 skipped
 - **GREAT** (synthcity): mostly skipped: pass 13, 18 skipped
