@@ -1,6 +1,6 @@
 """Record the quality of the output of each model (#45).
 
-Each model trains on two real tables with the short settings of test_output_structure.py. The test
+Each model trains on two real tables with the short settings of test_output_structure.py (TabDiff trains longer). The test
 puts the result of stg.evaluate into the JUnit report, and scripts/quality_report.py shows it in the
 summary of the CI run. **No number makes the test fail**: the lab decides the limits. The test fails
 only if a model cannot train, sample, or give a table that the evaluation can read.
@@ -70,6 +70,8 @@ def _config(model, name, train, seed):
     config = dict(CONFIGS[model])
     if model == "SMOTE":
         (config["target_column"],) = [c for c in train if c.rsplit("_", 1)[0] == TABLES[name]["target"]]
+    elif model == "TabDiff":
+        config["epochs"] = 300   # after the 30 epochs of the structure test, it is not better than noise (#45)
     elif model == "PATECTGAN":
         config.update(domain={c: (-4, 6) for c in train if c.endswith("_zscore")})
     if model in SEED_SETTING:
