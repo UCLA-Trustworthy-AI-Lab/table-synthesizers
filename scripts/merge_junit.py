@@ -13,6 +13,8 @@ from collections import Counter
 
 
 def merge(output, parts):
+    if not parts:
+        sys.exit("No parts to merge")
     lost = [str(path) for path in parts if not os.path.isfile(path)]
     if lost:
         sys.exit(f"No test report from: {', '.join(lost)}")

@@ -72,9 +72,10 @@ def test_a_model_without_numbers_is_named(tmp_path):
     text = quality_report.render([_report(tmp_path / "gpu.xml", [
         ("CTGAN", "insurance", _result(), ""),
         ("ARF", "insurance", None, '<skipped message="ARF is not installed&#10;Install it with: x"/>'),
+        ("ARF", "credit", None, '<skipped message="ARF is not installed"/>'),
         ("TVAE", "insurance", None, '<failure message="boom">trace</failure>')])])
-    assert "ARF: skipped (ARF is not installed)" in text
-    assert "TVAE: failed" in text
+    assert text.count("ARF: skipped (ARF is not installed)") == 1   # one line for all its tests
+    assert "TVAE (insurance): failed" in text
 
 
 def test_a_utility_with_only_a_reason_does_not_stop_the_report(tmp_path):
@@ -89,3 +90,38 @@ def test_a_utility_with_only_a_reason_does_not_stop_the_report(tmp_path):
 def test_a_run_without_the_quality_test_says_so(tmp_path):
     assert "No quality numbers" in quality_report.render([_report(tmp_path / "gpu.xml", [])])
     assert "No quality numbers" in quality_report.render([str(tmp_path / "absent.xml")])
+
+
+def test_several_seeds_give_the_mean_and_the_range(tmp_path):
+    cases = []
+    for seed, r2, lost in ((0, 0.2, 2), (1, 0.4, 0), (2, 0.9, 1)):
+        result = {**_result(r2=r2), "seed": seed, "cpu": "CPU A" if seed < 2 else "CPU B"}
+        result["rare_labels"]["lost_labels"] = lost
+        cases.append(("CTGAN", f"insurance-{seed}", result, ""))
+    text = quality_report.render([_report(tmp_path / "gpu.xml", cases)])
+    row = dict(zip(_row(text, "Model"), _row(text, "CTGAN")))   # one row for the three seeds
+    assert row["R²"] == "0.500 (0.200 to 0.900)" and row["Seeds"] == "3"
+    assert row["RMSE"] == "0.440"   # no range, because the seeds give the same number
+    assert row["Lost labels"] == "1.0 (0 to 2) of 9"
+    assert dict(zip(_row(text, "Model"), _row(text, "*Real training rows*")))["R²"] == "0.810"
+    assert "CPU A: seeds 0, 1" in text and "CPU B: seed 2" in text
+
+
+def test_a_seed_without_a_number_is_visible(tmp_path):
+    """A mean of the good seeds only would hide the problem."""
+    good, bad = {**_result(r2=0.5), "seed": 0}, {**_result(), "seed": 1}
+    bad["utility"]["tstr"] = {"reason": "no complete row"}
+    text = quality_report.render([_report(tmp_path / "gpu.xml", [
+        ("CTGAN", "insurance-0", good, ""), ("CTGAN", "insurance-1", bad, ""),
+        ("CTGAN", "insurance-2", None, '<failure message="boom">trace</failure>')])])
+    row = dict(zip(_row(text, "Model"), _row(text, "CTGAN")))
+    assert row["R²"] == "0.500 [1 of 2 seeds]" and row["Seeds"] == "2"
+    assert "CTGAN (insurance-2): failed" in text
+
+
+def test_the_baseline_has_a_row(tmp_path):
+    result = _result()
+    result["utility"]["baseline"] = {"r2": -0.009, "rmse": 1.032, "mae": 0.758}
+    text = quality_report.render([_report(tmp_path / "gpu.xml", [("CTGAN", "insurance-0", result, "")])])
+    row = dict(zip(_row(text, "Model"), _row(text, "*Baseline*")))
+    assert (row["R²"], row["RMSE"], row["Similarity score"], row["Exact copies"]) == ("-0.009", "1.032", "–", "–")
