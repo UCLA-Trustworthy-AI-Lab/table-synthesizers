@@ -336,7 +336,8 @@ def test_the_config_gives_the_source_and_the_format_of_the_samples(run_inputs, m
     run = tmp / "out" / "Identity" / "p1"
     assert re.fullmatch(r"p1_adult_2024_Identity_7_[\d.]+_\d{8}\.parquet", _samples(run).name)
     assert len(pd.read_parquet(_samples(run))) == 7
-    assert seen == [{"model": "Identity", "N": 7}]   # some models refuse an unknown setting
+    seed = _manifest(tmp / "out", "Identity", "p1")["seed"]
+    assert seen == [{"model": "Identity", "N": 7, "seed": seed}]   # some models refuse an unknown setting
     assert json.loads((run / "config.json").read_text()) == own
 
 
@@ -358,3 +359,145 @@ def test_the_name_has_the_number_of_rows_in_the_file(run_inputs, monkeypatch):
     module.main()
     file = _samples(tmp / "out" / "Identity" / "n1")
     assert "_Identity_9_" in file.name and len(file.read_text().splitlines()) == 1 + 9
+
+
+# ---- the seed of a run ------------------------------------------------------
+
+def _manifest(out, model, run_id):
+    return json.loads((out / model / run_id / "manifest.json").read_text())
+
+
+def _fake_model(takes_random_state):
+    """A model that keeps the settings and the calls of set_seed()."""
+    from stg.identity import Identity
+
+    class Fake(Identity):
+        made = []
+
+        def __init__(self, data_info=None, seed=None, **kwargs):
+            super().__init__(data_info=data_info, seed=seed)
+            self.got, self.calls = {"seed": seed, **kwargs}, []
+            self.made.append(self)
+
+        def set_seed(self, seed=None):
+            self.calls.append(seed)
+
+    if takes_random_state:
+        Fake._SYNTHCITY_PARAMS = {"random_state"}
+    return Fake
+
+
+def _run_fake(run_inputs, monkeypatch, model, takes_random_state=False, **settings):
+    from stg.tableSynthesizer import DEFAULT_MODELS
+    tmp, config, data = run_inputs
+    fake = _fake_model(takes_random_state)
+    monkeypatch.setitem(DEFAULT_MODELS, model, fake)
+    config.write_text(json.dumps({"model": model, "N": 7, **settings}))
+    _main_in_process(monkeypatch, config, data, tmp / "out", "s1").main()
+    (made,) = fake.made
+    run = tmp / "out" / model / "s1"
+    assert json.loads((run / "config.json").read_text()) == {"model": model, "N": 7, **settings}
+    return made, _manifest(tmp / "out", model, "s1")["seed"]
+
+
+def test_each_run_gets_a_new_seed_and_records_it(run_inputs, monkeypatch):
+    tmp, config, data = run_inputs
+    for run_id in ("a", "b"):
+        _main_in_process(monkeypatch, config, data, tmp / "out", run_id).main()
+    seeds = [_manifest(tmp / "out", "Identity", run_id)["seed"] for run_id in ("a", "b")]
+    assert all(type(seed) is int and 0 <= seed < 2**31 for seed in seeds)
+    assert seeds[0] != seeds[1]
+
+
+@pytest.mark.parametrize("takes_random_state", [False, True])
+def test_the_new_seed_reaches_the_model(run_inputs, monkeypatch, takes_random_state):
+    made, seed = _run_fake(run_inputs, monkeypatch, "CTGAN", takes_random_state)
+    assert made.got["seed"] == seed
+    assert made.got.get("random_state") == (seed if takes_random_state else None)
+    assert seed in made.calls
+
+
+@pytest.mark.parametrize("settings, expected", [
+    ({"seed": 0}, 0), ({"random_state": 7}, 7), ({"seed": 3, "random_state": 7}, 7), ({"seed": None, "random_state": 7}, 7)])
+def test_a_seed_in_the_config_is_used_and_recorded(run_inputs, monkeypatch, settings, expected):
+    made, seed = _run_fake(run_inputs, monkeypatch, "CTGAN", True, **settings)
+    assert seed == expected
+    assert made.got["random_state"] == expected
+
+
+@pytest.mark.parametrize("model", ["AIM", "DPCART", "PATECTGAN"])
+def test_a_model_with_privacy_noise_gets_no_new_seed(run_inputs, monkeypatch, model):
+    """A person who knows the seed can remove the noise."""
+    made, seed = _run_fake(run_inputs, monkeypatch, model, True)
+    assert seed is None
+    assert made.got.get("seed") is None and made.got.get("random_state") is None
+    assert [call for call in made.calls if call is not None] == []
+
+
+def test_the_manifest_shows_that_a_user_gave_a_seed_to_a_private_model(run_inputs, monkeypatch):
+    made, seed = _run_fake(run_inputs, monkeypatch, "DPCART", True, seed=5)
+    assert seed == 5 and made.got["seed"] == 5 and "random_state" not in made.got
+
+
+def test_the_seed_has_no_effect_on_aim_so_the_manifest_has_none(run_inputs, monkeypatch):
+    assert _run_fake(run_inputs, monkeypatch, "AIM", seed=5)[1] is None
+
+
+@pytest.mark.parametrize("seed", ["5", 1.5, True, -1, 2**32])
+def test_a_wrong_seed_stops_the_run_before_the_training(run_inputs, monkeypatch, seed):
+    tmp, config, data = run_inputs
+    config.write_text(json.dumps({"model": "Identity", "N": 7, "seed": seed}))
+    module = _main_in_process(monkeypatch, config, data, tmp / "out", "w")
+    with pytest.raises(ValueError, match="seed"):
+        module.main()
+    assert not (tmp / "out").exists()
+
+
+@pytest.mark.parametrize("model", ["SMOTE", "ARF", "NFlow", "BayesianNetwork", "GREAT", "CLLM",
+                                   "CART", "TabDiff", "TabSyn", "TabPFGen"])
+def test_the_models_with_their_own_setting_get_random_state(model):
+    from stg import run_seed
+    from stg.tableSynthesizer import DEFAULT_MODELS
+    if model not in DEFAULT_MODELS:
+        pytest.skip(f"{model} is not installed")
+    settings, seed = run_seed.settings(model, {"epochs": 2})
+    assert settings == {"epochs": 2, "seed": seed, "random_state": seed}
+
+
+def test_each_registered_model_accepts_the_seed():
+    import inspect
+    from stg import run_seed
+    from stg.tableSynthesizer import DEFAULT_MODELS
+    for model, kind in DEFAULT_MODELS.items():
+        parameters = inspect.signature(kind.__init__).parameters
+        any_name = any(p.kind is p.VAR_KEYWORD for p in parameters.values())
+        for key in run_seed.settings(model, {})[0]:
+            assert key in parameters or any_name, (model, key)
+
+
+def test_the_recorded_seed_repeats_the_rows_of_smote(tmp_path):
+    from stg.tableSynthesizer import DEFAULT_MODELS
+    if "SMOTE" not in DEFAULT_MODELS:
+        pytest.skip("SMOTE is not installed")
+    data, config, out = tmp_path / "in", tmp_path / "config.json", tmp_path / "out"
+    data.mkdir()
+    rng = random.Random(0)
+    lines = ["a_zscore,b_zscore,y_classLabels"] + [f"{rng.gauss(0, 1)},{rng.gauss(0, 1)},{i % 2}" for i in range(60)]
+    (data / "transform_output.csv").write_text("\n".join(lines) + "\n")
+    surfixes = {"a": "_zscore", "b": "_zscore", "y": "_classLabels"}
+    (data / "checkpoint.json").write_text(json.dumps(
+        {"transformers_parameters": {c: {"transformed_surfixes": [s]} for c, s in surfixes.items()}}))
+    kinds = {"a": "continuous", "b": "continuous", "y": "categorical"}
+    (data / "data_info.json").write_text(json.dumps({"encoded_width": 3, "transform_info": {
+        c: {"original_dtype": k, "start_idx": i, "end_idx": i + 1, "transformed_dtypes": {c + surfixes[c]: k},
+            "empirical_dist": [0.5, 0.5] if c == "y" else []} for i, (c, k) in enumerate(kinds.items())}}))
+
+    def rows(run_id, **extra):
+        config.write_text(json.dumps({"model": "SMOTE", "N": 20, "target_column": "y_classLabels", **extra}))
+        result = _run(config, data, out, STG_RUN_ID=run_id)
+        assert result.returncode == 0, result.stderr
+        return _samples(out / "SMOTE" / run_id).read_text()
+
+    first, second = rows("r1"), rows("r2")
+    assert first != second
+    assert rows("r3", seed=_manifest(out, "SMOTE", "r1")["seed"]) == first

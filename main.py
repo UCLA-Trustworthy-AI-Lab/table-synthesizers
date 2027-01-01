@@ -13,7 +13,7 @@ import io
 # Use src/ next to this file when stg is not installed (the images install it).
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src'))
 
-from stg import log_setup, sample_file, storage, wandb_export
+from stg import log_setup, run_seed, sample_file, storage, wandb_export
 from stg.log_setup import SECRET_KEY
 from stg.private_table import domain_in_table_units
 from stg.run_metrics import Recorder, SystemMonitor
@@ -177,6 +177,7 @@ def main():
         f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{model}-{uuid.uuid4().hex[:8]}")
     run_dir = storage.join(output_path, model, run_id)
     model_config, source, output_format = sample_file.settings(config)
+    model_config, seed = run_seed.settings(model, model_config)
 
     def samples_name(rows):
         return sample_file.name(run_id, source, model, rows, sample_file.package_version(),
@@ -226,6 +227,10 @@ def main():
     # `config` keeps the original units: the run folder and W&B get it.
     synthesizer = TableSynthesizer(
         model, domain_in_table_units(model_config, checkpoint['transformers_parameters']), data_info)
+    if seed is not None:
+        print(f"Seed of this run: {seed}")   # a failed run has no manifest
+        if model not in run_seed.PRIVATE_MODELS and hasattr(synthesizer.model, 'set_seed'):
+            synthesizer.model.set_seed(seed)   # for a model that uses the global generators
     recorder = Recorder()
     if hasattr(synthesizer.model, 'set_recorder'):
         synthesizer.model.set_recorder(recorder)
@@ -283,6 +288,7 @@ def main():
         "run_id": run_id,
         "model": model,
         "n_rows": N,
+        "seed": seed,
         "synthetic_data": samples_file,
         "source_filename": source,
         "model_version": sample_file.package_version(),

@@ -26,6 +26,7 @@ import pandas as pd
 
 from . import sample_file, storage
 from .output_check import _kinds
+from .run_seed import PRIVATE_MODELS
 
 logger = logging.getLogger(__name__)
 SEED = 0
@@ -36,7 +37,6 @@ RARE_SHARE = (0.005, 0.05) # a label with a share from 0.5% to less than 5% of t
 MIN_LABEL_ROWS = 20        # a label with fewer training rows can be absent by chance
 MIN_CORRELATION, MIN_ASSOCIATION = 0.5, 0.3   # the SDMetrics report ignores pairs with a weaker relation
 EVAL_FILE = "metrics/eval.json"
-PRIVATE_MODELS = ("AIM", "PATECTGAN", "DPCART")
 NOTE = ("These numbers use the real data. They are not differentially private, also for a model with a "
         "privacy guarantee. They do not prove that the synthetic table is private or good.")
 
