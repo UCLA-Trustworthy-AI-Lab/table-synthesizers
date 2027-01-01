@@ -7,10 +7,16 @@ only if a model cannot train, sample, or give a table that the evaluation can re
 
 - insurance: the target ``charges`` is a number, so it gives R², RMSE and MAE. It has no rare labels.
 - credit-g: the target is a class, so it gives AUC, F1 and accuracy. It has rare labels.
+
+STG_QUALITY_SEEDS, for example "0,1,2", gives the seeds of the training and the sampling. The default is
+"0". The seed does not change the split of the table. CI uses five seeds on main, because the R² of some models changes by 0.5 or more (#185).
 """
 
 import json
+import os
+import platform
 from pathlib import Path
+from unittest import mock
 
 import pandas as pd
 import pytest
@@ -27,7 +33,12 @@ TABLES = {
                "labels": ["checking_status", "credit_history", "purpose", "savings_status",
                           "other_parties", "foreign_worker", "class"]},
 }
-TRAIN_SHARE, N_SAMPLES, SEED = 0.7, 1000, 0
+TRAIN_SHARE, N_SAMPLES, SEED = 0.7, 1000, 0   # SEED is for the split of the table
+SEEDS = [int(seed) for seed in (os.environ.get("STG_QUALITY_SEEDS") or "0").split(",")]
+# These models have their own setting for the seed. Without it, some of them use a fixed seed.
+SEED_SETTING = {"PATECTGAN": "seed", "TabDDPM": "seed", "TabDiff": "seed", "TabSyn": "seed",
+                "CART": "random_state", "DPCART": "random_state", "SMOTE": "random_state",
+                "ARF": "random_state", "NFlow": "random_state", "BayesianNetwork": "random_state"}
 
 
 def _read(name):
@@ -55,25 +66,45 @@ def _read(name):
     return out[:n].reset_index(drop=True), out[n:].reset_index(drop=True), data_info
 
 
-def _config(model, name, train):
+def _config(model, name, train, seed):
     """The settings of the structure test. Some of them name the columns of the table."""
     config = dict(CONFIGS[model])
     if model == "SMOTE":
         (config["target_column"],) = [c for c in train if c.rsplit("_", 1)[0] == TABLES[name]["target"]]
     elif model == "PATECTGAN":
-        config.update(domain={c: (-4, 6) for c in train if c.endswith("_zscore")}, seed=SEED)
+        config.update(domain={c: (-4, 6) for c in train if c.endswith("_zscore")})
+    if model in SEED_SETTING:
+        config[SEED_SETTING[model]] = seed
     return config
+
+
+def train_and_sample(model, name, seed, train, data_info, rows):
+    config = _config(model, name, train, seed)
+    if model != "GaussianCopula":
+        return fit_and_sample(model, seed, config, train, data_info, rows)
+    # Its library sets a fixed seed at the first sample, so each new model gives the same rows.
+    base = pytest.importorskip("sdv.single_table.base")
+    with mock.patch.object(base, "FIXED_RNG_SEED", base.FIXED_RNG_SEED + seed):
+        return fit_and_sample(model, seed, config, train, data_info, rows)
+
+
+def _cpu():
+    """The same seed can give other numbers on another CPU type."""
+    info = Path("/proc/cpuinfo")
+    names = [x.split(":", 1)[1].strip() for x in info.read_text().splitlines() if x.startswith("model name")] if info.is_file() else []
+    return names[0] if names else platform.machine()
 
 
 # pytest gives this warning for its default report format, but the report has the property.
 @pytest.mark.filterwarnings("ignore:record_property is incompatible")
+@pytest.mark.parametrize("seed", SEEDS)
 @pytest.mark.parametrize("name", list(TABLES))
 @pytest.mark.parametrize("model", list(CONFIGS))
-def test_record_the_quality(model, name, record_property):
+def test_record_the_quality(model, name, seed, record_property):
     from stg.evaluate import evaluate
 
     train, holdout, data_info = _read(name)
-    samples = fit_and_sample(model, SEED, _config(model, name, train), train, data_info, N_SAMPLES)
+    samples = train_and_sample(model, name, seed, train, data_info, N_SAMPLES)
     result = evaluate(train, holdout, samples, data_info, TABLES[name]["target"])
-    record_property("quality", json.dumps({"model": model, "table": name, **result}))
+    record_property("quality", json.dumps({"model": model, "table": name, "seed": seed, "cpu": _cpu(), **result}))
     assert result["rows"]["synthetic"] == N_SAMPLES

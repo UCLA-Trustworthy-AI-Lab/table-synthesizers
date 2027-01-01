@@ -286,7 +286,7 @@ def _quality_case(model, table, sdmetrics=0.9, real=0.95, outcome="", **scores):
     keep = {"r2": 0.8} if table == "insurance" else {"roc_auc_macro": 0.78, "f1_macro": 0.69}
     result = {"model": model, "table": table, "fidelity": {"sdmetrics_quality_score": sdmetrics},
               "fidelity_of_the_training_rows": {"sdmetrics_quality_score": real},
-              "utility": {"trtr": keep, "tstr": scores or {"reason": "the target has one class only"}}}
+              "utility": {"trtr": keep, "baseline": dict.fromkeys(keep, 0.123), "tstr": scores or {"reason": "the target has one class only"}}}
     return (f'<testcase classname="tests.integration.test_quality_metrics" name="test_record_the_quality[{model}-{table}]">'
             f'<properties><property name="quality" value={quoteattr(json.dumps(result))}/></properties>{outcome}</testcase>')
 
@@ -329,6 +329,32 @@ def test_a_run_of_one_model_keeps_the_quality_numbers_of_the_others(tmp_path):
                                   selected=["TVAE"], previous=state)
     assert _quality(text, "TVAE")["credit-g: AUC-ROC"] == "0.700" and "bbbbbbb" in _quality(text, "TVAE")["Measured"]
     assert _quality(text, "CART")["credit-g: AUC-ROC"] == "0.600" and "aaaaaaa" in _quality(text, "CART")["Measured"]
+
+
+def test_several_seeds_give_the_mean_and_the_range(tmp_path):
+    _write_junit(tmp_path / "gpu.xml", [_quality_case("CART", "insurance", r2=r2) for r2 in (-0.353, 0.1, 0.487)])
+    text, state = model_status.render(str(tmp_path), sha="a" * 40, run_url="https://example/ci/1")
+    row = _quality(text, "CART")
+    assert row["insurance: R²"] == "0.078 (-0.353 to 0.487)" and row["insurance: Similarity"] == "0.900"
+    assert row["Seeds"] == "3"
+    assert _quality(text, "*Real training rows*")["insurance: R²"] == "0.800"
+    assert model_status.render_state(json.loads(json.dumps(state))) == text
+
+
+def test_the_baseline_has_a_row_on_the_page(tmp_path):
+    _write_junit(tmp_path / "gpu.xml", [_quality_case("CART", "insurance", r2=0.7)])
+    text, _ = model_status.render(str(tmp_path), sha="a" * 40, run_url="https://example/ci/1")
+    row = _quality(text, "*Baseline*")
+    assert row["insurance: R²"] == "0.123" and row["insurance: Similarity"] == "–"
+
+
+def test_the_numbers_of_an_earlier_version_stay_on_the_page(tmp_path):
+    """Its state file has one number, not a list. A run of some models keeps the other rows."""
+    old = {"quality": {"TVAE": {"tables": {"insurance": {"r2": 0.744}}, "sha": "b" * 40, "run_url": "u", "date": "d"}}}
+    _write_junit(tmp_path / "gpu.xml", [_quality_case("CART", "insurance", r2=0.7)])
+    text, _ = model_status.render(str(tmp_path), sha="a" * 40, run_url="https://example/ci/1", scope="models",
+                                  selected=["CART"], previous=old)
+    assert _quality(text, "TVAE")["insurance: R²"] == "0.744" and _quality(text, "TVAE")["Seeds"] == "1"
 
 
 def test_missing_quality_numbers_do_not_stop_the_page(tmp_path):
