@@ -5,6 +5,7 @@ always run, and it must fail if a part failed.
 """
 import importlib.util
 import json
+import re
 import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -60,8 +61,33 @@ def test_a_test_in_two_parts_is_an_error(tmp_path):
         _merge(tmp_path / "gpu.xml", [_report(tmp_path / "a.xml", "a1"), _report(tmp_path / "b.xml", "a1")])
 
 
-def _parts():
-    return _jobs()["gpu-test-parts"]["strategy"]["matrix"]["part"]
+def test_no_part_is_an_error(tmp_path):
+    """An empty list of parts must not give an empty report."""
+    with pytest.raises(SystemExit):
+        _merge(tmp_path / "gpu.xml", [])
+
+
+def _by_branch(output):
+    """(value on main, value elsewhere) of an output of detect-changes."""
+    text = _jobs()["detect-changes"]["outputs"][output]
+    found = re.fullmatch(r"\$\{\{ github\.ref == 'refs/heads/main' && '([^']+)' \|\| '([^']+)' \}\}", text)
+    return found.groups()
+
+
+def _parts(main=True):
+    return json.loads(_by_branch("gpu_parts")[0 if main else 1])
+
+
+def test_main_uses_five_seeds_and_a_pull_request_one():
+    """Each seed runs in its own part, so more seeds do not make the run longer (#185)."""
+    seeds = [value.split(",") for value in _by_branch("quality_seeds")]
+    assert seeds == [["0", "1", "2", "3", "4"], ["0"]]
+    for main, own in zip((True, False), seeds):
+        assert _parts(main) == [f"quality-{seed}" for seed in own] + ["models", "other"]
+    assert _jobs()["gpu-test-parts"]["strategy"]["matrix"]["part"] == "${{ fromJSON(needs.detect-changes.outputs.gpu_parts) }}"
+    (step,) = [s for s in _jobs()["synthcity-tests"]["steps"] if "--junitxml" in s.get("run", "")]
+    assert step["env"]["STG_QUALITY_SEEDS"] == "${{ needs.detect-changes.outputs.quality_seeds }}"
+    assert "-e STG_QUALITY_SEEDS " in step["run"]
 
 
 def test_the_job_that_collects_the_results_always_runs_and_needs_each_part():
@@ -69,8 +95,18 @@ def test_the_job_that_collects_the_results_always_runs_and_needs_each_part():
     assert job["name"] == "GPU Tests (CPU Fallback)"
     assert "gpu-test-parts" in job["needs"] and "always()" in job["if"]
     assert _jobs()["gpu-test-parts"]["strategy"]["fail-fast"] is False
-    (merge,) = [s["run"] for s in job["steps"] if "merge_junit.py" in s.get("run", "")]
-    assert all(f"gpu-part-{part}.xml" in merge for part in _parts())
+
+
+@pytest.mark.parametrize("main", [True, False])
+def test_the_merge_reads_the_report_of_each_part(tmp_path, main):
+    (step,) = [s for s in _jobs()["gpu-tests"]["steps"] if "merge_junit.py" in s.get("run", "")]
+    assert step["env"]["GPU_PARTS"] == "${{ needs.detect-changes.outputs.gpu_parts }}"
+    fake = tmp_path / "python3"
+    fake.write_text('#!/bin/bash\necho "$@"\n')
+    fake.chmod(0o755)
+    out = subprocess.run(["bash", "-e", "-c", step["run"]], capture_output=True, text=True, check=True,
+                         env={"GPU_PARTS": json.dumps(_parts(main)), "PATH": f"{tmp_path}:/usr/bin:/bin"}).stdout
+    assert out.split()[1:] == ["reports/gpu.xml"] + [f"reports/gpu-part-{part}.xml" for part in _parts(main)]
 
 
 @pytest.mark.parametrize("result, code", [("success", 0), ("failure", 1), ("cancelled", 1), ("skipped", 1), ("", 1)])
@@ -85,19 +121,23 @@ def test_each_part_selects_different_test_files(tmp_path):
     """Run the script of the step with a docker that only shows its arguments."""
     (step,) = [s for s in _jobs()["gpu-test-parts"]["steps"] if "--junitxml" in s.get("run", "")]
     fake = tmp_path / "docker"
-    fake.write_text('#!/bin/bash\nprintf "%s\\n" "${@: -1}"\n')
+    fake.write_text('#!/bin/bash\necho "$@" > "$ARGS"; printf "%s\\n" "${@: -1}"\n')
     fake.chmod(0o755)
     script = step["run"].replace("${{ github.workspace }}", "/repo")
     assert "${{" not in script
     named = {}
     for part in _parts():
         out = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, check=True,
-                             env={"PART": part, "IMAGE": "x", "PYTEST_SELECT": "", "PATH": f"{tmp_path}:/usr/bin:/bin"}).stdout
+                             env={"PART": part, "IMAGE": "x", "PYTEST_SELECT": "", "ARGS": str(tmp_path / "args"), "PATH": f"{tmp_path}:/usr/bin:/bin"}).stdout
         assert f"--junitxml=reports/gpu-part-{part}.xml" in out
+        seed = part[-1] if part.startswith("quality-") else "0"
+        assert f"-e STG_QUALITY_SEEDS={seed} " in (tmp_path / "args").read_text()
         words = out.split("--junitxml")[0].replace("'", "").split()
         named[part] = {w for w in words if w.startswith("tests/")}, {w.split("=")[1] for w in words
                                                                      if w.startswith("--ignore=")}
     files, ignored = named.pop("other")
+    for seed in "1234":   # the same file with other seeds
+        assert named.pop(f"quality-{seed}") == named["quality-0"]
     assert files == {"tests/"}   # so a new test file always runs
     others = [f for paths, _ in named.values() for f in paths]
     assert ignored == set(others) and len(others) == len(set(others))

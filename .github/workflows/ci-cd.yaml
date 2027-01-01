@@ -50,6 +50,10 @@ jobs:
       models: ${{ steps.select.outputs.models }}    # comma-separated, scope models
       heavy: ${{ steps.select.outputs.heavy }}      # run the integration/edge/GPU stages
       synthcity: ${{ steps.synthcity.outputs.synthcity }}  # synthcity models to test, or empty
+      # Quality test (#185): five seeds on main, for the range in docs/MODEL_STATUS.md, and one seed in a PR.
+      # Keep the two lists in step (tests/unit/test_ci_gpu_parts.py checks it).
+      quality_seeds: ${{ github.ref == 'refs/heads/main' && '0,1,2,3,4' || '0' }}
+      gpu_parts: ${{ github.ref == 'refs/heads/main' && '["quality-0","quality-1","quality-2","quality-3","quality-4","models","other"]' || '["quality-0","models","other"]' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -301,7 +305,8 @@ jobs:
 
   # ─────────────────────────────────────────────────────────────
   # 5. GPU tests (PR only, CPU fallback). The edge cases run in stage 4.
-  #    Three parts run at the same time (#184). The next job collects them.
+  #    The parts run at the same time (#184). The next job collects them.
+  #    On main, the quality test has one part for each seed (#185).
   # ─────────────────────────────────────────────────────────────
   gpu-test-parts:
     name: GPU Test Part (${{ matrix.part }})
@@ -310,7 +315,7 @@ jobs:
     strategy:
       fail-fast: false   # the status page needs the results of all parts
       matrix:
-        part: [ quality, models, other ]
+        part: ${{ fromJSON(needs.detect-changes.outputs.gpu_parts) }}
     permissions:
       contents: read
       packages: read
@@ -344,16 +349,16 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: |
-          QUALITY="tests/integration/test_quality_metrics.py"
+          QUALITY="tests/integration/test_quality_metrics.py"; SEED=0
           MODELS="tests/integration/test_output_structure.py tests/integration/test_categorical_labels.py"
           MODELS="$MODELS tests/integration/test_tabsyn_seed.py tests/integration/test_tabsyn_integration.py"
           case "$PART" in
-            quality) SELECT="$QUALITY" ;;
+            quality-*) SELECT="$QUALITY"; SEED="${PART#quality-}" ;;
             models)  SELECT="$MODELS" ;;
             other)   SELECT="tests/"; for file in $QUALITY $MODELS; do SELECT="$SELECT --ignore=$file"; done ;;
             *)       echo "Unknown part: $PART"; exit 1 ;;
           esac
-          docker run --rm -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
+          docker run --rm -e STG_QUALITY_SEEDS="$SEED" -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
             bash -c "pytest $SELECT -m 'not synthcity' \
               --ignore-glob='**/test_edge_cases.py' \
               --ignore-glob='**/test_arf.py' \
@@ -414,7 +419,9 @@ jobs:
       - name: Merge the reports
         id: merge
         if: always()
-        run: python3 scripts/merge_junit.py reports/gpu.xml reports/gpu-part-quality.xml reports/gpu-part-models.xml reports/gpu-part-other.xml
+        env:
+          GPU_PARTS: ${{ needs.detect-changes.outputs.gpu_parts }}
+        run: python3 scripts/merge_junit.py reports/gpu.xml $(jq -r '.[] | "reports/gpu-part-\(.).xml"' <<< "$GPU_PARTS")
       - name: Show the quality metrics (gpu)
         # Numbers only: no limit, so a bad number does not fail the run (#45).
         if: always() && steps.merge.outcome == 'success'
@@ -470,10 +477,12 @@ jobs:
           fi
           df -h /
       - name: Run synthcity tests in Docker
+        env:
+          STG_QUALITY_SEEDS: ${{ needs.detect-changes.outputs.quality_seeds }}
         run: |
           # The image installs stg in editable mode from /app/src, so the
           # mounted checkout is the code under test. Print it to prove it.
-          docker run --rm -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
+          docker run --rm -e STG_QUALITY_SEEDS -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
             bash -c "python -c 'import stg; print(\"stg from\", stg.__file__)' && \
               timeout 55m pytest tests/unit tests/integration --models \"$SYNTHCITY_MODELS\" \
               --junitxml=reports/synthcity.xml -v -rs --tb=short --durations=15"

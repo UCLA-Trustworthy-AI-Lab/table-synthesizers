@@ -79,7 +79,8 @@ QUALITY = [
     ("credit-g: Similarity", "credit", "similarity"),
     ("insurance: R²", "insurance", "r2"), ("insurance: Similarity", "insurance", "similarity"),
 ]
-REAL_ROWS = "*Real training rows*"
+REAL_ROWS, BASELINE = "*Real training rows*", "*Baseline*"
+REFERENCES = (REAL_ROWS, BASELINE)   # rows that are not a model
 
 assert set(MODELS) == set(model_map.MODELS), "keep MODELS in step with tests/model_map.py"
 
@@ -198,20 +199,22 @@ def _record(results, model, sha, run_url, date):
     return {"cells": cells, "failures": failures, "sha": sha, "run_url": run_url, "date": date}
 
 
-def _quality_numbers(result, real=False):
-    scores = (result.get("utility") or {}).get("trtr" if real else "tstr") or {}
-    fidelity = result["fidelity_of_the_training_rows" if real else "fidelity"]
+def _quality_numbers(result, source="tstr"):
+    scores = (result.get("utility") or {}).get(source) or {}
+    fidelity = {"tstr": result["fidelity"], "trtr": result["fidelity_of_the_training_rows"], "baseline": {}}[source]
     numbers = {**scores, "similarity": fidelity.get("sdmetrics_quality_score")}
     return {key: numbers.get(key) for _, table, key in QUALITY if table == result["table"]}
 
 
 def collect_quality(reports_dir):
-    """{model: {table: numbers}} of the quality test, with one more row for the real training rows."""
+    """{model: {table: {key: [number of each seed]}}} of the quality test, with one more row for each reference."""
     results, _ = quality_report.read(os.path.join(reports_dir, f"{stage}.xml") for stage, _ in STAGES)
     out: Dict[str, dict] = defaultdict(dict)
     for result in results:
-        out[result["model"]][result["table"]] = _quality_numbers(result)
-        out[REAL_ROWS][result["table"]] = _quality_numbers(result, real=True)
+        for key, number in _quality_numbers(result).items():
+            out[result["model"]].setdefault(result["table"], {}).setdefault(key, []).append(number)
+        for name, source in ((REAL_ROWS, "trtr"), (BASELINE, "baseline")):   # the same for each seed
+            out[name][result["table"]] = {key: [n] for key, n in _quality_numbers(result, source).items()}
     return out
 
 
@@ -223,8 +226,8 @@ def update_state(reports_dir, sha, run_url, scope="full", selected=None, previou
     state = {"models": dict(old.get("models", {})), "images": dict(old.get("images", {})),
              "publish": old.get("publish"), "quality": dict(old.get("quality", {}))}
     for name, tables in collect_quality(reports_dir).items():
-        if name in tested or name == REAL_ROWS:
-            before = state["quality"].get(name, {}).get("tables", {}) if name == REAL_ROWS else {}
+        if name in tested or name in REFERENCES:
+            before = state["quality"].get(name, {}).get("tables", {}) if name in REFERENCES else {}
             state["quality"][name] = {"tables": {**before, **tables}, "sha": sha, "run_url": run_url, "date": date}
     for model in MODELS:
         if model in tested:
@@ -260,9 +263,14 @@ def _quality_section(state):
     if not rows:
         return lines + ["No quality numbers yet."]
     lines += [
-        "**Do not rank the models with this table.** CI trains each model one time, with short settings and "
-        "one seed. Chance can change a number by 0.05 or more. Use the table to find a defect.",
+        "**Do not rank the models with this table.** CI trains each model with short settings. "
+        "Use the table to find a defect.",
         "",
+        "- A cell shows the mean of all seeds and, in parentheses, the lowest and the highest value. Each seed is one more "
+        "training with other random numbers. **If the ranges of two models overlap, the table does not show which one is better.** "
+        "With one seed there is no range, and chance can change a number by 0.5 or more.",
+        "- **Baseline**: a model that ignores the features. It always predicts the mean or the most frequent class. "
+        "A model with similar numbers does not keep the relations that predict the target.",
         "- **AUC-ROC, F1 and R²**: a random forest learns from the synthetic rows and predicts real rows that the model "
         "did not see. 1 is best. An AUC-ROC of 0.5 is a random guess. The macro F1 gives each class the same weight. An R² of 0 is no better than the mean.",
         "- **Similarity**: how similar the columns and their relations are to real rows. 1 is best. It has the parts of "
@@ -271,13 +279,15 @@ def _quality_section(state):
         "that the table is useful, and a model that copies real rows also gets a high score.",
         "- The summary of each CI run has more numbers, for example exact copies and lost rare labels.",
         "",
-        "| Model | " + " | ".join(title for title, _, _ in QUALITY) + " | Measured |",
-        "|" + "---|" * (len(QUALITY) + 2),
+        "| Model | " + " | ".join(title for title, _, _ in QUALITY) + " | Seeds | Measured |",
+        "|" + "---|" * (len(QUALITY) + 3),
     ]
-    for name in [REAL_ROWS] + MODELS:
+    for name in [*REFERENCES, *MODELS]:
         rec = rows.get(name) or {}
         numbers = [rec.get("tables", {}).get(table, {}).get(key) for _, table, key in QUALITY]
-        cells = ["–" if n is None else f"{n:.3f}" for n in numbers]
+        numbers = [n if isinstance(n, list) else [n] for n in numbers]   # an earlier version wrote one number
+        cells = [quality_report.summarize(n) for n in numbers]
+        cells.append("–" if name in REFERENCES or not rec else str(max(map(len, numbers))))
         measured = f"[`{rec['sha'][:7]}`]({rec['run_url']}) {rec['date']}" if rec else "not measured"
         lines.append(f"| {name} | " + " | ".join(cells) + f" | {measured} |")
     return lines
