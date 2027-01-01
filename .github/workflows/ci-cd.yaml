@@ -421,7 +421,10 @@ jobs:
         if: always()
         env:
           GPU_PARTS: ${{ needs.detect-changes.outputs.gpu_parts }}
-        run: python3 scripts/merge_junit.py reports/gpu.xml $(jq -r '.[] | "reports/gpu-part-\(.).xml"' <<< "$GPU_PARTS")
+        run: |
+          REPORTS=""
+          for part in ${GPU_PARTS//[][\",]/ }; do REPORTS="$REPORTS reports/gpu-part-$part.xml"; done   # a JSON list
+          python3 scripts/merge_junit.py reports/gpu.xml $REPORTS
       - name: Show the quality metrics (gpu)
         # Numbers only: no limit, so a bad number does not fail the run (#45).
         if: always() && steps.merge.outcome == 'success'

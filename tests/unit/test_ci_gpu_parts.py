@@ -6,6 +6,7 @@ always run, and it must fail if a part failed.
 import importlib.util
 import json
 import re
+import shutil
 import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -104,8 +105,8 @@ def test_the_merge_reads_the_report_of_each_part(tmp_path, main):
     fake = tmp_path / "python3"
     fake.write_text('#!/bin/bash\necho "$@"\n')
     fake.chmod(0o755)
-    out = subprocess.run(["bash", "-e", "-c", step["run"]], capture_output=True, text=True, check=True,
-                         env={"GPU_PARTS": json.dumps(_parts(main)), "PATH": f"{tmp_path}:/usr/bin:/bin"}).stdout
+    out = subprocess.run([shutil.which("bash"), "-e", "-c", step["run"]], capture_output=True, text=True, check=True,
+                         env={"GPU_PARTS": json.dumps(_parts(main)), "PATH": str(tmp_path)}).stdout   # no other program: an image has no jq
     assert out.split()[1:] == ["reports/gpu.xml"] + [f"reports/gpu-part-{part}.xml" for part in _parts(main)]
 
 
