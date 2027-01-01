@@ -13,18 +13,22 @@ import test_quality_metrics as quality
 DEFAULTS = Path(quality.__file__).resolve().parents[2] / "src" / "stg" / "default_configs"
 
 
-@pytest.mark.parametrize("model", list(quality.CONFIGS))
-def test_no_fixed_seed_stays_in_the_settings(model):
+def test_no_fixed_seed_stays_in_the_settings():
+    """One test for all models: docs/MODEL_STATUS.md must not count it as a pass of a model that did not run."""
     train, _, _ = quality._read("insurance")
-    path = DEFAULTS / f"default_{model}.json"
-    settings = {**(json.loads(path.read_text()) if path.is_file() else {}), **quality._config(model, "insurance", train, 3)}
-    assert {settings[k] for k in ("seed", "random_state") if settings.get(k) is not None} <= {3}
+    fixed = {}
+    for model in quality.CONFIGS:
+        path = DEFAULTS / f"default_{model}.json"
+        settings = {**(json.loads(path.read_text()) if path.is_file() else {}), **quality._config(model, "insurance", train, 3)}
+        if {settings[k] for k in ("seed", "random_state") if settings.get(k) is not None} - {3}:
+            fixed[model] = settings
+    assert fixed == {}
 
 
-@pytest.mark.parametrize("model", ["CART", "DPCART", "SMOTE", "TabDDPM", "ARF", "BayesianNetwork"])   # the fast ones
+@pytest.mark.parametrize("model", ["CART", "DPCART", "SMOTE", "TabDDPM", "GaussianCopula", "ARF", "BayesianNetwork"])   # the fast ones
 def test_the_seed_changes_the_samples(model):
     train, _, info = quality._read("insurance")
-    first, again, other = (quality.fit_and_sample(model, seed, quality._config(model, "insurance", train, seed), train, info, 200)
+    first, again, other = (quality.train_and_sample(model, "insurance", seed, train, info, 200)
                            for seed in (0, 0, 1))
     assert first.equals(again)
     assert not first.equals(other)

@@ -106,7 +106,10 @@ def read(paths):
                 skipped = case.find("skipped")
                 state = f"skipped ({(skipped.get('message') or 'no reason').splitlines()[0]})" if skipped is not None else "failed"
                 name = re.search(r"\[(\w+)-(.+)\]", case.get("name", ""))
-                notes.add(f"- {f'{name.group(1)} ({name.group(2)})' if name else case.get('name')}: {state}")
+                label = name.group(1) if name else case.get("name")
+                if name and skipped is None:   # a skip has the same reason for each table and seed
+                    label += f" ({name.group(2)})"
+                notes.add(f"- {label}: {state}")
     return results, sorted(notes)
 
 

@@ -16,6 +16,7 @@ import json
 import os
 import platform
 from pathlib import Path
+from unittest import mock
 
 import pandas as pd
 import pytest
@@ -77,6 +78,16 @@ def _config(model, name, train, seed):
     return config
 
 
+def train_and_sample(model, name, seed, train, data_info, rows):
+    config = _config(model, name, train, seed)
+    if model != "GaussianCopula":
+        return fit_and_sample(model, seed, config, train, data_info, rows)
+    # Its library sets a fixed seed at the first sample, so each new model gives the same rows.
+    base = pytest.importorskip("sdv.single_table.base")
+    with mock.patch.object(base, "FIXED_RNG_SEED", base.FIXED_RNG_SEED + seed):
+        return fit_and_sample(model, seed, config, train, data_info, rows)
+
+
 def _cpu():
     """The same seed can give other numbers on another CPU type."""
     info = Path("/proc/cpuinfo")
@@ -93,7 +104,7 @@ def test_record_the_quality(model, name, seed, record_property):
     from stg.evaluate import evaluate
 
     train, holdout, data_info = _read(name)
-    samples = fit_and_sample(model, seed, _config(model, name, train, seed), train, data_info, N_SAMPLES)
+    samples = train_and_sample(model, name, seed, train, data_info, N_SAMPLES)
     result = evaluate(train, holdout, samples, data_info, TABLES[name]["target"])
     record_property("quality", json.dumps({"model": model, "table": name, "seed": seed, "cpu": _cpu(), **result}))
     assert result["rows"]["synthetic"] == N_SAMPLES

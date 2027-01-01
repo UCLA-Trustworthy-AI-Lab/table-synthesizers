@@ -72,8 +72,9 @@ def test_a_model_without_numbers_is_named(tmp_path):
     text = quality_report.render([_report(tmp_path / "gpu.xml", [
         ("CTGAN", "insurance", _result(), ""),
         ("ARF", "insurance", None, '<skipped message="ARF is not installed&#10;Install it with: x"/>'),
+        ("ARF", "credit", None, '<skipped message="ARF is not installed"/>'),
         ("TVAE", "insurance", None, '<failure message="boom">trace</failure>')])])
-    assert "ARF (insurance): skipped (ARF is not installed)" in text
+    assert text.count("ARF: skipped (ARF is not installed)") == 1   # one line for all its tests
     assert "TVAE (insurance): failed" in text
 
 
