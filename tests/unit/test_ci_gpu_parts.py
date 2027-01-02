@@ -145,6 +145,24 @@ def test_each_part_selects_different_test_files(tmp_path):
     assert all((ROOT / f).is_file() for f in others)
 
 
+TEST_JOBS = {"unit-tests", "integration-tests", "edge-case-tests", "gpu-test-parts", "synthcity-tests"}
+
+
+def test_no_test_job_waits_for_another_one():
+    """The wait for the unit tests made a full run 11 minutes longer (#184)."""
+    jobs = _jobs()
+    running = {name for name, job in jobs.items() if any("--junitxml" in s.get("run", "") for s in job["steps"])}
+    assert running == TEST_JOBS   # a new test job must follow this rule too
+    for name in TEST_JOBS:
+        needs = jobs[name]["needs"]
+        assert ([needs] if isinstance(needs, str) else needs) == ["detect-changes"], name
+
+
+def test_the_status_page_waits_for_each_test_job():
+    """Without the report of a job, the page would keep the old result of its stage."""
+    assert (TEST_JOBS - {"gpu-test-parts"}) | {"gpu-tests"} <= set(_jobs()["model-status"]["needs"])
+
+
 def test_the_reports_of_the_parts_do_not_go_to_the_status_page():
     names = [s["with"]["name"] for s in _jobs()["gpu-test-parts"]["steps"] if "upload-artifact" in s.get("uses", "")]
     assert names == ["gpu-part-${{ matrix.part }}"], json.dumps(names)

@@ -108,6 +108,7 @@ jobs:
 
   # ─────────────────────────────────────────────────────────────
   # 2. Unit tests (every event; scope from detect-changes)
+  #    No test job waits for another one: a wait for the unit tests made a full run 11 minutes longer (#184).
   # ─────────────────────────────────────────────────────────────
   unit-tests:
     name: Unit Tests
@@ -189,7 +190,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   integration-tests:
     name: Integration Tests
-    needs: [detect-changes, unit-tests]
+    needs: detect-changes
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -248,8 +249,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   edge-case-tests:
     name: Edge Case Tests
-    # Not after the integration tests: a chain of three stages would set the time of a full run (#184).
-    needs: [detect-changes, unit-tests]
+    needs: detect-changes
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -310,7 +310,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   gpu-test-parts:
     name: GPU Test Part (${{ matrix.part }})
-    needs: [detect-changes, unit-tests]
+    needs: detect-changes
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false   # the status page needs the results of all parts
@@ -393,7 +393,7 @@ jobs:
   # run (always()), and it must fail if a part did not succeed.
   gpu-tests:
     name: GPU Tests (CPU Fallback)
-    needs: [detect-changes, unit-tests, gpu-test-parts]
+    needs: [detect-changes, gpu-test-parts]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -449,7 +449,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   synthcity-tests:
     name: Synthcity Tests
-    needs: [detect-changes, unit-tests]
+    needs: detect-changes
     runs-on: ubuntu-latest
     # A hard stop: a GREAT sampling loop can run for hours.
     timeout-minutes: 60
