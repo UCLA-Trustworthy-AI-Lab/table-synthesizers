@@ -283,9 +283,11 @@ jobs:
             docker buildx build -f docker/Dockerfile.gpu -t "$IMAGE" --load .
           fi
       - name: Run edge case tests in Docker
+        # Trial for #184: four tests at a time, each with one thread. The images do not have
+        # pytest-xdist yet, so this step installs it.
         run: |
-          docker run --rm -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
-            bash -c "pytest tests/integration/test_edge_cases.py $PYTEST_SELECT --junitxml=reports/edge.xml -v -rs --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
+          docker run --rm -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 -v ${{ github.workspace }}:/app -w /app "$IMAGE" \
+            bash -c "uv pip install -q pytest-xdist==3.9.0 execnet==2.1.2 && pytest tests/integration/test_edge_cases.py -n 4 $PYTEST_SELECT --junitxml=reports/edge.xml -v -rs --tb=short; rc=\$?; if [ \$rc -eq 5 ]; then echo No tests selected for this change; rc=0; fi; exit \$rc"
       - name: Record image versions (edge cases)
         if: ${{ !cancelled() }}
         run: |

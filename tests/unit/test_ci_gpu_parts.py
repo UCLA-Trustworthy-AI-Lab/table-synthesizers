@@ -166,3 +166,11 @@ def test_the_status_page_waits_for_each_test_job():
 def test_the_reports_of_the_parts_do_not_go_to_the_status_page():
     names = [s["with"]["name"] for s in _jobs()["gpu-test-parts"]["steps"] if "upload-artifact" in s.get("uses", "")]
     assert names == ["gpu-part-${{ matrix.part }}"], json.dumps(names)
+
+
+def test_the_edge_case_tests_run_four_at_a_time():
+    """One thread for each worker: four workers with four threads each would compete for the four CPUs."""
+    run = next(s["run"] for s in _jobs()["edge-case-tests"]["steps"] if "--junitxml" in s.get("run", ""))
+    assert re.search(r"pytest tests/integration/test_edge_cases\.py -n 4 ", run)
+    assert "-e OMP_NUM_THREADS=1" in run and "-e MKL_NUM_THREADS=1" in run
+    assert re.search(r"uv pip install \S* ?pytest-xdist==[\d.]+ execnet==[\d.]+ && pytest", run)   # exact versions
