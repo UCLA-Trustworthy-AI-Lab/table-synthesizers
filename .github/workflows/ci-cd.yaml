@@ -547,32 +547,12 @@ jobs:
           pattern: report-*
           path: ${{ runner.temp }}/reports   # outside the checkout: git reset keeps it
           merge-multiple: true
-      - name: Read the latest completed GHCR publish run
+      - name: Read the GHCR publish run
+        # It waits up to 10 minutes for the publish of this commit, which starts at the same time as the tests.
         env:
           GH_TOKEN: ${{ github.token }}
           REPORTS: ${{ runner.temp }}/reports
-        run: |
-          mkdir -p "$REPORTS"
-          python3 - <<'PY'
-          import json, os, re, subprocess
-          def gh(*args):
-              return json.loads(subprocess.check_output(["gh", *args]))
-          # A pending run has no job results yet, so read the newest completed one.
-          runs = gh("run", "list", "--workflow", "publish-images.yaml", "--branch", "main",
-                    "--status", "completed", "--limit", "1",
-                    "--json", "databaseId,headSha,status,conclusion,url")
-          if runs:
-              run = runs[0]
-              jobs = gh("run", "view", str(run["databaseId"]), "--json", "jobs")["jobs"]
-              tiers = {}
-              for job in jobs:
-                  m = re.search(r"\((\w+)\)", job["name"])
-                  if m:
-                      tiers[m.group(1)] = job["conclusion"] or job["status"]
-              json.dump({"status": run["status"], "conclusion": run["conclusion"],
-                         "head_sha": run["headSha"], "url": run["url"], "jobs": tiers},
-                        open(os.path.join(os.environ["REPORTS"], "publish.json"), "w"))
-          PY
+        run: python3 scripts/read_publish_run.py "$GITHUB_SHA" "$REPORTS/publish.json"
       - name: Write and commit docs/MODEL_STATUS.md
         env:
           REPORTS: ${{ runner.temp }}/reports
