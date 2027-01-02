@@ -202,7 +202,7 @@ def _record(results, model, sha, run_url, date):
 def _quality_numbers(result, source="tstr"):
     scores = (result.get("utility") or {}).get(source) or {}
     fidelity = {"tstr": result["fidelity"], "trtr": result["fidelity_of_the_training_rows"], "baseline": {}}[source]
-    numbers = {**scores, "similarity": fidelity.get("sdmetrics_quality_score")}
+    numbers = {**scores, "similarity": fidelity.get("similarity_score")}
     return {key: numbers.get(key) for _, table, key in QUALITY if table == result["table"]}
 
 

@@ -29,7 +29,7 @@ def test_new_rows_of_the_same_source_are_good_and_private():
     out = ev.evaluate(TRAIN, HOLDOUT, _table(800, 2), INFO, "c")
     assert out["fidelity"]["column_distance_mean"] < 0.1
     assert out["fidelity"]["correlation_difference_mean"] < 0.07
-    assert out["fidelity"]["sdmetrics_quality_score"] > 0.9
+    assert out["fidelity"]["similarity_score"] > 0.9
     assert out["utility"]["tstr"]["f1_macro"] > 0.85
     assert abs(out["utility"]["tstr"]["f1_macro"] - out["utility"]["trtr"]["f1_macro"]) < 0.08
     assert 0.4 < out["privacy"]["closer_to_train_share"] < 0.6
@@ -54,16 +54,34 @@ def _one_value(table, column, value):
 def test_one_extreme_row_does_not_change_the_score_of_a_label_and_a_number(value):
     """The report of SDMetrics makes the groups of numbers for each table: one row moved them all."""
     good, kinds = _table(800, 2), {"c_l": "categorical", "y_z": "continuous"}
-    normal, extreme, unrelated = (ev._sdmetrics_score(HOLDOUT[list(kinds)], t[list(kinds)], kinds)
+    normal, extreme, unrelated = (ev._similarity_score(HOLDOUT[list(kinds)], t[list(kinds)], kinds)
                                   for t in (good, _one_value(good, "y_z", value), _shuffled(good)))
     assert extreme == pytest.approx(normal, abs=0.01)
     assert unrelated < normal - 0.1   # the pair is in the score
 
 
-def test_the_sdmetrics_score_sees_a_lost_relation():
-    good, bad = (ev.evaluate(TRAIN, HOLDOUT, t, INFO)["fidelity"]["sdmetrics_quality_score"]
+def test_the_similarity_score_sees_a_lost_relation():
+    good, bad = (ev.evaluate(TRAIN, HOLDOUT, t, INFO)["fidelity"]["similarity_score"]
                  for t in (_table(800, 2), _shuffled(TRAIN)))
     assert good > 0.9 and bad < good - 0.1
+
+
+def test_the_old_key_of_the_similarity_score_still_has_the_same_value():
+    """Programs that read metrics/eval.json can use the old name (#185)."""
+    out = ev.evaluate(TRAIN, HOLDOUT, _table(800, 2), INFO)
+    for part in (out["fidelity"], out["fidelity_of_the_training_rows"]):
+        assert part["similarity_score"] is not None
+        assert part["sdmetrics_quality_score"] == part["similarity_score"]
+
+
+def test_without_a_similarity_score_both_keys_are_none(monkeypatch):
+    def fail(*args):
+        raise ImportError("no sdmetrics")
+
+    monkeypatch.setattr(ev, "_similarity_score", fail)
+    part = ev.evaluate(TRAIN, HOLDOUT, _table(800, 2), INFO)["fidelity"]
+    assert part["similarity_score"] is None and part["sdmetrics_quality_score"] is None
+    assert part["sdmetrics_reason"] == "ImportError"
 
 
 @pytest.mark.parametrize("columns", [["x_z", "y_z"], ["g_l", "c_l"], ["x_z"]])
@@ -74,7 +92,7 @@ def test_without_groups_of_numbers_the_score_is_that_of_the_sdmetrics_report(col
     metadata = {"columns": {c: {"sdtype": "categorical" if k == "categorical" else "numerical"} for c, k in kinds.items()}}
     report = QualityReport()
     report.generate(HOLDOUT[columns], _table(800, 2)[columns], metadata, verbose=False)
-    assert ev._sdmetrics_score(HOLDOUT[columns], _table(800, 2)[columns], kinds) == pytest.approx(report.get_score(), abs=1e-5)
+    assert ev._similarity_score(HOLDOUT[columns], _table(800, 2)[columns], kinds) == pytest.approx(report.get_score(), abs=1e-5)
 
 
 def test_values_outside_the_range_of_the_training_are_counted():

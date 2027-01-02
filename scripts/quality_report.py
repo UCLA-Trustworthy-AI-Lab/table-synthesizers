@@ -18,7 +18,7 @@ MODULE = "test_quality_metrics"
 SCORES = {"regression": [("R²", "r2"), ("RMSE", "rmse"), ("MAE", "mae")],
           "classification": [("AUC-ROC", "roc_auc_macro"), ("F1 (macro)", "f1_macro"), ("Accuracy", "accuracy")]}
 FIDELITY = [("Column distance", "column_distance_mean"), ("Correlation difference", "correlation_difference_mean"),
-            ("Similarity score", "sdmetrics_quality_score")]
+            ("Similarity score", "similarity_score")]
 INTRO = """## Quality of the synthetic tables
 
 Each model trained with the short settings of the CI tests, one time for each seed. A cell shows the mean and, in parentheses, the lowest and the highest value of the seeds. **These numbers do not make the run fail.** \

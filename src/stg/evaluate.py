@@ -83,8 +83,8 @@ def _correlation(table, labels, kinds):
         return np.nan_to_num(np.atleast_2d(np.corrcoef(parts))) if parts else np.zeros((0, 0))
 
 
-def _sdmetrics_score(real, syn, kinds):
-    """The quality score of SDMetrics, but with the same groups of numbers for both tables.
+def _similarity_score(real, syn, kinds):
+    """The parts of the SDMetrics quality score, but with the same groups of numbers for both tables.
 
     For a pair of a label and a number, the QualityReport of SDMetrics cuts the numbers of each table into
     10 groups from its own minimum to its own maximum. One extreme row then moves all the groups: it
@@ -120,7 +120,7 @@ def fidelity(real, syn, kinds):
     labels = {c: np.unique(real[c].dropna()) for c, k in kinds.items() if k == "categorical"}
     keep = [t.dropna() for t in (real, syn)]
     out = {"column_distance": columns, "column_distance_mean": _value(np.mean(known)) if known else None,
-           "correlation_difference_mean": None, "sdmetrics_quality_score": None}
+           "correlation_difference_mean": None, "similarity_score": None}
     if min(map(len, keep)) >= 2:
         a, b = (_correlation(t, labels, kinds) for t in keep)
         upper = np.triu_indices(len(a), 1)
@@ -129,9 +129,10 @@ def fidelity(real, syn, kinds):
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            out["sdmetrics_quality_score"] = _sdmetrics_score(real, syn, kinds)
+            out["similarity_score"] = _similarity_score(real, syn, kinds)
     except Exception as error:   # a number less, not a failed evaluation
         out["sdmetrics_reason"] = type(error).__name__
+    out["sdmetrics_quality_score"] = out["similarity_score"]   # the old name, for programs that read it (#185)
     return out
 
 
