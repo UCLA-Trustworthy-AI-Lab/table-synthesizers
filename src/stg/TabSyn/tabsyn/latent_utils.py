@@ -1,5 +1,6 @@
 import os
 import json
+import pickle
 import numpy as np
 import pandas as pd
 import torch
@@ -45,6 +46,31 @@ def get_input_train(args):
     train_z = train_z.view(B, in_dim)
 
     return train_z, curr_dir, dataset_dir, ckpt_dir, info
+
+
+# stg: sampling needs only these facts of the training rows, so a saved model does not hold the rows
+def save_sampling_inputs(args, train_z, info, ckpt_dir):
+    """train_z: the latent codes of the training rows, one row for each training row."""
+    *_, categories, d_numerical, num_inverse, cat_inverse = preprocess(
+        os.path.join('data', args.dataname), task_type=info['task_type'], inverse=True)
+    with open(os.path.join(ckpt_dir, 'sampling.pkl'), 'wb') as f:
+        pickle.dump({'mean': train_z.mean(0).numpy(), 'rows': len(train_z), 'categories': categories,
+                     'd_numerical': d_numerical, 'num_inverse': num_inverse, 'cat_inverse': cat_inverse}, f)
+
+
+def get_sampling_inputs(args):
+    """(the facts of save_sampling_inputs, the folder of the diffusion model, info with the decoder)"""
+    ckpt_dir = f'tabsyn/ckpt/{args.dataname}'
+    with open(os.path.join(ckpt_dir, 'sampling.pkl'), 'rb') as f:
+        inputs = pickle.load(f)
+    with open(os.path.join('data', args.dataname, 'info.json'), 'r') as f:
+        info = json.load(f)
+    info['token_dim'] = 4
+    info['pre_decoder'] = Decoder_model(2, inputs['d_numerical'], inputs['categories'], info['token_dim'],
+                                        n_head=1, factor=32)
+    info['pre_decoder'].load_state_dict(torch.load(f'data/TabSyn/ckpt/{args.dataname}/decoder.pt',
+                                                   map_location='cpu', weights_only=True))
+    return inputs, ckpt_dir, info
 
 
 def get_input_generate(args):

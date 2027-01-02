@@ -9,7 +9,7 @@ import time
 
 from tqdm import tqdm
 from .model import MLPDiffusion, Model
-from .latent_utils import get_input_train
+from .latent_utils import get_input_train, save_sampling_inputs
 from . import stg_metrics
 
 warnings.filterwarnings('ignore')
@@ -18,12 +18,13 @@ warnings.filterwarnings('ignore')
 def main(args): 
     device = args.device
 
-    train_z, _, _, ckpt_path, _ = get_input_train(args)
+    train_z, _, _, ckpt_path, info = get_input_train(args)
 
     print(ckpt_path)
 
     if not os.path.exists(ckpt_path):
         os.makedirs(ckpt_path)
+    save_sampling_inputs(args, train_z, info, ckpt_path)  # stg
 
     in_dim = train_z.shape[1] 
 

@@ -4,6 +4,7 @@ import torch
 import time
 from typing import Optional
 
+from .. import model_file
 from ..base import BaseSynthesizer
 from ..table_facts import TableFacts
 from ..training import TrainingProgress
@@ -164,6 +165,33 @@ class AutoDiffSynthesizer(BaseSynthesizer):
                              "numbers of the text labels. It contains the full training table, so do not share it. "
                              "Train again, and delete the file.")
         super().__setstate__(state)
+
+    def get_state(self):
+        """The weights, and what the decoder needs to make a table. No training rows."""
+        if self.ds is None or self.score is None:
+            return {"network": None}
+        decode, latent, low, high = self.ds
+        network = decode.__self__   # ds holds the method DeapStack.decoder
+        return {"network": network.state_dict(), "score": self.score.state_dict(), "width": latent.shape[1],
+                "sizes": {"n_bins": network.n_bins, "n_cats": network.n_cats, "n_nums": network.n_nums,
+                          "cards": [layer.out_features for layer in network.cats_linears]},
+                "low": low, "high": high, "table": self._table, "decoder": self._decoder}
+
+    def load_state(self, checkpoint):
+        state = model_file.load(checkpoint)
+        if state["network"] is None:
+            self.ds = self.score = None
+            return
+        self.set_device()
+        width = state["width"]
+        network = ae.make_network(width, **state["sizes"]).to(self._device)
+        network.load_state_dict(state["network"])
+        self.score = TabDiff.make_score_network(width).to(self._device)
+        self.score.load_state_dict(state["score"])
+        low, high = state["low"].to(self._device), state["high"].to(self._device)
+        self.ds = (network.decoder, low.new_empty((0, width)), low, high)
+        self._table, self._decoder = state["table"], state["decoder"]
+        self.model_loaded = True
 
     def _train(self, train_data):
         """Not used - we override train() directly."""

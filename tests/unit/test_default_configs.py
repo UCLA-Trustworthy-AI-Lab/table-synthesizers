@@ -8,7 +8,8 @@ import stg
 from stg import service
 
 PACKAGE = Path(stg.__file__).resolve().parent
-LENGTH = {"CTGAN": "epochs", "TVAE": "epochs", "TabDDPM": "steps"}   # the setting for the length of the training
+LENGTH = {"CTGAN": "epochs", "TVAE": "epochs", "TabDDPM": "steps",
+          "TabDiff": "epochs", "AutoDiff": "n_epochs", "TabSyn": "epochs"}   # the setting for the length of the training
 
 
 @pytest.mark.parametrize("model", service.MODELS)

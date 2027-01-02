@@ -8,7 +8,7 @@ A comprehensive Python library for generating synthetic tabular data using 20 ma
 - **Simple DataFrame Interface** - direct pandas DataFrame input with automatic encoding
 - **GPU Acceleration** - CUDA and Apple Silicon (MPS) support with automatic device detection
 - **Privacy-Preserving Options** - differential privacy with AIM, DPCART and PATECTGAN. Read the limits in the privacy section below
-- **Externalized Configuration** - JSON config files for 15 models, with runtime overrides
+- **Externalized Configuration** - JSON config files for 16 models, with runtime overrides
 - **Iterative Training** - batch training across multiple datasets
 - **WandB Integration** - experiment tracking and monitoring
 - **Comprehensive Testing** - unit, integration, edge-case, and benchmark test suites
@@ -168,7 +168,7 @@ docker run --rm -v "$PWD/work":/work \
 
 #### Service modes: keep the trained model
 
-`main.py` discards the model at the end of the run. The service modes keep it, so you can sample again without training. They read and write folders only, and they need no network. They support CTGAN, TVAE, TabDDPM and AIM. TabDDPM is only in the GPU image.
+`main.py` discards the model at the end of the run. The service modes keep it, so you can sample again without training. They read and write folders only, and they need no network. They support CTGAN, TVAE, TabDDPM, AIM, TabDiff, AutoDiff and TabSyn. The GPU image has all of them. TabDiff and TabSyn with `epochs` of 1 or less, or with a table of one column, do not train, so the service refuses them.
 
 ```bash
 image=ghcr.io/ucla-trustworthy-ai-lab/table-synthesizers-gpu:latest
@@ -746,7 +746,7 @@ synth = TableSynthesizer('DPCART', config={
 >
 > - SMOTE, TabPFGen, TabPFNUnsupervised and Identity contain **the full training table**, because they need it to make samples. This is also true for TabSyn and TabDiff with `epochs` of 1 or less, or with a table of one column. The save prints a warning. Do not share these files.
 > - CLLM contains a few real rows (`n_examples`), because its prompt shows them. A saved CLLM model does not contain the API key, so set `OPENAI_API_KEY` before you use a loaded model. A pickle from an earlier version can contain the key. BayesianNetwork has one state for each different value of a column. If a value has fewer than 10 rows, the network can show real rows. GaussianCopula with the `gaussian_kde` distribution contains the training columns. The save prints a warning in these cases.
-> - ARF, AutoDiff, CTGAN, GaussianCopula, GREAT, NFlow, TabDDPM, TabSyn and TVAE do not contain the training rows. The files still contain facts from the table, such as the limits of each numeric column and the labels of each text column. AutoDiff and TabDDPM keep up to 1,000 sorted values of each numeric column, and many of them can be real values. GREAT keeps all values of the last column. Remove columns such as names and IDs before the training.
+> - ARF, AutoDiff, CTGAN, GaussianCopula, GREAT, NFlow, TabDDPM, TabSyn and TVAE do not contain the training rows. The files still contain facts from the table, such as the limits of each numeric column and the labels of each text column. AutoDiff, TabDDPM and TabSyn keep up to 1,000 sorted values of each numeric column, and many of them can be real values. GREAT keeps all values of the last column. Remove columns such as names and IDs before the training.
 > - A file from an earlier version can contain the full training table. Load it, save it again, and delete the old file. AutoDiff cannot load such a file if the table has a text column, so train that model again.
 
 > **Warning: read the limits of TabDiff before you save a model or make a short run.**

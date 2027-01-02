@@ -42,6 +42,19 @@ def pandas_classes():
             (pd.NA, "pandas._libs.missing.NA"), (pd.NA, "pandas.NA")]   # pandas 2 and pandas 3
 
 
+def read_part(path):
+    """A file that becomes a part of a model file. torch.save needs 50% more space for bytes than for a tensor."""
+    with open(path, "rb") as f:
+        return torch.frombuffer(bytearray(f.read()), dtype=torch.uint8)
+
+
+def write_part(part, path):
+    """Write a part as a file again. An earlier version kept a part as bytes."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(part if isinstance(part, bytes) else part.cpu().numpy().tobytes())
+
+
 def load(source, classes=None):
     """The content of a model file. ``source`` can also be the content itself.
 

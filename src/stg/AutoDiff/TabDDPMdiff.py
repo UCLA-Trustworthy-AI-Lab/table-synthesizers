@@ -354,6 +354,11 @@ class MLPDiffusion(nn.Module):
         return self.mlp(x)
 
 
+def make_score_network(width):
+    """width: the number of latent features."""
+    return MLPDiffusion(width, {'d_in': width, 'd_layers': [256, 256], 'dropout': 0.0, 'd_out': width})
+
+
 def train_diffusion(latent_features, T, eps, sigma, lr, \
                     num_batches_per_epoch, maximum_learning_rate, weight_decay, n_epochs, batch_size, device=None,
                     progress=None):
@@ -364,14 +369,7 @@ def train_diffusion(latent_features, T, eps, sigma, lr, \
     # Ensure batch_size doesn't exceed dataset size
     batch_size = min(batch_size, latent_features.shape[0])
 
-    rtdl_params={
-        'd_in': latent_features.shape[1],
-        'd_layers': [256,256],
-        'dropout': 0.0,
-        'd_out': latent_features.shape[1],
-    }
-        
-    ScoreNet = MLPDiffusion(latent_features.shape[1], rtdl_params).to(device)
+    ScoreNet = make_score_network(latent_features.shape[1]).to(device)
     if torch.cuda.is_available() and torch.cuda.device_count() > 1 and str(device).startswith('cuda'):
         ScoreNet_Parallel = torch.nn.DataParallel(ScoreNet)
     else:
