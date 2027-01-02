@@ -203,7 +203,9 @@ synth = TableSynthesizer('DPCART', config={
 >
 > - `epsilon` is the total cost of one `fit()`, with `delta`. The limits of DPCART about `domain`, `missing_columns`, the seed, z-scores and the missing expert review are also true for PATECTGAN.
 > - **Give `domain` for each numeric column.** On `insurance.csv` (1,338 rows, 7 columns) with `epsilon` 1 and no `domain`, the noise hid the range of each numeric column, and the numbers were not usable. `fit()` prints a warning if this occurs. With `domain`, or with `epsilon` 10, the model kept the distribution of each column.
-> - **The model almost loses the relations between the columns.** On the same table, the correlation of `smoker` and `charges` was -0.11 to 0.08 for `epsilon` 1 to 10. The real value is 0.79. With 10 times more rows, it was 0.10 to 0.27. If the relations are important, use AIM or DPCART.
+> - **The model almost loses the relations between the columns.** On the same table, the correlation of `smoker` and `charges` was -0.11 to 0.08 for `epsilon` 1 to 10. The real value is 0.79. With 10 times more rows, it was 0.10 to 0.27.
+> - **A larger `epsilon` or a longer training does not solve this.** We trained a model on the synthetic rows of the same table and measured how well it predicts `charges` (R²). Real rows give 0.81, and a model that always predicts the mean gives about 0. PATECTGAN gave -0.07 with `epsilon` 3, -0.10 with 10, and -0.07 with 1,000. With `epsilon` 100,000 and 10 times more epochs, it gave 0.07. The relations are lost between the teachers and the generator. See [#195](https://github.com/UCLA-Trustworthy-AI-Lab/table-synthesizers/issues/195) for the measurements.
+> - **If the relations are important, use AIM.** It gave an R² of 0.31 on the same table with `epsilon` 10. DPCART needs a large `epsilon` on a table of this size: it gave -0.03 with `epsilon_per_tree` 1 (7 in total), and 0.67 with 10 (70 in total, which is very weak protection).
 > - A checkpoint of an earlier version contains the training rows. Delete the file and train again.
 
 > **Warning: read the limits of TabDiff before you save a model or make a short run.**
@@ -220,7 +222,7 @@ synth = TableSynthesizer('DPCART', config={
 | General purpose | TVAE | Fast, good quality |
 | Large datasets | CTGAN | Handles scale well |
 | High quality | TabDDPM | Best generation quality |
-| Privacy required | AIM or DPCART | Differential privacy. Read the limits of AIM and DPCART above. PATECTGAN almost loses the relations between columns |
+| Privacy required | AIM | Differential privacy. Read the limits of AIM above. DPCART needs a large `epsilon` on a small table. PATECTGAN almost loses the relations between columns |
 | Imbalanced data | SMOTE | Designed for imbalance |
 | Interpretability | CART | Decision tree based |
 | Causal modeling | BayesianNetwork | Learns dependencies |
