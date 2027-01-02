@@ -80,3 +80,60 @@ def test_no_row_is_a_repeat_of_another_row():
     assert len(few) == 60 and len(many) == 250
     assert not few.duplicated().any() and not many.duplicated().any()
     pd.testing.assert_frame_equal(many.head(54), few.head(54))   # the first batch is always the same
+
+
+# ---- save and load ----
+
+def _table(rows=211):
+    rng = np.random.default_rng(0)
+    return pd.DataFrame({"x": rng.normal(size=rows), "label": rng.choice(["a", "b"], rows), "y": rng.normal(size=rows)})
+
+
+@pytest.fixture(scope="module")
+def trained():
+    with TableSynthesizer("TabSyn", {"epochs": 3, "seed": 1}).model as model:
+        model.train(_table())
+        yield model
+
+
+def test_a_saved_model_gives_the_same_samples_without_the_files_of_the_training(trained, tmp_path):
+    torch.save(trained.get_state(), tmp_path / "model.pt")
+    with TableSynthesizer("TabSyn", {"epochs": 3}).model as loaded:
+        loaded.load_state(tmp_path / "model.pt")
+        loaded.set_seed(1)   # the file holds no seed
+        pd.testing.assert_frame_equal(loaded.sample(20, return_dataframe=True), trained.sample(20, return_dataframe=True))
+        loaded.set_seed(2)
+        assert not loaded.sample(20, return_dataframe=True).equals(trained.sample(20, return_dataframe=True))
+
+
+def test_the_saved_files_hold_no_training_rows(trained):
+    files = trained.get_state()["files"]
+    assert set(files) == {"info.json", "decoder.pt", "model.pt", "sampling.pkl"}   # and not train_z.npy or a table
+    values = {repr(v) for v in _table()["x"]}
+    for name, part in files.items():
+        content = part.numpy().tobytes()
+        assert not any(v.encode() in content for v in values), name
+        for dtype in (np.float32, np.float64):
+            rows = _table()[["x", "y"]].to_numpy(dtype)[:50]
+            assert not any(row.tobytes() in content for row in rows), name
+
+
+def test_a_model_without_its_files_cannot_be_saved():
+    model = TableSynthesizer("TabSyn", {"epochs": 3}).model
+    model.train(_table())
+    model.cleanup()
+    with pytest.raises(RuntimeError, match="no trained weights"):
+        model.get_state()
+
+
+@pytest.mark.parametrize("epochs", [None, 1])
+def test_a_model_that_did_not_train_keeps_its_state(epochs, caplog):
+    """With one epoch, the samples are copies of rows. The file must hold them, and the save says it."""
+    model, loaded = (TableSynthesizer("TabSyn", {"epochs": 1}).model for _ in range(2))
+    if epochs:
+        model.train(_table())
+    loaded.load_state(model.get_state())
+    assert loaded.trained is bool(epochs)
+    assert len([r for r in caplog.records if "Do not share" in r.message]) == bool(epochs)
+    if epochs:
+        assert loaded.sample(5, return_dataframe=True).shape == (5, 3)

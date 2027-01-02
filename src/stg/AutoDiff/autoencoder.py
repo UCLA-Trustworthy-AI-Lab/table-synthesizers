@@ -139,6 +139,11 @@ def softmax_with_max(predictions):
     
     return max_indices
 
+def make_network(width, n_bins, n_cats, n_nums, cards):
+    """width: the number of encoded columns. The latent code has the same width."""
+    return DeapStack(n_bins, n_cats, n_nums, cards, width, hidden_size=128, bottleneck_size=width, num_layers=3)
+
+
 def train_autoencoder(df, hidden_size, num_layers, lr, weight_decay, n_epochs, batch_size, threshold, device=None,
                       progress=None, num_batches_per_epoch=50):
     """progress: a stg.training.TrainingProgress, or None. Each batch is one step."""
@@ -152,7 +157,7 @@ def train_autoencoder(df, hidden_size, num_layers, lr, weight_decay, n_epochs, b
     n_bins = datatype_info['n_bins']; n_cats = datatype_info['n_cats']
     n_nums = datatype_info['n_nums']; cards = datatype_info['cards']
 
-    DS = DeapStack(n_bins, n_cats, n_nums, cards, data.shape[1], hidden_size=128, bottleneck_size=data.shape[1], num_layers=3).to(device)
+    DS = make_network(data.shape[1], n_bins, n_cats, n_nums, cards).to(device)
 
     optimizer = Adam(DS.parameters(), lr=lr, weight_decay=weight_decay)
 

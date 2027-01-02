@@ -59,3 +59,18 @@ def test_no_seed_is_the_same_as_seed_0():
 def test_a_second_sample_call_gives_the_same_rows():
     _, (first, second) = _first_run(random_state=1)
     pd.testing.assert_frame_equal(first, second)
+
+
+def test_a_loaded_model_samples_with_a_new_seed_and_opens_a_file_with_bytes():
+    """An earlier version kept the files of the weights as bytes."""
+    table = pd.DataFrame({"x": np.linspace(-1, 1, 200), "label": ["a", "b"] * 100, "y": np.linspace(0, 3, 200)})
+    with TableSynthesizer("TabDiff", {"epochs": 3, "random_state": 1}).model as trained:
+        trained.train(table)
+        expected, state = trained.sample(20, return_dataframe=True), trained.get_state()
+    state["files"] = {name: part.numpy().tobytes() for name, part in state["files"].items()}
+    with TableSynthesizer("TabDiff", {"epochs": 3}).model as loaded:
+        loaded.load_state(state)
+        loaded.set_seed(1)
+        pd.testing.assert_frame_equal(loaded.sample(20, return_dataframe=True), expected)
+        loaded.set_seed(2)
+        assert not loaded.sample(20, return_dataframe=True).equals(expected)

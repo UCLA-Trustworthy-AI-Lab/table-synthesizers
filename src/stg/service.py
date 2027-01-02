@@ -42,7 +42,10 @@ from stg.log_setup import SECRET_KEY
 
 MODES = ("train", "sample", "probe")
 # The models that tests/test_service.py trains, saves, loads and samples.
-MODELS = ("CTGAN", "TVAE", "TabDDPM", "AIM")
+MODELS = ("CTGAN", "TVAE", "TabDDPM", "AIM", "TabDiff", "AutoDiff", "TabSyn")
+# These models take a table and not a tensor. A label goes in as text, because some of them guess
+# from the type of a column if it holds labels.
+TABLE_MODELS = ("TabDiff", "AutoDiff", "TabSyn")
 # The noise of these models protects the training rows. A person who knows the seed can remove it.
 NO_TRAINING_SEED = ("AIM",)
 INPUT_FILES = ("transform_output.csv", "checkpoint.json", "data_info.json")
@@ -131,6 +134,22 @@ def _samples_name(meta, count, day, run_id=None, form=None):
         raise InvalidInput(str(error)) from error
 
 
+def _with_text_labels(table, reference):
+    labels = [name for name, facts in reference["columns"].items() if facts["kind"] == "categorical"]
+    numbers = [name for name in table.columns if name not in labels]
+    return table.astype({**dict.fromkeys(labels, str), **dict.fromkeys(numbers, float)})
+
+
+def _sampled_table(synthesizer, meta, count):
+    """The samples, with the columns and the label numbers of the training input."""
+    import pandas as pd
+
+    if meta["model"] in TABLE_MODELS:
+        table = synthesizer.sample(count, return_dataframe=True)[meta["columns"]]
+        return table.apply(pd.to_numeric, errors="coerce")   # the output check finds a value that is not a number
+    return pd.DataFrame(synthesizer.sample(count).detach().cpu().numpy(), columns=meta["columns"])
+
+
 # ---- train -----------------------------------------------------------------
 
 def train(env):
@@ -183,7 +202,11 @@ def train(env):
         meta["seed"] = _new_seed() if config.get("seed") is None else config["seed"]
         synthesizer.model.set_seed(meta["seed"])
     with SystemMonitor(recorder, path=os.getcwd()):
-        synthesizer.fit(DataLoader(rows, batch_size=32, shuffle=True))
+        synthesizer.fit(_with_text_labels(table, meta["reference"]) if model in TABLE_MODELS
+                        else DataLoader(rows, batch_size=32, shuffle=True))
+    copies = synthesizer.model._rows_in_saved_model()
+    if copies:
+        raise InvalidInput(f"With this input and these settings, the {model} model file would hold {copies}.")
 
     (target / "metrics").mkdir(parents=True, exist_ok=True)
     (target / "metrics" / "train.jsonl").write_bytes(recorder.train_jsonl())
@@ -229,8 +252,6 @@ def sample(env):
 
 
 def _sample(env, count, source, target, extra):
-    import pandas as pd
-
     from stg.output_check import check
     from stg.tableSynthesizer import TableSynthesizer
 
@@ -249,7 +270,7 @@ def _sample(env, count, source, target, extra):
     synthesizer = TableSynthesizer(meta["model"], meta["config"], meta["data_info"])
     synthesizer.load_checkpoint(source / "model.pt")
     synthesizer.model.set_seed(seed)   # after the load, because a model file can hold the seed of its training
-    table = pd.DataFrame(synthesizer.sample(count).detach().cpu().numpy(), columns=meta["columns"])
+    table = _sampled_table(synthesizer, meta, count)
 
     result = check(table, meta["reference"], count)
     target.mkdir(parents=True, exist_ok=True)

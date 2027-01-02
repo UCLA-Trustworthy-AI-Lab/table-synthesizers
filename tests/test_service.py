@@ -1,5 +1,6 @@
 """The service modes: train a model and keep it, then sample from it, with folders only."""
 import hashlib
+import io
 import json
 import os
 import re
@@ -15,10 +16,12 @@ import torch
 
 from stg import service
 from stg.AIM.AIM import AIM_AVAILABLE
-from stg.tableSynthesizer import DEFAULT_MODELS
+from stg.tableSynthesizer import DEFAULT_MODELS, TableSynthesizer
 
 CONFIG = {"CTGAN": {"epochs": 2, "batch_size": 50}, "TVAE": {"epochs": 2, "batch_size": 50},
-          "TabDDPM": {"steps": 20, "num_timesteps": 10}, "AIM": {}}
+          "TabDDPM": {"steps": 20, "num_timesteps": 10}, "AIM": {},
+          "TabDiff": {"epochs": 2, "num_diffusion_steps": 5}, "TabSyn": {"epochs": 2},
+          "AutoDiff": {"n_epochs": 2, "diff_n_epochs": 2, "num_batches_per_epoch": 5}}
 # AIM is always in DEFAULT_MODELS, also when its library is not installed.
 INSTALLED = {m for m in DEFAULT_MODELS if m != "AIM" or AIM_AVAILABLE}
 MODELS = [pytest.param(m, marks=pytest.mark.skipif(m not in INSTALLED, reason=f"{m} is not installed"))
@@ -194,7 +197,33 @@ def test_a_missing_input_file_is_named(run, name):
 
 def test_an_unsupported_model_is_refused(run):
     assert run.train(STG_MODEL="Identity") == 2
-    assert "CTGAN, TVAE, TabDDPM, AIM" in run.reason.read_text()
+    assert "CTGAN, TVAE, TabDDPM, AIM, TabDiff, AutoDiff, TabSyn" in run.reason.read_text()
+
+
+@pytest.mark.parametrize("model", [p for p in MODELS if p.values[0] in service.TABLE_MODELS])
+def test_a_label_reaches_a_table_model_as_text_and_comes_back_as_its_number(tmp_path, model, monkeypatch):
+    """AutoDiff guesses from the type of a column if it holds labels."""
+    run, seen = Run(tmp_path, model), []
+    labels = ["7", "0", "12"]   # text order is not number order
+    table = pd.read_csv(run.input / "transform_output.csv")
+    table["g_l"] = table["g_l"].map(lambda v: int(labels[v]))
+    table.to_csv(run.input / "transform_output.csv", index=False)
+    fit = TableSynthesizer.fit
+    monkeypatch.setattr(TableSynthesizer, "fit", lambda self, data: (seen.append(data), fit(self, data))[1])
+    assert run.train() == 0, run.reason.read_text()
+    assert set(seen[0]["g_l"]) == set(labels) and seen[0]["x_z"].dtype == float
+    assert run.sample(STG_SAMPLES="200") == 0, run.reason.read_text()   # the output check refuses an unknown label
+    samples = pd.read_csv(run.samples())
+    assert samples["g_l"].dtype.kind in "if" and samples["g_l"].nunique() > 1
+
+
+@pytest.mark.parametrize("model", ["TabDiff", "TabSyn"])
+def test_a_run_that_would_copy_the_training_rows_is_refused(tmp_path, model):
+    """With one epoch these models do not train, and their samples are copies of rows."""
+    run = Run(tmp_path, model)
+    (run.input / "config.json").write_text(json.dumps({"epochs": 1}))
+    assert run.train() == 2
+    assert "full training table" in run.reason.read_text() and not (run.model / "model.pt").exists()
 
 
 def test_a_secret_in_the_config_is_refused_and_not_printed(run):
@@ -303,6 +332,19 @@ def test_the_service_names_no_cloud_provider(name):
         assert word not in text, word
 
 
+def _write_the_weights_again(folder):
+    state = torch.load(folder / "model.pt", map_location="cpu", weights_only=False)
+    for name, content in state["files"].items():
+        if name.endswith(".pt"):
+            buffer = io.BytesIO()
+            torch.save(torch.load(io.BytesIO(content.numpy().tobytes()), weights_only=False), buffer)
+            assert b"cuda:0" in buffer.getvalue()
+            state["files"][name] = torch.frombuffer(bytearray(buffer.getvalue()), dtype=torch.uint8)
+    torch.save(state, folder / "model.pt")
+    meta = json.loads((folder / "run_meta.json").read_text())
+    (folder / "run_meta.json").write_text(json.dumps({**meta, "model_sha256": _sha(folder / "model.pt")}))
+
+
 @pytest.mark.parametrize("model", MODELS)
 def test_a_model_from_a_gpu_can_sample_on_a_cpu(tmp_path, model, monkeypatch):
     """Train on a GPU machine, then sample on a CPU machine, which costs less."""
@@ -310,6 +352,8 @@ def test_a_model_from_a_gpu_can_sample_on_a_cpu(tmp_path, model, monkeypatch):
     with monkeypatch.context() as gpu:  # the file says that each tensor was on a GPU
         gpu.setattr(torch.serialization, "location_tag", lambda storage: "cuda:0")
         assert run.train() == 0, run.reason.read_text()
+        if model in ("TabDiff", "TabSyn"):  # a subprocess writes the files of the weights
+            _write_the_weights_again(run.model)
     if model != "AIM":  # AIM uses only the CPU, and its file has no tensors
         assert b"cuda:0" in (run.model / "model.pt").read_bytes()
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)

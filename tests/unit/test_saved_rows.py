@@ -125,6 +125,35 @@ def test_loaded_model_gives_the_same_samples_in_a_new_process(model, tmp_path):
     pd.testing.assert_frame_equal(pd.read_pickle(tmp_path / "table.pkl"), _sample(fitted))
 
 
+def test_autodiff_state_gives_the_same_samples_in_a_new_model(tmp_path):
+    fitted = _fit("AutoDiff")
+    torch.save(fitted.get_state(), tmp_path / "model.pt")
+    loaded = _model("AutoDiff", "AutoDiff.autodiff_synthesizer", {})
+    loaded.load_state(tmp_path / "model.pt")
+    pd.testing.assert_frame_equal(_sample(loaded), _sample(fitted))
+    assert loaded.sample().shape == (N, 6)   # the default number of rows
+    assert _rows_in(loaded) == []
+
+
+def test_autodiff_state_holds_weights_and_no_network_object():
+    """A file with a network object stops working if its code moves to a different module."""
+    state = _fit("AutoDiff").get_state()
+
+    class Finder(pickle.Pickler):
+        def persistent_id(self, obj):
+            assert not isinstance(obj, torch.nn.Module)
+
+    Finder(io.BytesIO()).dump(state)
+    assert state["network"] and state["score"]
+
+
+def test_autodiff_without_a_training_has_an_empty_state():
+    new, loaded = (_model("AutoDiff", "AutoDiff.autodiff_synthesizer", {}) for _ in range(2))
+    loaded.load_state(new.get_state())
+    with pytest.raises(RuntimeError, match="trained"):
+        loaded.sample(3)
+
+
 @pytest.mark.parametrize("model", ["GaussianCopula", "ARF", "NFlow"])
 def test_an_old_file_loses_its_table_when_it_loads(model, caplog):
     new = _fit(model)

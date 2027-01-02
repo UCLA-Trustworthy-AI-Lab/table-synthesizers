@@ -6,7 +6,7 @@ import warnings
 import time
 
 from .model import MLPDiffusion, Model
-from .latent_utils import get_input_generate, recover_data, split_num_cat_target
+from .latent_utils import get_sampling_inputs, recover_data, split_num_cat_target
 from .diffusion_utils import sample
 
 warnings.filterwarnings('ignore')
@@ -20,16 +20,17 @@ def main(args):
     steps = args.steps
     save_path = args.save_path
 
-    train_z, _, _, ckpt_path, info, num_inverse, cat_inverse = get_input_generate(args)
-    in_dim = train_z.shape[1] 
-
-    mean = train_z.mean(0)
+    # stg: upstream reads the latent codes of all training rows here, and fits the conversion on the rows again
+    inputs, ckpt_path, info = get_sampling_inputs(args)
+    num_inverse, cat_inverse = inputs['num_inverse'], inputs['cat_inverse']
+    mean = torch.tensor(inputs['mean'])
+    in_dim = len(mean)
 
     denoise_fn = MLPDiffusion(in_dim, 1024).to(device)
     
-    model = Model(denoise_fn = denoise_fn, hid_dim = train_z.shape[1]).to(device)
+    model = Model(denoise_fn = denoise_fn, hid_dim = in_dim).to(device)
 
-    model.load_state_dict(torch.load(f'{ckpt_path}/model.pt', weights_only=True))
+    model.load_state_dict(torch.load(f'{ckpt_path}/model.pt', map_location=device, weights_only=True))
 
     '''
         Generating samples    
@@ -38,7 +39,7 @@ def main(args):
 
     # The first batch always has the size of the training part (90% of the table), so its rows do
     # not depend on the number of rows that the user asks for. More batches follow if necessary.
-    first = train_z.shape[0]
+    first = inputs['rows']
     num_samples = args.num_samples or first
     tables, done = [], 0
     while done < num_samples:

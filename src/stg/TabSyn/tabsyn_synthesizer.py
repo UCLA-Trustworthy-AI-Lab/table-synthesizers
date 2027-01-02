@@ -10,6 +10,7 @@ import time
 from typing import Optional
 from types import SimpleNamespace
 
+from .. import model_file
 from ..base import BaseSynthesizer
 from ..run_folder import RunFolderMixin
 from ..table_facts import TableFacts
@@ -192,6 +193,12 @@ class TabSynSynthesizer(RunFolderMixin, BaseSynthesizer):
 
         self.stop_threading()
     
+    def set_seed(self, seed=None):
+        """Training and sampling start from self._seed, so a new seed must replace it."""
+        super().set_seed(seed)
+        if seed is not None:
+            self._seed = seed
+
     def _subprocess_seed(self) -> str:
         """The seed for the training and sampling subprocesses. They do not see set_seed()."""
         return str(int(self._seed)) if self._seed is not None else "0"
@@ -345,3 +352,43 @@ class TabSynSynthesizer(RunFolderMixin, BaseSynthesizer):
                 return pd.DataFrame(tensor_samples.numpy(), columns=columns)
             else:
                 return pd.DataFrame(tensor_samples.numpy())
+
+    # ------------------------------------------------------------------
+    # Save and load
+    # ------------------------------------------------------------------
+
+    def _sampling_files(self):
+        """The files that sampling reads: {name in the saved model: path}. None of them holds the training rows."""
+        weights = self._in_run_dir("tabsyn", "ckpt", self.dataset_name)
+        return {"info.json": self._in_run_dir("data", self.dataset_name, "info.json"),
+                "decoder.pt": self._in_run_dir("data", "TabSyn", "ckpt", self.dataset_name, "decoder.pt"),
+                "model.pt": os.path.join(weights, "model.pt"),
+                "sampling.pkl": os.path.join(weights, "sampling.pkl")}
+
+    def get_state(self):
+        files = None
+        if self._bootstrap_sampling:
+            self._warn_saved_rows()
+        elif self._table is not None:
+            if not self.trained:
+                raise RuntimeError("This TabSyn model has no trained weights to save. Its files were deleted "
+                                   "(cleanup), or the training failed.")
+            files = {name: model_file.read_part(path) for name, path in self._sampling_files().items()}
+        return {"files": files, "dataset_name": self.dataset_name, "table": self._table,
+                "token_columns": self._token_columns if files else {}, "stored_data": self.stored_data,
+                "copies_rows": self._bootstrap_sampling}
+
+    def load_state(self, checkpoint):
+        state = model_file.load(checkpoint)
+        self.cleanup()   # the files of an earlier training of this object
+        self.dataset_name = state["dataset_name"]
+        self._table = state["table"]
+        self._token_columns = state["token_columns"]
+        self.stored_data = state["stored_data"]
+        self._bootstrap_sampling = state["copies_rows"]
+        if state["files"]:
+            self._new_run_dir()
+            for name, path in self._sampling_files().items():
+                model_file.write_part(state["files"][name], path)
+        self.trained = bool(state["files"]) or self._bootstrap_sampling
+        self.model_loaded = self.trained

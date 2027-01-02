@@ -395,6 +395,12 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
     # Subprocess execution
     # ------------------------------------------------------------------
 
+    def set_seed(self, seed=None):
+        """Training and sampling start from self.random_state, so a new seed must replace it."""
+        super().set_seed(seed)
+        if seed is not None:
+            self.random_state = seed
+
     def _subprocess_seed(self) -> str:
         """The seed for the training and sampling subprocesses. They do not see set_seed() (#110)."""
         return str(int(self.random_state)) if self.random_state is not None else "0"
@@ -435,7 +441,7 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
             raise ValueError("TabDiffSynthesizer only supports DataFrame input, not DataLoader")
 
         self.start_threading()
-        self.set_seed(self._seed)
+        self.set_seed(self.random_state)
 
         self.stored_data = None
         self._n_rows = len(train_data)
@@ -753,7 +759,7 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
     def _info_path(self) -> str:
         return self._in_run_dir("data", self.dataset_name, "info.json")
 
-    def _read_files(self) -> Dict[str, bytes]:
+    def _read_files(self) -> Dict[str, torch.Tensor]:
         """The files that sampling needs. None of them holds the training rows."""
         checkpoint = self._find_checkpoint()
         if checkpoint is None:
@@ -762,17 +768,14 @@ class TabDiffSynthesizer(RunFolderMixin, BaseSynthesizer):
         folder = os.path.dirname(checkpoint)
         files = {}
         for path in (checkpoint, *(os.path.join(folder, name) for name in self._SAMPLING_FILES), self._info_path()):
-            with open(path, "rb") as f:
-                files[os.path.basename(path)] = f.read()   # sampling reads the epoch from the name
+            files[os.path.basename(path)] = model_file.read_part(path)   # sampling reads the epoch from the name
         return files
 
-    def _write_files(self, files: Dict[str, bytes]):
+    def _write_files(self, files: Dict[str, torch.Tensor]):
         for name, content in files.items():
             name = os.path.basename(name)
             path = self._info_path() if name == "info.json" else os.path.join(self._checkpoint_dir(), name)
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "wb") as f:
-                f.write(content)
+            model_file.write_part(content, path)
 
     def _rows_in_saved_model(self):
         if self._bootstrap_sampling and self.stored_data is not None:

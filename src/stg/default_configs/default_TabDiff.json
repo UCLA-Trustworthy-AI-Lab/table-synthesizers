@@ -1,0 +1,8 @@
+{
+    "model_type": "gpu",
+    "epochs": 8000,
+    "batch_size": 4096,
+    "learning_rate": 0.001,
+    "num_diffusion_steps": 50,
+    "description": "Diffusion model for numbers and categories (TabDiff)"
+}
