@@ -281,11 +281,11 @@ def test_synthcity_models_skipped_in_a_base_stage_point_to_the_synthcity_column(
     assert "**CART** (integration): skipped" in section
 
 
-def _quality_case(model, table, sdmetrics=0.9, real=0.95, outcome="", **scores):
+def _quality_case(model, table, similarity=0.9, real=0.95, outcome="", **scores):
     from xml.sax.saxutils import quoteattr
     keep = {"r2": 0.8} if table == "insurance" else {"roc_auc_macro": 0.78, "f1_macro": 0.69}
-    result = {"model": model, "table": table, "fidelity": {"sdmetrics_quality_score": sdmetrics},
-              "fidelity_of_the_training_rows": {"sdmetrics_quality_score": real},
+    result = {"model": model, "table": table, "fidelity": {"similarity_score": similarity},
+              "fidelity_of_the_training_rows": {"similarity_score": real},
               "utility": {"trtr": keep, "baseline": dict.fromkeys(keep, 0.123), "tstr": scores or {"reason": "the target has one class only"}}}
     return (f'<testcase classname="tests.integration.test_quality_metrics" name="test_record_the_quality[{model}-{table}]">'
             f'<properties><property name="quality" value={quoteattr(json.dumps(result))}/></properties>{outcome}</testcase>')

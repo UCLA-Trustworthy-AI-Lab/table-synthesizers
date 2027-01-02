@@ -20,7 +20,7 @@ _spec.loader.exec_module(quality_report)
 def _result(model="CTGAN", table="insurance", task="regression", **scores):
     real = {"r2": 0.81, "rmse": 0.44, "mae": 0.22} if task == "regression" else \
         {"roc_auc_macro": 0.78, "f1_macro": 0.66, "accuracy": 0.75}
-    fidelity = {"column_distance_mean": 0.12, "correlation_difference_mean": 0.05, "sdmetrics_quality_score": 0.8}
+    fidelity = {"column_distance_mean": 0.12, "correlation_difference_mean": 0.05, "similarity_score": 0.8}
     return {"model": model, "table": table, "fidelity": fidelity,
             "fidelity_of_the_training_rows": {**fidelity, "column_distance_mean": 0.031},
             "utility": {"task": task, "target": "charges", "trtr": real, "tstr": {**real, **scores}},
